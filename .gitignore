@@ -1,0 +1,12 @@
+node_modules/
+packs/
+*.log
+.DS_Store
+
+# Modpack export files (large binaries — not part of the app source)
+*.mrpack
+
+# Scratch / verification files
+_v/
+_verify/
+_probe.js

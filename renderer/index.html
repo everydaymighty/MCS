@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>MCserver</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Title bar -->
+    <div class="titlebar">
+      <div>
+        <h1>MCserver <span class="tag" id="version-tag">v0.4 · Fabric + NeoForge + handoff</span></h1>
+      </div>
+      <div class="titlebar-right">
+        <button class="ghost small" id="btn-update" title="Get the latest fixes from GitHub">⟳ Update</button>
+        <button class="help-btn ghost small" id="btn-help" title="How does this work?">? How it works</button>
+        <div class="me" id="me-info">checking...</div>
+      </div>
+    </div>
+
+    <!-- Guided "how it works" stepper — highlights where you are right now -->
+    <ol class="stepper" id="stepper">
+      <li class="step" data-step="tailscale">
+        <span class="num">1</span>
+        <span class="txt"><b>Connect Tailscale</b><small>Join the same private network as your friends</small></span>
+      </li>
+      <li class="step" data-step="install">
+        <span class="num">2</span>
+        <span class="txt"><b>Install a pack</b><small>Download the modpack you want to play</small></span>
+      </li>
+      <li class="step" data-step="claim">
+        <span class="num">3</span>
+        <span class="txt"><b>Claim host</b><small>Start the server on your machine</small></span>
+      </li>
+      <li class="step" data-step="connect">
+        <span class="num">4</span>
+        <span class="txt"><b>Friends join</b><small>Share the address — play together</small></span>
+      </li>
+      <li class="step" data-step="handoff">
+        <span class="num">5</span>
+        <span class="txt"><b>Hand off anytime</b><small>Pass hosting to a friend; the world follows</small></span>
+      </li>
+    </ol>
+
+    <!-- Per-step hint, shown when a step is clicked -->
+    <div class="step-hint" id="step-hint" hidden>
+      <span class="hint-icon">💡</span>
+      <div class="hint-body" id="step-hint-body"></div>
+      <button class="hint-x" id="step-hint-x" title="Dismiss">✕</button>
+    </div>
+
+    <!-- Big status banner -->
+    <div class="banner is-idle" id="banner">
+      <div class="icon" id="banner-icon">·</div>
+      <div class="body">
+        <h2 id="banner-title">Nobody is hosting yet</h2>
+        <div class="sub" id="banner-sub">Install a pack below, then claim host to start a session.</div>
+        <div class="connect" id="banner-connect" style="display:none">
+          <span>Connect:</span>
+          <code id="banner-addr">—</code>
+          <button class="small ghost" id="btn-copy-addr">Copy</button>
+        </div>
+      </div>
+      <div class="actions" id="banner-actions"></div>
+    </div>
+
+    <!-- Main grid -->
+    <div class="main">
+      <!-- Left column -->
+      <div class="col">
+        <div class="card" style="flex-shrink: 0;">
+          <div class="head"><h3>Friends</h3></div>
+          <div class="body" id="peer-list"><div class="empty">scanning tailnet...</div></div>
+        </div>
+
+        <div class="card" style="flex: 1; min-height: 0;">
+          <div class="tabs">
+            <button class="tab-btn active" data-tab="installed">Installed</button>
+            <button class="tab-btn"        data-tab="search">Search Modrinth</button>
+          </div>
+
+          <div class="tab-panel active" id="tab-installed">
+            <div class="body" id="installed-list">
+              <div class="empty">none yet — install a pack from the Search tab</div>
+            </div>
+          </div>
+
+          <div class="tab-panel" id="tab-search">
+            <div class="body">
+              <div class="search-row">
+                <input id="pack-search" type="text" placeholder='try "fabulously" or "create"' />
+                <button id="btn-search">Search</button>
+              </div>
+              <div class="local-row">
+                <span>Have your own pack?</span>
+                <button class="small ghost" id="btn-install-file">Install from .mrpack file…</button>
+              </div>
+              <div id="pack-results"></div>
+              <div class="progress" id="install-progress">
+                <div class="progress-text">Preparing...</div>
+                <div class="bar"><div class="fill"></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right column: server log -->
+      <div class="col">
+        <div class="card" style="flex: 1; min-height: 0;">
+          <div class="head">
+            <h3>Server</h3>
+            <div class="head-actions" id="server-head-actions">
+              <span class="pill" id="server-state">not running</span>
+            </div>
+          </div>
+          <pre class="log" id="server-log">(server log will appear here)</pre>
+          <div class="cmd-row">
+            <input id="server-cmd" type="text" placeholder='send a server command — try "say hi"' disabled />
+            <button id="btn-cmd" disabled>Send</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tutorial / welcome guide -->
+  <div class="modal-overlay" id="tutorial" hidden>
+    <div class="modal">
+      <button class="modal-x" id="tut-x" title="Close">✕</button>
+      <h2>Welcome to MCserver 👋</h2>
+      <p class="modal-lead">
+        This app lets you and your friends take turns hosting a modded Minecraft server —
+        no paid server, and nobody has to leave their PC on 24/7. Here's the whole flow:
+      </p>
+
+      <ol class="tut-list">
+        <li>
+          <span class="n">1</span>
+          <div>
+            <b>Connect Tailscale</b>
+            <p>Tailscale is a free app that puts you and your friends on one private network.
+            Everyone installs it and joins the <i>same</i> network (the host sends an invite from
+            the Tailscale website). Once you're on, your name shows up in the top-right.</p>
+          </div>
+        </li>
+        <li>
+          <span class="n">2</span>
+          <div>
+            <b>Install a pack</b>
+            <p>Open the <b>Search Modrinth</b> tab (bottom-left), find a modpack, and click Install —
+            or use <b>Install from .mrpack file</b> for your own. <i>Everyone who wants to play needs
+            the same pack.</i></p>
+          </div>
+        </li>
+        <li>
+          <span class="n">3</span>
+          <div>
+            <b>Claim host</b>
+            <p>Click <b>Claim host</b> to start the server on your PC. Watch the log on the right until
+            it says <code>Done</code> — that means it's ready for players.</p>
+          </div>
+        </li>
+        <li>
+          <span class="n">4</span>
+          <div>
+            <b>Friends join</b>
+            <p>Copy the <b>Connect</b> address at the top and share it. In Minecraft your friends pick
+            <b>Multiplayer → Direct Connect</b> and paste it in.</p>
+          </div>
+        </li>
+        <li>
+          <span class="n">5</span>
+          <div>
+            <b>Hand off anytime</b>
+            <p>Need to shut your PC? Click <b>Hand off →</b> next to a friend in the Friends list. Your
+            world saves and transfers to them automatically, and they become the host. (They need the
+            app open and the same pack installed.)</p>
+          </div>
+        </li>
+      </ol>
+
+      <div class="modal-foot">
+        <label class="dontshow"><input type="checkbox" id="tut-dontshow" /> Don't show this on startup</label>
+        <button id="tut-close">Got it — let's go</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts"></div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>
