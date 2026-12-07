@@ -22,7 +22,7 @@ const { EventEmitter } = require('events');
 const AdmZip = require('adm-zip');
 
 const WORLD_SYNC_PORT = 25581;
-const PACKS_DIR = path.join(__dirname, '..', 'packs');
+const PACKS_DIR = process.env.MCSERVER_PACKS_DIR || path.join(__dirname, '..', 'packs');
 
 // Slugs become directory names and arrive over the network, so constrain them
 // hard to avoid path traversal (e.g. "../../etc").
@@ -34,6 +34,45 @@ function isSafeSlug(slug) {
 
 const events = new EventEmitter();
 let server = null;
+
+// Never take a world nobody asked for. main.js calls expectWorld() when it
+// accepts a REQUEST_HANDOFF; only that peer, for that pack, within the time
+// window, may upload. Anything else is refused before a byte is written.
+const EXPECT_TTL_MS = 10 * 60 * 1000;
+let expected = null; // { ip, slug, until }
+
+function normalizeIp(ip) {
+  return String(ip || '').replace(/^::ffff:/i, '');
+}
+
+/** Allow one upload of `slug` from `ip` in the next EXPECT_TTL_MS. */
+function expectWorld(ip, slug, ttlMs = EXPECT_TTL_MS) {
+  expected = { ip: normalizeIp(ip), slug, until: Date.now() + ttlMs };
+}
+
+function cancelExpectedWorld() { expected = null; }
+
+function takeExpectation(remoteIp, slug) {
+  if (!expected) return 'no handoff was requested';
+  if (Date.now() > expected.until) { expected = null; return 'handoff request expired'; }
+  if (normalizeIp(remoteIp) !== expected.ip) return 'sender is not the peer that requested the handoff';
+  if (slug !== expected.slug) return 'unexpected pack';
+  expected = null; // one upload per accepted handoff
+  return null;
+}
+
+/**
+ * Only Tailscale (100.64.0.0/10, fd7a:115c:a1e0::/48) and loopback peers may
+ * talk to the coordination and world-sync ports, so a stranger on the same
+ * Wi-Fi can't reach them even though the sockets listen on every interface.
+ */
+function isTrustedPeer(remoteIp) {
+  const ip = normalizeIp(remoteIp);
+  if (ip === '127.0.0.1' || ip === '::1') return true;
+  if (/^fd7a:115c:a1e0:/i.test(ip)) return true;
+  const m = ip.match(/^(\d+)\.(\d+)\.\d+\.\d+$/);
+  return !!m && Number(m[1]) === 100 && Number(m[2]) >= 64 && Number(m[2]) <= 127;
+}
 
 /**
  * Start the always-on receiver. Idempotent.
@@ -122,6 +161,7 @@ function onEvent(evt, cb) { events.on(evt, cb); }
 // ---------------------------------------------------------------------------
 
 function handleIncoming(sock) {
+  if (!isTrustedPeer(sock.remoteAddress)) { sock.destroy(); return; }
   // IMPORTANT: do NOT set encoding — we need raw Buffers since the body is
   // binary zip data. The header is ASCII so we can scan bytes for '\n' = 0x0a.
   let phase = 'header';
@@ -131,11 +171,17 @@ function handleIncoming(sock) {
   let outStream = null;
   let outPath = null;
 
-  sock.on('error', (err) => {
-    try { sock.destroy(); } catch {}
+  // If the sender disappears mid-transfer, throw the partial zip away. The
+  // existing world is untouched: it is only replaced after a full receive.
+  const abandon = (reason) => {
+    if (phase !== 'body') return;
+    phase = 'done';
     if (outStream) outStream.destroy();
-    events.emit('progress', { stage: 'error', detail: err.message });
-  });
+    try { if (outPath) fs.unlinkSync(outPath); } catch {}
+    events.emit('progress', { stage: 'error', detail: reason });
+  };
+  sock.on('error', (err) => { try { sock.destroy(); } catch {}; abandon(err.message); });
+  sock.on('close', () => abandon('sender disconnected before the transfer finished'));
 
   sock.on('data', (chunk) => {
     if (phase === 'done') return;
@@ -156,6 +202,13 @@ function handleIncoming(sock) {
       }
       if (!isSafeSlug(header.slug)) {
         sock.write('{"type":"ERROR","reason":"invalid slug"}\n'); sock.end(); return;
+      }
+      if (!Number.isSafeInteger(header.sizeBytes) || header.sizeBytes <= 0) {
+        sock.write('{"type":"ERROR","reason":"bad size"}\n'); sock.end(); return;
+      }
+      const refusal = takeExpectation(sock.remoteAddress, header.slug);
+      if (refusal) {
+        sock.write(JSON.stringify({ type: 'ERROR', reason: refusal }) + '\n'); sock.end(); return;
       }
 
       const packDir = path.join(PACKS_DIR, header.slug);
@@ -184,6 +237,7 @@ function handleIncoming(sock) {
     const pct = Math.round((received / header.sizeBytes) * 100);
     if (pct % 5 === 0) events.emit('progress', { stage: 'recv', pct, detail: `${(received/1024/1024).toFixed(1)} MB` });
     if (received >= header.sizeBytes) {
+      phase = 'done';
       outStream.end(() => completeReceive(sock, header, outPath));
     }
   });
@@ -194,14 +248,25 @@ function completeReceive(sock, header, zipPath) {
     const packDir  = path.join(PACKS_DIR, header.slug);
     const worldDir = path.join(packDir, 'world');
 
-    // Replace existing world.
-    if (fs.existsSync(worldDir)) {
-      fs.rmSync(worldDir, { recursive: true, force: true });
+    // Unpack next to the live world first; only swap once it fully extracted.
+    // The previous world is kept as world.previous until the next handoff.
+    const stagingDir = path.join(packDir, '_incoming-world');
+    const previousDir = path.join(packDir, 'world.previous');
+    fs.rmSync(stagingDir, { recursive: true, force: true });
+    fs.mkdirSync(stagingDir, { recursive: true });
+    try {
+      safeExtract(new AdmZip(zipPath), stagingDir);
+    } catch (err) {
+      fs.rmSync(stagingDir, { recursive: true, force: true });
+      throw err;
+    } finally {
+      try { fs.unlinkSync(zipPath); } catch {}
     }
-    fs.mkdirSync(worldDir, { recursive: true });
-    const zip = new AdmZip(zipPath);
-    safeExtract(zip, worldDir);
-    try { fs.unlinkSync(zipPath); } catch {}
+    if (fs.existsSync(worldDir)) {
+      fs.rmSync(previousDir, { recursive: true, force: true });
+      fs.renameSync(worldDir, previousDir);
+    }
+    fs.renameSync(stagingDir, worldDir);
 
     events.emit('received', { slug: header.slug, bytes: header.sizeBytes });
     events.emit('progress', { stage: 'recv-done', detail: header.slug });
@@ -218,16 +283,28 @@ function completeReceive(sock, header, zipPath) {
  * entry names, so we do the placement ourselves.
  */
 function safeExtract(zip, destDir) {
-  const root = path.resolve(destDir) + path.sep;
   for (const entry of zip.getEntries()) {
     if (entry.isDirectory) continue;
-    const outPath = path.resolve(destDir, entry.entryName);
-    if (outPath !== path.resolve(destDir) && !outPath.startsWith(root)) {
-      throw new Error(`Refusing unsafe zip entry: ${entry.entryName}`);
-    }
+    const outPath = safeJoin(destDir, entry.entryName);
     fs.mkdirSync(path.dirname(outPath), { recursive: true });
     fs.writeFileSync(outPath, entry.getData());
   }
 }
 
-module.exports = { startReceiver, stopReceiver, sendTo, onEvent, WORLD_SYNC_PORT };
+/**
+ * path.join that refuses to leave baseDir (absolute paths, "..", drive
+ * letters). Use for every path that comes from a zip or a manifest.
+ */
+function safeJoin(baseDir, rel) {
+  const root = path.resolve(baseDir);
+  const out = path.resolve(root, String(rel).replace(/\\/g, '/'));
+  if (out === root || !out.startsWith(root + path.sep)) {
+    throw new Error(`Refusing unsafe path: ${rel}`);
+  }
+  return out;
+}
+
+module.exports = {
+  startReceiver, stopReceiver, sendTo, onEvent, WORLD_SYNC_PORT,
+  expectWorld, cancelExpectedWorld, isTrustedPeer, safeJoin, safeExtract,
+};

@@ -18,12 +18,13 @@ const path  = require('path');
 const crypto = require('crypto');
 const AdmZip = require('adm-zip');
 const { spawn } = require('child_process');
+const { safeJoin, safeExtract } = require('./worldsync');
 
 const MODRINTH_API   = 'https://api.modrinth.com/v2';
 const FABRIC_META    = 'https://meta.fabricmc.net/v2';
 const NEOFORGE_MAVEN = 'https://maven.neoforged.net/releases/net/neoforged/neoforge';
 const FORGE_MAVEN    = 'https://maven.minecraftforge.net/net/minecraftforge/forge';
-const PACKS_DIR      = path.join(__dirname, '..', 'packs');
+const PACKS_DIR = process.env.MCSERVER_PACKS_DIR || path.join(__dirname, '..', 'packs');
 
 // Pick the OS-specific NeoForge/Forge launch args file. The installer writes
 // both; we launch with whichever matches the machine we're running on.
@@ -38,7 +39,8 @@ if (!fs.existsSync(PACKS_DIR)) fs.mkdirSync(PACKS_DIR, { recursive: true });
 async function search(query) {
   const url = `${MODRINTH_API}/search?query=${encodeURIComponent(query)}`
             + `&facets=${encodeURIComponent('[["project_type:modpack"]]')}&limit=20`;
-  const res = await fetch(url);
+  const res = await fetch(url, { headers: { 'User-Agent': 'MCserver/0.5 (github)' } });
+  if (!res.ok) throw new Error(`Modrinth search failed (${res.status})`);
   const data = await res.json();
   return data.hits.map(h => ({
     id:          h.project_id,
@@ -115,6 +117,10 @@ async function installFromMrpack(mrpackPath, slug, title, onProgress, { deleteSo
   if (!manifestEntry) throw new Error('Not a valid .mrpack (missing modrinth.index.json)');
   const manifest = JSON.parse(manifestEntry.getData().toString('utf8'));
 
+  // Reinstall/update: drop the previous version's mods so removed or renamed
+  // mods don't linger and crash the server. Worlds and configs are kept.
+  clearMods(packDir);
+
   // Copy overrides/ then server-overrides/ (server wins on conflict).
   await extractOverrides(zip, packDir, 'overrides', onProgress);
   await extractOverrides(zip, packDir, 'server-overrides', onProgress);
@@ -123,7 +129,7 @@ async function installFromMrpack(mrpackPath, slug, title, onProgress, { deleteSo
   const serverFiles = (manifest.files || []).filter(f => (f.env || {}).server !== 'unsupported');
   for (let i = 0; i < serverFiles.length; i++) {
     const file = serverFiles[i];
-    const dest = path.join(packDir, file.path);
+    const dest = safeJoin(packDir, file.path);  // manifest paths must stay inside the pack
     onProgress({ stage: 'mods', detail: file.path, pct: Math.round(((i + 1) / serverFiles.length) * 100) });
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     await downloadWithFallback(file.downloads || [], dest, file.hashes?.sha1, file.path);
@@ -253,7 +259,7 @@ async function extractOverrides(zip, packDir, folderName, onProgress) {
   for (const entry of entries) {
     const rel = entry.entryName.slice(prefix.length);
     if (!rel) continue;
-    const dest = path.join(packDir, rel);
+    const dest = safeJoin(packDir, rel);  // refuses "../" and absolute paths
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, entry.getData());
   }
@@ -268,10 +274,10 @@ async function extractOverrides(zip, packDir, folderName, onProgress) {
  *
  * Docs: https://docs.neoforged.net/user/docs/server
  */
-async function installNeoForgeServer(mcVersion, neoVersion, packDir, onProgress) {
+async function installNeoForgeServer(mcVersion, neoVersion, packDir, onProgress, localInstaller) {
   const installerUrl = `${NEOFORGE_MAVEN}/${neoVersion}/neoforge-${neoVersion}-installer.jar`;
   const base = `libraries/net/neoforged/neoforge/${neoVersion}`;
-  await runLoaderInstaller('NeoForge', installerUrl, base, packDir, onProgress);
+  await runLoaderInstaller('NeoForge', installerUrl, base, packDir, onProgress, localInstaller);
   return base;
 }
 
@@ -280,19 +286,24 @@ async function installNeoForgeServer(mcVersion, neoVersion, packDir, onProgress)
  * (e.g. 1.20.1-47.2.0) and lives under net/minecraftforge/forge. Same headless
  * installer mechanism as NeoForge.
  */
-async function installForgeServer(mcVersion, forgeVersion, packDir, onProgress) {
+async function installForgeServer(mcVersion, forgeVersion, packDir, onProgress, localInstaller) {
   const combined = `${mcVersion}-${forgeVersion}`;
   const installerUrl = `${FORGE_MAVEN}/${combined}/forge-${combined}-installer.jar`;
   const base = `libraries/net/minecraftforge/forge/${combined}`;
-  await runLoaderInstaller('Forge', installerUrl, base, packDir, onProgress);
+  await runLoaderInstaller('Forge', installerUrl, base, packDir, onProgress, localInstaller);
   return base;
 }
 
 /** Shared installer driver for NeoForge/Forge. */
-async function runLoaderInstaller(label, installerUrl, argsBase, packDir, onProgress) {
-  onProgress({ stage: 'loader', detail: `downloading ${label} installer` });
+async function runLoaderInstaller(label, installerUrl, argsBase, packDir, onProgress, localInstaller) {
   const installerPath = path.join(packDir, '_loader-installer.jar');
-  await downloadFile(installerUrl, installerPath);
+  if (localInstaller && fs.existsSync(localInstaller)) {
+    // Server packs usually ship the exact installer they were tested with.
+    fs.copyFileSync(localInstaller, installerPath);
+  } else {
+    onProgress({ stage: 'loader', detail: `downloading ${label} installer` });
+    await downloadFile(installerUrl, installerPath);
+  }
 
   onProgress({ stage: 'loader', detail: `running ${label} installer (this can take a minute)` });
   await runJava(['-jar', installerPath, '--installServer'], packDir);
@@ -345,4 +356,153 @@ async function downloadFabricServerJar(mcVersion, loaderVersion, packDir) {
   return dest;
 }
 
-module.exports = { search, installPack, installFromFile, listInstalled };
+// ---------------------------------------------------------------------------
+// CurseForge-style server packs (All the Mods 10 and friends)
+// ---------------------------------------------------------------------------
+
+/** Delete <packDir>/mods so a reinstall starts from the new pack's mod list. */
+function clearMods(packDir) {
+  fs.rmSync(path.join(packDir, 'mods'), { recursive: true, force: true });
+}
+
+/** Files a re-import must not clobber: the world and the user's own settings. */
+const KEEP_ON_REIMPORT = /^(world(\.previous)?\/|server\.properties$|eula\.txt$|ops\.json$|whitelist\.json$|banned-(players|ips)\.json$)/;
+
+/**
+ * Look inside a server-pack zip and work out what it needs. Pure: reads the
+ * zip only, writes nothing. Exported for tests.
+ *
+ * Returns { prefix, loader, loaderVersion, mcVersion, installerEntry, memoryMb }.
+ */
+function inspectServerPack(zip) {
+  const files = zip.getEntries().filter(e => !e.isDirectory).map(e => e.entryName.replace(/\\/g, '/'));
+  if (!files.length) throw new Error('This zip is empty.');
+
+  // Many server packs wrap everything in one top-level folder; look through it.
+  const firstDir = files[0].includes('/') ? files[0].split('/')[0] + '/' : '';
+  const prefix = firstDir && files.every(f => f.startsWith(firstDir)) ? firstDir : '';
+  const rel = files.map(f => f.slice(prefix.length));
+
+  if (rel.includes('modrinth.index.json')) {
+    throw new Error('This is a Modrinth pack — rename it to .mrpack and use "Install from .mrpack file" instead.');
+  }
+  if (!rel.some(f => f.startsWith('mods/'))) {
+    throw new Error('No mods/ folder found. Pick the pack\'s SERVER files zip (on CurseForge: Files → the version → Additional Files → Server Pack).');
+  }
+
+  const readText = (name) => {
+    const e = zip.getEntry(prefix + name);
+    return e ? e.getData().toString('utf8') : '';
+  };
+  // Scripts/variable files at the top level that may name the versions.
+  const scriptText = rel
+    .filter(f => !f.includes('/') && /\.(sh|bat|cmd|ps1|txt|cfg|properties)$/i.test(f))
+    .map(readText).join('\n');
+  const variable = (name) => {
+    const m = scriptText.match(new RegExp(`(?:^|\\s|set\\s+)"?${name}\\s*=\\s*"?([0-9A-Za-z._-]+)`, 'mi'));
+    return m ? m[1] : null;
+  };
+
+  let loader = null, loaderVersion = null, installerEntry = null;
+  let mcVersion = variable('MINECRAFT_VERSION') || variable('MC_VERSION');
+
+  const neoJar = rel.find(f => /^neoforge-[0-9][\w.-]*-installer\.jar$/i.test(f));
+  const forgeJar = rel.find(f => /^forge-[0-9][\w.-]*-installer\.jar$/i.test(f));
+  if (neoJar) {
+    loader = 'neoforge';
+    loaderVersion = neoJar.replace(/^neoforge-/i, '').replace(/-installer\.jar$/i, '');
+    installerEntry = prefix + neoJar;
+  } else if (variable('NEOFORGE_VERSION')) {
+    loader = 'neoforge';
+    loaderVersion = variable('NEOFORGE_VERSION');
+  } else if (forgeJar) {
+    loader = 'forge';
+    const combined = forgeJar.replace(/^forge-/i, '').replace(/-installer\.jar$/i, '');
+    const dash = combined.indexOf('-');
+    mcVersion = mcVersion || combined.slice(0, dash);
+    loaderVersion = combined.slice(dash + 1);
+    installerEntry = prefix + forgeJar;
+  } else if (variable('FORGE_VERSION')) {
+    loader = 'forge';
+    loaderVersion = variable('FORGE_VERSION');
+  } else {
+    const lib = rel.find(f => /^libraries\/net\/neoforged\/neoforge\/[^/]+\/(unix|win)_args\.txt$/.test(f));
+    if (lib) { loader = 'neoforge'; loaderVersion = lib.split('/')[4]; }
+  }
+  if (!loader) {
+    throw new Error('Could not tell which mod loader this server pack uses (looked for a NeoForge/Forge installer or NEOFORGE_VERSION / FORGE_VERSION in its start scripts). Fabric server packs aren\'t supported yet.');
+  }
+  if (loader === 'neoforge' && !mcVersion) mcVersion = mcVersionFromNeoForge(loaderVersion);
+  if (loader === 'forge' && !mcVersion) {
+    throw new Error('Found Forge ' + loaderVersion + ' but not the Minecraft version (MINECRAFT_VERSION) in the start scripts.');
+  }
+
+  // Memory: honour -Xmx from user_jvm_args.txt; modded server packs need lots.
+  let memoryMb = 8192;
+  const jvm = readText('user_jvm_args.txt').split('\n').filter(l => !l.trim().startsWith('#')).join(' ');
+  const xmx = jvm.match(/-Xmx(\d+)([gGmM])/);
+  if (xmx) memoryMb = Number(xmx[1]) * (/g/i.test(xmx[2]) ? 1024 : 1);
+
+  return { prefix, loader, loaderVersion, mcVersion, installerEntry, memoryMb };
+}
+
+/** NeoForge 21.1.x → Minecraft 1.21.1, 20.4.x → 1.20.4, 21.0.x → 1.21. */
+function mcVersionFromNeoForge(v) {
+  const [maj, min] = String(v).split('.').map(n => parseInt(n, 10));
+  if (!Number.isFinite(maj) || !Number.isFinite(min)) return null;
+  if (maj <= 21) return min === 0 ? `1.${maj}` : `1.${maj}.${min}`;
+  return `${maj}.${min}`; // year-style Minecraft versions (26.1, ...)
+}
+
+/**
+ * Import a CurseForge-style server pack zip (e.g. All the Mods 10's
+ * "Server Pack" download). Extracts it into packs/<slug>, installs the
+ * NeoForge/Forge server, and writes pack-meta.json like a Modrinth install.
+ * Everyone in the group should import the same zip so the slug matches.
+ */
+async function importServerPack(zipPath, onProgress = () => {}) {
+  if (!zipPath || !fs.existsSync(zipPath)) throw new Error(`File not found: ${zipPath}`);
+  if (!/\.zip$/i.test(zipPath)) throw new Error('Pick the server pack .zip file.');
+
+  onProgress({ stage: 'extract' });
+  const zip = new AdmZip(zipPath);
+  const info = inspectServerPack(zip);
+  const title = path.basename(zipPath).replace(/\.zip$/i, '');
+  const slug = slugify(title);
+  const packDir = path.join(PACKS_DIR, slug);
+  fs.mkdirSync(packDir, { recursive: true });
+
+  clearMods(packDir);
+  onProgress({ stage: 'overrides', detail: 'server files' });
+  let installerPath = null;
+  for (const entry of zip.getEntries()) {
+    if (entry.isDirectory) continue;
+    const name = entry.entryName.replace(/\\/g, '/');
+    const rel = name.slice(info.prefix.length);
+    if (!rel) continue;
+    const dest = safeJoin(packDir, rel);
+    if (KEEP_ON_REIMPORT.test(rel) && fs.existsSync(dest)) continue;
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, entry.getData());
+    if (info.installerEntry && name === info.installerEntry) installerPath = dest;
+  }
+
+  onProgress({ stage: 'loader', detail: `${info.loader} ${info.loaderVersion}` });
+  const base = info.loader === 'neoforge'
+    ? await installNeoForgeServer(info.mcVersion, info.loaderVersion, packDir, onProgress, installerPath)
+    : await installForgeServer(info.mcVersion, info.loaderVersion, packDir, onProgress, installerPath);
+
+  const meta = {
+    slug, title, mcVersion: info.mcVersion, loader: info.loader, loaderVersion: info.loaderVersion,
+    launch: { kind: 'args', base }, serverJar: null, memoryMb: info.memoryMb,
+    source: 'server-pack', installedAt: new Date().toISOString(),
+  };
+  fs.writeFileSync(path.join(packDir, 'pack-meta.json'), JSON.stringify(meta, null, 2));
+  onProgress({ stage: 'done' });
+  return { ok: true, packDir, ...meta };
+}
+
+module.exports = {
+  search, installPack, installFromFile, importServerPack, listInstalled,
+  inspectServerPack, mcVersionFromNeoForge, slugify, PACKS_DIR,
+};

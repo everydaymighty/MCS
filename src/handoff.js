@@ -22,6 +22,7 @@
 
 const net = require('net');
 const { EventEmitter } = require('events');
+const { isTrustedPeer } = require('./worldsync');
 
 const COORD_PORT      = 25580;
 const POLL_INTERVAL   = 5000;   // how often to ask peers WHO_IS_HOST
@@ -185,6 +186,8 @@ class Handoff extends EventEmitter {
   // -------------------------------------------------------------------------
 
   _handleConn(sock) {
+    // Tailscale/loopback only; see worldsync.isTrustedPeer.
+    if (!isTrustedPeer(sock.remoteAddress)) { sock.destroy(); return; }
     let buf = '';
     sock.setEncoding('utf8');
     sock.on('data', (chunk) => {
@@ -194,6 +197,9 @@ class Handoff extends EventEmitter {
       const line = buf.slice(0, i);
       let msg;
       try { msg = JSON.parse(line); } catch { sock.destroy(); return; }
+      if (!msg || typeof msg !== 'object') { sock.destroy(); return; }
+      // The address the request really came from (not the self-reported fromIp).
+      msg.remoteIp = String(sock.remoteAddress || '').replace(/^::ffff:/i, '');
       this._dispatch(msg, sock);
     });
     sock.on('error', () => {});

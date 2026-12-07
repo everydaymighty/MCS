@@ -106,20 +106,26 @@ function onIncomingHandoff(msg, ack) {
   const installed = modrinth.listInstalled();
   const havePack = installed.some(p => p.slug === msg.packSlug && p.ready);
 
-  if (handoff.localHost) {
+  if (handoff.localHost || server.getStatus().running) {
     return ack(false, { reason: 'I am already hosting' });
   }
   if (!havePack) {
     return ack(false, { reason: `pack "${msg.packSlug}" not installed on receiver` });
   }
   sendUi('host:incoming-request', { from: msg.fromName, fromIp: msg.fromIp, packSlug: msg.packSlug });
-  // Receiver is already always-on; just accept. Server will be started after
-  // the world arrives.
+  // Allow exactly one world upload, from the address that actually sent this
+  // request, for this pack. Unrequested uploads are refused by worldsync.
+  worldsync.expectWorld(msg.remoteIp, msg.packSlug);
+  // Server will be started after the world arrives.
   ack(true, { worldSyncPort: worldsync.WORLD_SYNC_PORT });
 }
 
 /** When the world has arrived, start our server and become host. */
 async function onWorldReceived({ slug }) {
+  if (server.getStatus().running) {
+    sendUi('host:error', { message: 'A world arrived while a server was already running; not starting a second one.' });
+    return;
+  }
   // Claim host state BEFORE the async server start. The old host sends
   // HANDOFF_DONE right after the transfer ack, which can arrive before
   // server.start() resolves; if localHost weren't already set, that handler
@@ -176,7 +182,16 @@ async function releaseHostTo(peerIp, peerName) {
   try {
     await worldsync.sendTo(peerIp, packSlug);
   } catch (err) {
-    return { ok: false, reason: 'world transfer failed: ' + err.message };
+    // Our world is still intact (the receiver only swaps worlds after a full
+    // transfer), so go back to hosting rather than advertising a stopped server.
+    const reason = 'world transfer failed: ' + err.message;
+    try {
+      await server.start(packSlug);
+      return { ok: false, reason: reason + ' — you are still hosting; your server was restarted.' };
+    } catch (restartErr) {
+      handoff.releaseLocal();
+      return { ok: false, reason: reason + ' — and your server could not restart (' + restartErr.message + '). Nobody is hosting now.' };
+    }
   }
 
   sendUi('host:phase', { phase: 'finalizing' });
@@ -254,6 +269,22 @@ function registerIpcHandlers() {
     if (res.canceled || !res.filePaths.length) return { ok: false, canceled: true };
     try {
       const out = await modrinth.installFromFile(res.filePaths[0], (p) => sendUi('modrinth:progress', p));
+      return { ok: true, ...out };
+    } catch (err) {
+      return { ok: false, reason: err.message };
+    }
+  });
+
+  ipcMain.handle('modrinth:importServerPack', async () => {
+    // CurseForge server packs (All the Mods 10 etc.) — the "Server Pack" zip.
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Select a server pack .zip (e.g. All the Mods 10 server files)',
+      properties: ['openFile'],
+      filters: [{ name: 'Server pack', extensions: ['zip'] }],
+    });
+    if (res.canceled || !res.filePaths.length) return { ok: false, canceled: true };
+    try {
+      const out = await modrinth.importServerPack(res.filePaths[0], (p) => sendUi('modrinth:progress', p));
       return { ok: true, ...out };
     } catch (err) {
       return { ok: false, reason: err.message };

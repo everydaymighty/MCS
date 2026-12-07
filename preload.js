@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('api', {
     search:     (q)   => ipcRenderer.invoke('modrinth:search', q),
     install:    (id)  => ipcRenderer.invoke('modrinth:install', id),
     installFile:()    => ipcRenderer.invoke('modrinth:installFile'),
+    importServerPack: () => ipcRenderer.invoke('modrinth:importServerPack'),
     installed:  ()    => ipcRenderer.invoke('modrinth:installed'),
     onProgress: (cb)  => ipcRenderer.on('modrinth:progress', (_e, p) => cb(p)),
   },

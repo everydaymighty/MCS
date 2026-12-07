@@ -6,11 +6,12 @@ For the full architecture, read **[DESIGN.md](DESIGN.md)**. If something breaks,
 
 ---
 
-## What works in v0.4
+## What works in v0.5
 
 Full single-machine-tested handoff flow:
 
 - Browse + install Modrinth modpacks (**Fabric, NeoForge, and Forge** loaders supported).
+- **Import a CurseForge server pack** (e.g. **All the Mods 10**): download the pack's *Server Pack* zip from CurseForge (Files → pick the version → Additional Files), then click **Import server pack (.zip)…**. NeoForge and Forge server packs are supported. Everyone in the group must import the **same zip file** (the pack's name comes from the file name).
 - Start a Minecraft server from any installed pack.
 - Auto-discover friends on your tailnet.
 - **Claim host** to become the active server for your group.
@@ -63,6 +64,12 @@ npm install
 npm start
 ```
 
+Run the tests with:
+
+```
+npm test
+```
+
 ### Two ports the app needs
 
 Both are used over Tailscale only — no public exposure:
@@ -96,7 +103,8 @@ Windows Defender will prompt on first run; allow them.
 - **Direct Connect re-paste**: When the host changes, Minecraft doesn't re-resolve the address. Friends have to copy the new address from the banner. Future polish: auto-edit `servers.dat`.
 - **Java on PATH**: `java -version` must work in your shell. If it doesn't, the server won't start.
 - **Big worlds**: Currently the whole world is zipped into memory before sending. Fine up to ~500 MB. Streaming the zip is on the TODO list.
-- **`online-mode=false`** is set in server.properties by default so tailnet auth doesn't fight Mojang auth. Edit `packs/<slug>/server.properties` if you want online auth.
+- **`online-mode=true`** is set in server.properties by default, so everyone needs a real Minecraft account. Edit `packs/<slug>/server.properties` to change it.
+- **Only Tailscale peers can talk to the app.** The coordination (25580) and world-sync (25581) ports ignore anyone outside your tailnet, and a world is only accepted from the friend you just agreed to take over from. The previous world is kept in `packs/<slug>/world.previous` after each handoff.
 
 ---
 
