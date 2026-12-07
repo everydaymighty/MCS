@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 
 namespace MCserver.Core;
 
@@ -7,6 +7,10 @@ public class Settings
     public string? MinecraftName { get; set; }
     public bool SeenWelcome { get; set; }
     public string? LastPack { get; set; }
+    /// <summary>Server memory in GB; null = what the pack asks for (or 4 GB).</summary>
+    public int? MemoryGb { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? MemoryMb => MemoryGb is int g && g > 0 ? g * 1024 : null;
 
     public static Settings Load()
     {
@@ -29,3 +33,4 @@ public class Settings
         catch { }
     }
 }
+

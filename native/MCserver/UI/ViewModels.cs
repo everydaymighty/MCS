@@ -104,6 +104,68 @@ public partial class MainViewModel : ObservableObject
 
     public string Version => "v" + AppInfo.Version;
 
+    // --- settings / add friend
+    [ObservableProperty] string _settingsName = "";
+    [ObservableProperty] double _memoryGb;          // 0 = automatic
+    [ObservableProperty] string _memoryLabel = "Automatic";
+    [ObservableProperty] bool _tailscaleInstalled;
+    [ObservableProperty] bool _tailscaleOnline;
+    [ObservableProperty] string _tailscaleAccount = "";
+    [ObservableProperty] string _myIp = "";
+    [ObservableProperty] string _friendsSummary = "";
+    public string DataFolder => Paths.Data;
+    public string ProfileHead => MinecraftClient.HeadUrl(string.IsNullOrEmpty(MyName) ? null : MyName);
+    partial void OnMyNameChanged(string value) => OnPropertyChanged(nameof(ProfileHead));
+
+    partial void OnMemoryGbChanged(double value) =>
+        MemoryLabel = value < 1 ? "Automatic (what the pack asks for)" : $"{(int)value} GB";
+
+    public void LoadSettingsForm()
+    {
+        SettingsName = MyName;
+        MemoryGb = Core.Settings.MemoryGb ?? 0;
+    }
+
+    [RelayCommand]
+    void SaveSettings()
+    {
+        var n = SettingsName.Trim();
+        if (n.Length > 0 && !MinecraftClient.ValidName().IsMatch(n))
+        {
+            Toast?.Invoke("That isn't a Minecraft name", "Names are 3–16 letters, numbers or underscores.", "bad");
+            return;
+        }
+        Core.Settings.MemoryGb = MemoryGb < 1 ? null : (int)MemoryGb;
+        var nameChanged = !string.Equals(n, MyName, StringComparison.Ordinal);
+        Core.Settings.MinecraftName = n.Length > 0 ? n : null;
+        Core.Settings.Save();
+        if (nameChanged) { MyName = n; SkinHint = "Loading your character…"; _ = LoadSkinAsync(); }
+        Toast?.Invoke("Settings saved", "", "good");
+        SettingsSaved?.Invoke();
+    }
+
+    public event Action? SettingsSaved;
+
+    [RelayCommand]
+    void DetectName()
+    {
+        if (MinecraftClient.DetectLauncherName() is { } n) SettingsName = n;
+        else Toast?.Invoke("Couldn't find it", "The Minecraft Launcher isn't signed in on this PC. Type your name instead.", "info");
+    }
+
+    [RelayCommand]
+    static void OpenDataFolder() { try { System.Diagnostics.Process.Start("explorer.exe", Paths.Data); } catch { } }
+
+    [RelayCommand]
+    static void OpenTailscaleAdmin() => Deps.OpenUrl("https://login.tailscale.com/admin/machines");
+
+    [RelayCommand]
+    void CopyMyIp()
+    {
+        if (string.IsNullOrEmpty(MyIp)) return;
+        try { Clipboard.SetText(MyIp); Toast?.Invoke("Copied", MyIp, "good"); } catch { }
+    }
+
     public MainViewModel(Func<Action, Task> ui) { _ui = ui; }
 
     public async Task InitAsync()
@@ -131,6 +193,15 @@ public partial class MainViewModel : ObservableObject
         var rh = Core.Handoff.RemoteHost;
         ServerRunning = Core.Server.Running;
         ServerPill = !Core.Server.Running ? "Not running" : Core.Server.Ready ? "Ready" : "Starting…";
+
+        TailscaleInstalled = ts.Installed;
+        TailscaleOnline = ts.LoggedIn;
+        TailscaleAccount = !ts.Installed ? "Not installed" : !ts.LoggedIn ? "Not signed in"
+            : ts.Account is { } acc ? $"Signed in as {acc}" : "Signed in";
+        MyIp = ts.Ip ?? "";
+        var fc = Core.Friends.Count;
+        FriendsSummary = fc == 0 ? "Nobody else is on your network yet."
+            : $"{fc} {(fc == 1 ? "device" : "devices")} on your network, {Core.Friends.Count(f => f.HasApp)} with MCserver open.";
 
         TailscaleLine = !ts.Installed ? "Tailscale isn't installed"
             : !ts.LoggedIn ? "Tailscale is installed but not signed in"

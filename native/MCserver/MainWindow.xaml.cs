@@ -27,6 +27,7 @@ public partial class MainWindow : FluentWindow
         _snacks.DefaultTimeOut = TimeSpan.FromSeconds(5);
 
         _vm.Toast += ShowToast;
+        _vm.SettingsSaved += () => SettingsOverlay.Visibility = Visibility.Collapsed;
         _vm.SkinLoaded += (png, slim) => Skin.SetSkin(png, slim);
         _vm.LogAppended += () =>
         {
@@ -50,6 +51,13 @@ public partial class MainWindow : FluentWindow
                 _vm.Core.Settings.Save();
             }
             await _vm.InitAsync();
+            var show = Array.IndexOf(args, "--show");
+            if (show >= 0 && show + 1 < args.Length)
+            {
+                HelpOverlay.Visibility = Visibility.Collapsed;
+                if (args[show + 1] == "settings") Settings_Click(this, new RoutedEventArgs());
+                if (args[show + 1] == "friend") AddFriend_Click(this, new RoutedEventArgs());
+            }
             if (_snapshotPath is not null) await SnapshotAndExit(_snapshotPath);
         };
         Closing += async (_, e) =>
@@ -97,6 +105,16 @@ public partial class MainWindow : FluentWindow
     }
 
     void Help_Click(object sender, RoutedEventArgs e) => HelpOverlay.Visibility = Visibility.Visible;
+
+    void Settings_Click(object sender, RoutedEventArgs e)
+    {
+        _vm.LoadSettingsForm();
+        SettingsOverlay.Visibility = Visibility.Visible;
+    }
+    void SettingsClose_Click(object sender, RoutedEventArgs e) => SettingsOverlay.Visibility = Visibility.Collapsed;
+    void AddFriend_Click(object sender, RoutedEventArgs e) => FriendOverlay.Visibility = Visibility.Visible;
+    void FriendClose_Click(object sender, RoutedEventArgs e) => FriendOverlay.Visibility = Visibility.Collapsed;
+    void Overlay_MouseDown(object sender, MouseButtonEventArgs e) => ((UIElement)sender).Visibility = Visibility.Collapsed;
     void HelpClose_Click(object sender, RoutedEventArgs e) => HelpOverlay.Visibility = Visibility.Collapsed;
     void HelpOverlay_MouseDown(object sender, MouseButtonEventArgs e) => HelpOverlay.Visibility = Visibility.Collapsed;
     void HelpCard_MouseDown(object sender, MouseButtonEventArgs e) => e.Handled = true;

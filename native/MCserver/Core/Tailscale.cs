@@ -1,9 +1,9 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Text.Json.Nodes;
 
 namespace MCserver.Core;
 
-public record TailscaleStatus(bool Installed, bool LoggedIn, string? Ip, string? Hostname);
+public record TailscaleStatus(bool Installed, bool LoggedIn, string? Ip, string? Hostname, string? Account = null, string? Tailnet = null);
 public record Peer(string Name, string? Ip, bool Online, string? Os);
 
 /// <summary>
@@ -44,11 +44,14 @@ public static class Tailscale
         var data = await StatusJsonAsync();
         if (data is null) return (new TailscaleStatus(false, false, null, null), new());
         var self = data["Self"];
+        var userId = self?["UserID"]?.ToString();
+        var account = userId is not null ? (string?)data["User"]?[userId]?["LoginName"] : null;
+        var tailnet = (string?)data["CurrentTailnet"]?["Name"];
         var status = new TailscaleStatus(
             true,
             (string?)data["BackendState"] == "Running",
             self?["TailscaleIPs"]?.AsArray().FirstOrDefault()?.GetValue<string>(),
-            (string?)self?["HostName"]);
+            (string?)self?["HostName"], account, tailnet);
         var peers = new List<Peer>();
         if (data["Peer"] is JsonObject po)
         {
@@ -65,3 +68,4 @@ public static class Tailscale
         return (status, peers);
     }
 }
+

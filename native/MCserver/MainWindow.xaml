@@ -30,6 +30,12 @@
                     <ui:Button Appearance="Transparent" Padding="8,4" Click="Help_Click" ToolTip="How it works">
                         <ui:SymbolIcon Symbol="QuestionCircle24" FontSize="16" />
                     </ui:Button>
+                    <ui:Button Appearance="Transparent" Padding="10,4" Click="Settings_Click" ToolTip="Settings and profile" Margin="2,0,0,0">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Symbol="Settings24" FontSize="16" />
+                            <TextBlock Text="Settings" Margin="6,0,0,0" FontSize="12" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </ui:Button>
                 </StackPanel>
             </ui:TitleBar.TrailingContent>
         </ui:TitleBar>
@@ -444,7 +450,15 @@
                             <ui:SymbolIcon Symbol="People24" FontSize="16" Foreground="{StaticResource MutedBrush}" Margin="0,0,8,0" />
                             <TextBlock Text="Friends" Style="{StaticResource SectionTitle}" />
                         </StackPanel>
-                        <TextBlock Text="{Binding OnlineCount}" HorizontalAlignment="Right" Foreground="{StaticResource GrassBrush}" FontSize="12" VerticalAlignment="Center" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <TextBlock Text="{Binding OnlineCount}" Foreground="{StaticResource GrassBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0" />
+                            <ui:Button Appearance="Secondary" Padding="9,4" Click="AddFriend_Click" ToolTip="Add a friend">
+                                <StackPanel Orientation="Horizontal">
+                                    <ui:SymbolIcon Symbol="PersonAdd24" FontSize="14" />
+                                    <TextBlock Text="Add" Margin="5,0,0,0" FontSize="12" />
+                                </StackPanel>
+                            </ui:Button>
+                        </StackPanel>
                     </Grid>
 
                     <!-- Friends list -->
@@ -452,10 +466,10 @@
                         <StackPanel Margin="18,6,18,0" Visibility="{Binding NoFriends, Converter={StaticResource BoolVis}}">
                             <TextBlock Text="No friends on your Tailscale network yet. Invite them, and they'll show up here with what they're playing."
                                        Foreground="{StaticResource FaintBrush}" TextWrapping="Wrap" />
-                            <ui:Button Margin="0,12,0,0" Padding="12,7" Command="{Binding InviteFriendsCommand}">
+                            <ui:Button Margin="0,12,0,0" Padding="12,7" Appearance="Primary" Click="AddFriend_Click">
                                 <StackPanel Orientation="Horizontal">
                                     <ui:SymbolIcon Symbol="PersonAdd24" FontSize="16" />
-                                    <TextBlock Text="Invite friends" Margin="6,0,0,0" />
+                                    <TextBlock Text="Add a friend" Margin="6,0,0,0" />
                                 </StackPanel>
                             </ui:Button>
                         </StackPanel>
@@ -544,6 +558,174 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                     <ui:Button Appearance="Primary" Content="Got it" HorizontalAlignment="Right" Padding="20,8" Click="HelpClose_Click" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Settings / profile overlay -->
+        <Grid x:Name="SettingsOverlay" Grid.RowSpan="2" Background="#B0000000" Visibility="Collapsed" MouseDown="Overlay_MouseDown">
+            <Border Style="{StaticResource Card}" Width="600" Padding="28,24" VerticalAlignment="Center" HorizontalAlignment="Center" Background="#1D1F25" MouseDown="HelpCard_MouseDown">
+                <StackPanel>
+                    <TextBlock Text="Settings" FontSize="22" FontWeight="SemiBold" />
+
+                    <TextBlock Text="PROFILE" Style="{StaticResource SectionTitle}" FontSize="11" Margin="0,20,0,8" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="44" Height="44" CornerRadius="8" ClipToBounds="True" Background="#2A2D35" Margin="0,0,12,0" VerticalAlignment="Top">
+                            <Image Source="{Binding ProfileHead}" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                        </Border>
+                        <StackPanel Grid.Column="1">
+                            <ui:TextBox PlaceholderText="Your Minecraft username" Text="{Binding SettingsName, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Margin="0,6,0,0" Foreground="{StaticResource FaintBrush}" FontSize="12" TextWrapping="Wrap"
+                                       Text="Used for your 3D character and so friends see who you are. No password or sign-in needed." />
+                        </StackPanel>
+                        <ui:Button Grid.Column="2" Margin="8,0,0,0" Padding="10,8" VerticalAlignment="Top" Command="{Binding DetectNameCommand}" ToolTip="Read it from the Minecraft Launcher on this PC">
+                            <TextBlock Text="Find mine" />
+                        </ui:Button>
+                    </Grid>
+
+                    <TextBlock Text="NETWORK (TAILSCALE)" Style="{StaticResource SectionTitle}" FontSize="11" Margin="0,22,0,8" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="{Binding TailscaleAccount}" />
+                            <TextBlock Text="{Binding FriendsSummary}" Foreground="{StaticResource FaintBrush}" FontSize="12" Margin="0,3,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:Button Padding="10,7" Command="{Binding GetTailscaleCommand}" Visibility="{Binding TailscaleOnline, Converter={StaticResource NotBoolVis}}">
+                                <TextBlock Text="Set up Tailscale" />
+                            </ui:Button>
+                            <ui:Button Padding="10,7" Command="{Binding OpenTailscaleAdminCommand}" Visibility="{Binding TailscaleOnline, Converter={StaticResource BoolVis}}">
+                                <TextBlock Text="Manage devices" />
+                            </ui:Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBlock Text="SERVER" Style="{StaticResource SectionTitle}" FontSize="11" Margin="0,22,0,8" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Memory" VerticalAlignment="Center" Margin="0,0,14,0" />
+                        <Slider Grid.Column="1" Minimum="0" Maximum="24" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding MemoryGb}" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="2" Text="{Binding MemoryLabel}" Width="210" Margin="14,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                    </Grid>
+                    <Grid Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Packs and worlds folder" />
+                            <TextBlock Text="{Binding DataFolder}" Foreground="{StaticResource FaintBrush}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <ui:Button Grid.Column="1" Padding="10,7" Command="{Binding OpenDataFolderCommand}">
+                            <TextBlock Text="Open" />
+                        </ui:Button>
+                    </Grid>
+
+                    <Grid Margin="0,24,0,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Version, StringFormat=MCserver {0}}" Foreground="{StaticResource FaintBrush}" VerticalAlignment="Center" />
+                            <ui:Button Appearance="Transparent" Padding="8,4" Margin="6,0,0,0" Command="{Binding CheckUpdateCommand}">
+                                <TextBlock Text="Check for updates" FontSize="12" />
+                            </ui:Button>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <ui:Button Content="Cancel" Padding="16,8" Click="SettingsClose_Click" Margin="0,0,8,0" />
+                            <ui:Button Appearance="Primary" Content="Save" Padding="20,8" Command="{Binding SaveSettingsCommand}" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Add a friend overlay -->
+        <Grid x:Name="FriendOverlay" Grid.RowSpan="2" Background="#B0000000" Visibility="Collapsed" MouseDown="Overlay_MouseDown">
+            <Border Style="{StaticResource Card}" Width="600" Padding="28,24" VerticalAlignment="Center" HorizontalAlignment="Center" Background="#1D1F25" MouseDown="HelpCard_MouseDown">
+                <StackPanel>
+                    <TextBlock Text="Add a friend" FontSize="22" FontWeight="SemiBold" />
+                    <TextBlock Margin="0,6,0,18" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                               Text="Friends are the people on your private Tailscale network. Once they're on it, they show up in your list by themselves, with what they're playing." />
+
+                    <!-- Step 1 -->
+                    <Grid Margin="0,0,0,16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="26" Height="26" CornerRadius="13" Background="#244A2A" VerticalAlignment="Top" Margin="0,0,12,0">
+                            <TextBlock Text="1" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource GrassBrush}" FontWeight="SemiBold" />
+                        </Border>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="Get Tailscale and sign in" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding TailscaleAccount}" Foreground="{StaticResource MutedBrush}" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <ui:Button Grid.Column="2" Padding="10,7" Command="{Binding GetTailscaleCommand}" VerticalAlignment="Top"
+                                   Visibility="{Binding TailscaleOnline, Converter={StaticResource NotBoolVis}}">
+                            <TextBlock Text="Set up" />
+                        </ui:Button>
+                        <ui:SymbolIcon Grid.Column="2" Symbol="CheckmarkCircle24" FontSize="22" Foreground="{StaticResource GrassBrush}" VerticalAlignment="Top"
+                                       Visibility="{Binding TailscaleOnline, Converter={StaticResource BoolVis}}" />
+                    </Grid>
+
+                    <!-- Step 2 -->
+                    <Grid Margin="0,0,0,16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="26" Height="26" CornerRadius="13" Background="#244A2A" VerticalAlignment="Top" Margin="0,0,12,0">
+                            <TextBlock Text="2" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource GrassBrush}" FontWeight="SemiBold" />
+                        </Border>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="One of you invites the other" FontWeight="SemiBold" />
+                            <TextBlock Foreground="{StaticResource MutedBrush}" Margin="0,2,0,0" TextWrapping="Wrap"
+                                       Text="Click Invite, then 'Invite users' and copy the invite link. Send it to your friend. They open it and sign in, and they're on your network." />
+                        </StackPanel>
+                        <ui:Button Grid.Column="2" Appearance="Primary" Padding="12,7" Command="{Binding InviteFriendsCommand}" VerticalAlignment="Top">
+                            <TextBlock Text="Invite" />
+                        </ui:Button>
+                    </Grid>
+
+                    <!-- Step 3 -->
+                    <Grid Margin="0,0,0,16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="26" Height="26" CornerRadius="13" Background="#244A2A" VerticalAlignment="Top" Margin="0,0,12,0">
+                            <TextBlock Text="3" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource GrassBrush}" FontWeight="SemiBold" />
+                        </Border>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="Both open MCserver" FontWeight="SemiBold" />
+                            <TextBlock Foreground="{StaticResource MutedBrush}" Margin="0,2,0,0" TextWrapping="Wrap"
+                                       Text="Send them MCserver.exe too. When you're both on the network with the app open, you appear in each other's Friends list." />
+                            <TextBlock Text="{Binding FriendsSummary}" Foreground="{StaticResource GrassBrush}" Margin="0,6,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid Margin="0,6,0,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding MyIp, Converter={StaticResource EmptyCollapsed}}">
+                            <TextBlock Text="Your address: " Foreground="{StaticResource FaintBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding MyIp}" FontFamily="{StaticResource Mono}" VerticalAlignment="Center" />
+                            <ui:Button Appearance="Transparent" Padding="6,3" Margin="4,0,0,0" Command="{Binding CopyMyIpCommand}">
+                                <ui:SymbolIcon Symbol="Copy24" FontSize="14" />
+                            </ui:Button>
+                        </StackPanel>
+                        <ui:Button Appearance="Primary" Content="Done" HorizontalAlignment="Right" Padding="20,8" Click="FriendClose_Click" />
+                    </Grid>
                 </StackPanel>
             </Border>
         </Grid>
