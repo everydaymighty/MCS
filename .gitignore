@@ -13,3 +13,5 @@ _probe.js
 
 # electron-builder output
 dist/
+
+dist-native/

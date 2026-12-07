@@ -1,0 +1,503 @@
+using System.Collections.ObjectModel;
+using System.Windows;
+using System.Windows.Media;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MCserver.Core;
+using Microsoft.Win32;
+
+namespace MCserver.UI;
+
+public partial class FriendVm : ObservableObject
+{
+    [ObservableProperty] string _displayName = "";
+    [ObservableProperty] string _subName = "";
+    [ObservableProperty] string _activity = "";
+    [ObservableProperty] Brush _statusBrush = Brushes.Gray;
+    [ObservableProperty] Brush _activityBrush = Brushes.Gray;
+    [ObservableProperty] string _avatarUrl = "";
+    [ObservableProperty] bool _canHandOff;
+    [ObservableProperty] bool _isHost;
+    [ObservableProperty] bool _isOffline;
+    [ObservableProperty] bool _busy;
+    public FriendInfo Info { get; set; } = null!;
+    public string Key => Info.Ip ?? Info.Name;
+}
+
+public partial class PackVm : ObservableObject
+{
+    public InstalledPack Pack { get; init; } = null!;
+    public string Title => Pack.Title;
+    public string Loader => Pack.Meta is { } m ? $"{Cap(m.Loader)} {m.LoaderVersion}" : "Install incomplete";
+    public string Mc => Pack.Meta?.McVersion is { } v ? $"Minecraft {v}" : "";
+    public bool Ready => Pack.Ready;
+    [ObservableProperty] bool _isRunning;
+    [ObservableProperty] bool _canHost;
+    static string Cap(string? s) => string.IsNullOrEmpty(s) ? "" : char.ToUpper(s[0]) + s[1..];
+}
+
+public partial class HitVm : ObservableObject
+{
+    public SearchHit Hit { get; init; } = null!;
+    public string Title => Hit.Title;
+    public string Description => Hit.Description;
+    public string Downloads => Hit.Downloads >= 1_000_000 ? $"{Hit.Downloads / 1_000_000.0:0.#}M downloads"
+        : Hit.Downloads >= 1000 ? $"{Hit.Downloads / 1000.0:0.#}K downloads" : $"{Hit.Downloads} downloads";
+    public string? Icon => Hit.Icon;
+    [ObservableProperty] bool _installing;
+}
+
+public record LogLine(string Text, Brush Brush);
+
+public enum HeroState { NeedTailscale, Idle, Hosting, FriendHosting }
+
+public partial class MainViewModel : ObservableObject
+{
+    public AppCore Core { get; } = new();
+    readonly Func<Action, Task> _ui;
+
+    public ObservableCollection<FriendVm> Friends { get; } = new();
+    public ObservableCollection<PackVm> Packs { get; } = new();
+    public ObservableCollection<HitVm> SearchResults { get; } = new();
+    public ObservableCollection<LogLine> Log { get; } = new();
+
+    public event Action<string, string, string>? Toast;   // title, body, kind
+    public event Action? LogAppended;
+    public event Action<byte[]?, bool>? SkinLoaded;
+
+    // --- me
+    [ObservableProperty] string _myName = "";
+    [ObservableProperty] string _myStatus = "";
+    [ObservableProperty] Brush _myStatusBrush = Brushes.Gray;
+    [ObservableProperty] bool _editingName;
+    [ObservableProperty] string _nameDraft = "";
+    [ObservableProperty] bool _skinMissing = true;
+    [ObservableProperty] string _skinHint = "Loading your character…";
+    [ObservableProperty] string _tailscaleLine = "Checking Tailscale…";
+
+    // --- hero
+    [ObservableProperty] HeroState _hero = HeroState.Idle;
+    [ObservableProperty] string _heroTitle = "";
+    [ObservableProperty] string _heroSub = "";
+    [ObservableProperty] string _address = "";
+    [ObservableProperty] bool _showAddress;
+    [ObservableProperty] PackVm? _selectedPack;
+    [ObservableProperty] bool _busy;
+    [ObservableProperty] string _onlineCount = "";
+    [ObservableProperty] bool _noFriends;
+    [ObservableProperty] bool _hasPacks;
+    [ObservableProperty] string _playersLine = "";
+
+    // --- progress strip
+    [ObservableProperty] bool _showProgress;
+    [ObservableProperty] string _progressText = "";
+    [ObservableProperty] double _progressValue;
+    [ObservableProperty] bool _progressIndeterminate = true;
+
+    // --- search / console
+    [ObservableProperty] string _searchText = "";
+    [ObservableProperty] bool _searching;
+    [ObservableProperty] string _searchEmpty = "Search Modrinth for a modpack, e.g. \"create\" or \"fabulously optimized\".";
+    [ObservableProperty] string _command = "";
+    [ObservableProperty] bool _serverRunning;
+    [ObservableProperty] string _serverPill = "Not running";
+
+    public string Version => "v" + AppInfo.Version;
+
+    public MainViewModel(Func<Action, Task> ui) { _ui = ui; }
+
+    public async Task InitAsync()
+    {
+        Core.Notice += n => { var p = n.Split('|'); _ = _ui(() => Toast?.Invoke(p[0], p.ElementAtOrDefault(1) ?? "", p.ElementAtOrDefault(2) ?? "info")); };
+        Core.NetworkChanged += () => _ = _ui(Refresh);
+        Core.HandoffPhase += t => _ = _ui(() => { ShowProgress = true; ProgressIndeterminate = true; ProgressText = t; });
+        Core.WorldProgress += (stage, pct, detail) => _ = _ui(() => OnWorldProgress(stage, pct, detail));
+        Core.Server.LogLine += l => _ = _ui(() => AppendLog(l));
+        Core.Server.StateChanged += () => _ = _ui(Refresh);
+
+        MyName = Core.Settings.MinecraftName ?? "";
+        RefreshPacks();
+        _ = LoadSkinAsync();
+        await Core.StartAsync();
+        Refresh();
+    }
+
+    // ------------------------------------------------------------------ refresh
+
+    void Refresh()
+    {
+        var ts = Core.Tailscale;
+        var lh = Core.Handoff.LocalHost;
+        var rh = Core.Handoff.RemoteHost;
+        ServerRunning = Core.Server.Running;
+        ServerPill = !Core.Server.Running ? "Not running" : Core.Server.Ready ? "Ready" : "Starting…";
+
+        TailscaleLine = !ts.Installed ? "Tailscale isn't installed"
+            : !ts.LoggedIn ? "Tailscale is installed but not signed in"
+            : $"{ts.Hostname} · {ts.Ip}";
+
+        if (!ts.Installed || !ts.LoggedIn)
+        {
+            Hero = HeroState.NeedTailscale;
+            HeroTitle = ts.Installed ? "Sign in to Tailscale" : "Start by getting Tailscale";
+            HeroSub = "Tailscale puts you and your friends on one private network, so the server address never changes. It's free.";
+            ShowAddress = false;
+        }
+        else if (lh is not null)
+        {
+            Hero = HeroState.Hosting;
+            HeroTitle = $"You're hosting {Core.HostPackTitle ?? lh.PackSlug}";
+            HeroSub = Core.Server.Ready ? "The server is ready. Friends join with the address below."
+                : "The server is starting up. This can take a few minutes for big packs.";
+            Address = $"{ts.Ip ?? "localhost"}:25565";
+            ShowAddress = true;
+        }
+        else if (rh is not null)
+        {
+            Hero = HeroState.FriendHosting;
+            var host = Core.Friends.FirstOrDefault(f => f.Ip == rh.Ip);
+            HeroTitle = $"{host?.McName ?? host?.Name ?? rh.Name} is hosting {Core.HostPackTitle ?? rh.PackSlug}";
+            HeroSub = "In Minecraft go to Multiplayer → Direct Connection and paste the address.";
+            Address = $"{rh.Ip}:25565";
+            ShowAddress = true;
+        }
+        else
+        {
+            Hero = HeroState.Idle;
+            HeroTitle = "Nobody is hosting yet";
+            HeroSub = Packs.Any(p => p.Ready) ? "Pick a pack and start hosting. Friends can take over any time." : "Install a modpack first. Every friend needs the same pack.";
+            ShowAddress = false;
+        }
+        PlayersLine = Core.HostPlayers.Count > 0 ? "On the server: " + string.Join(", ", Core.HostPlayers) : "";
+
+        // me
+        if (lh is not null) { MyStatus = $"Hosting {Core.HostPackTitle}"; MyStatusBrush = Palette.Hosting; }
+        else if (Core.GameTitle is { } g) { MyStatus = MinecraftClient.DescribeGame(g); MyStatusBrush = Palette.InGame; }
+        else if (ts.LoggedIn) { MyStatus = "Online"; MyStatusBrush = Palette.Online; }
+        else { MyStatus = "Not connected"; MyStatusBrush = Palette.Offline; }
+
+        // packs
+        foreach (var p in Packs)
+        {
+            p.IsRunning = Core.Server.CurrentSlug == p.Pack.Slug;
+            p.CanHost = p.Ready && lh is null && rh is null && !Core.Server.Running && ts.LoggedIn;
+        }
+
+        SyncFriends();
+    }
+
+    void SyncFriends()
+    {
+        var hosting = Core.Handoff.LocalHost is not null;
+        var list = Core.Friends;
+        // Update in place to keep the list from flickering.
+        for (int i = Friends.Count - 1; i >= 0; i--)
+            if (!list.Any(f => (f.Ip ?? f.Name) == Friends[i].Key)) Friends.RemoveAt(i);
+        for (int i = 0; i < list.Count; i++)
+        {
+            var f = list[i];
+            var key = f.Ip ?? f.Name;
+            var vm = Friends.FirstOrDefault(x => x.Key == key);
+            if (vm is null) { vm = new FriendVm { Info = f }; Friends.Insert(Math.Min(i, Friends.Count), vm); }
+            else
+            {
+                vm.Info = f;
+                var at = Friends.IndexOf(vm);
+                if (at != i && i < Friends.Count) Friends.Move(at, i);
+            }
+            vm.DisplayName = f.McName ?? f.Name;
+            vm.SubName = f.McName is not null ? f.Name : (f.Os ?? "");
+            vm.Activity = f.Activity;
+            vm.AvatarUrl = MinecraftClient.HeadUrl(f.McName);
+            vm.IsHost = f.IsHost;
+            vm.IsOffline = !f.Online;
+            vm.CanHandOff = hosting && f.Online && f.HasApp && f.Kind != ActivityKind.Hosting;
+            vm.StatusBrush = Palette.For(f.Kind);
+            vm.ActivityBrush = f.Kind is ActivityKind.Hosting or ActivityKind.Playing or ActivityKind.InGame ? Palette.For(f.Kind) : Palette.Muted;
+        }
+        var online = list.Count(f => f.Online);
+        OnlineCount = list.Count == 0 ? "" : $"{online} online";
+        NoFriends = list.Count == 0;
+    }
+
+    void RefreshPacks()
+    {
+        var keep = SelectedPack?.Pack.Slug ?? Core.Settings.LastPack;
+        Packs.Clear();
+        foreach (var p in MCserver.Core.Packs.ListInstalled()) Packs.Add(new PackVm { Pack = p });
+        SelectedPack = Packs.FirstOrDefault(p => p.Pack.Slug == keep && p.Ready) ?? Packs.FirstOrDefault(p => p.Ready);
+        HasPacks = Packs.Count > 0;
+    }
+
+    // ------------------------------------------------------------------ skin
+
+    async Task LoadSkinAsync()
+    {
+        var name = Core.Settings.MinecraftName;
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            await _ui(() => { SkinMissing = true; SkinHint = "Add your Minecraft name to see your character."; SkinLoaded?.Invoke(null, false); });
+            name = "MHF_Steve";
+        }
+        var skin = await MinecraftClient.FetchSkinAsync(name);
+        await _ui(() =>
+        {
+            SkinLoaded?.Invoke(skin?.Png, skin?.Slim ?? false);
+            SkinMissing = skin is null;
+            if (skin is null) SkinHint = "Couldn't load that skin. Check the name, or your internet.";
+            if (skin is not null && Core.Settings.MinecraftName is { } n && !string.Equals(n, skin.Name, StringComparison.Ordinal) && skin.Name != "MHF_Steve")
+            {
+                Core.Settings.MinecraftName = skin.Name; Core.Settings.Save(); MyName = skin.Name;
+            }
+        });
+    }
+
+    [RelayCommand]
+    void EditName() { NameDraft = MyName; EditingName = true; }
+
+    [RelayCommand]
+    void CancelName() => EditingName = false;
+
+    [RelayCommand]
+    void SaveName()
+    {
+        var n = NameDraft.Trim();
+        if (n.Length > 0 && !MinecraftClient.ValidName().IsMatch(n))
+        {
+            Toast?.Invoke("That isn't a Minecraft name", "Names are 3–16 letters, numbers or underscores.", "bad");
+            return;
+        }
+        Core.Settings.MinecraftName = n.Length > 0 ? n : null;
+        Core.Settings.Save();
+        MyName = n;
+        EditingName = false;
+        SkinHint = "Loading your character…";
+        _ = LoadSkinAsync();
+    }
+
+    // ------------------------------------------------------------------ hosting
+
+    [RelayCommand]
+    async Task StartHosting(PackVm? pack)
+    {
+        pack ??= SelectedPack;
+        if (pack is null) { Toast?.Invoke("Pick a pack", "Install a modpack first.", "bad"); return; }
+        Busy = true;
+        try
+        {
+            var (ok, reason) = await Core.ClaimHostAsync(pack.Pack.Slug);
+            if (ok) Toast?.Invoke("You're the host", $"{pack.Title} is starting. Share the address with friends.", "good");
+            else Toast?.Invoke("Couldn't start hosting", reason ?? "", "bad");
+        }
+        finally { Busy = false; Refresh(); }
+    }
+
+    [RelayCommand]
+    async Task StopHosting()
+    {
+        Busy = true;
+        try { await Core.StopHostingAsync(); Toast?.Invoke("Server stopped", "You're no longer hosting.", "info"); }
+        finally { Busy = false; Refresh(); }
+    }
+
+    [RelayCommand]
+    async Task HandOff(FriendVm friend)
+    {
+        var r = MessageBox.Show($"Hand the server to {friend.DisplayName}?\n\nYour server will save and stop, and the world will be sent to their PC.",
+            "Hand off", MessageBoxButton.OKCancel, MessageBoxImage.Question);
+        if (r != MessageBoxResult.OK) return;
+        friend.Busy = true; Busy = true;
+        try
+        {
+            var (ok, reason) = await Core.HandOffToAsync(friend.Info);
+            if (ok) Toast?.Invoke("Handoff done", $"{friend.DisplayName} is hosting now.", "good");
+            else Toast?.Invoke("Handoff didn't work", reason ?? "", "bad");
+        }
+        finally { friend.Busy = false; Busy = false; ShowProgress = false; Refresh(); }
+    }
+
+    [RelayCommand]
+    void CopyAddress()
+    {
+        try { Clipboard.SetText(Address); Toast?.Invoke("Copied", Address, "good"); } catch { }
+    }
+
+    [RelayCommand]
+    async Task GetTailscale()
+    {
+        if (Core.Tailscale.Installed)
+        {
+            // Installed but signed out: the tray app handles sign-in.
+            Deps.OpenUrl("https://login.tailscale.com/start");
+            return;
+        }
+        Busy = true; ShowProgress = true; ProgressIndeterminate = false;
+        try
+        {
+            var (ok, reason) = await Deps.InstallTailscaleAsync(t => _ui(() => { ProgressText = t; var m = System.Text.RegularExpressions.Regex.Match(t, "(\\d+)%"); if (m.Success) ProgressValue = int.Parse(m.Groups[1].Value); }));
+            Toast?.Invoke(ok ? "Tailscale installer opened" : "Opened the Tailscale download page",
+                ok ? "Click through it, then sign in. This screen updates by itself." : reason ?? "", ok ? "good" : "info");
+        }
+        finally { Busy = false; ShowProgress = false; }
+    }
+
+    [RelayCommand]
+    static void InviteFriends() => Deps.OpenUrl("https://login.tailscale.com/admin/users");
+
+    [RelayCommand]
+    async Task CheckUpdate()
+    {
+        var (newer, message, url) = await Core.CheckForUpdateAsync();
+        Toast?.Invoke(newer ? "Update available" : "Updates", message, newer ? "good" : "info");
+        if (newer && url is not null) Deps.OpenUrl(url);
+    }
+
+    // ------------------------------------------------------------------ packs
+
+    [RelayCommand]
+    async Task Search()
+    {
+        var q = SearchText.Trim();
+        if (q.Length == 0) return;
+        Searching = true; SearchResults.Clear(); SearchEmpty = "";
+        try
+        {
+            var hits = await MCserver.Core.Packs.SearchAsync(q);
+            foreach (var h in hits) SearchResults.Add(new HitVm { Hit = h });
+            if (hits.Count == 0) SearchEmpty = "No modpacks found.";
+        }
+        catch (Exception e) { SearchEmpty = "Search failed: " + e.Message; }
+        finally { Searching = false; }
+    }
+
+    [RelayCommand]
+    Task Install(HitVm hit) => RunInstall(hit.Title, p => MCserver.Core.Packs.InstallPackAsync(hit.Hit.Id, p), hit);
+
+    [RelayCommand]
+    async Task InstallMrpack()
+    {
+        var dlg = new OpenFileDialog { Title = "Pick a .mrpack file", Filter = "Modrinth pack (*.mrpack)|*.mrpack" };
+        if (dlg.ShowDialog() != true) return;
+        await RunInstall(Path.GetFileNameWithoutExtension(dlg.FileName), p => MCserver.Core.Packs.InstallFromFileAsync(dlg.FileName, p));
+    }
+
+    [RelayCommand]
+    async Task ImportServerPack()
+    {
+        var dlg = new OpenFileDialog { Title = "Pick a server pack .zip (e.g. All the Mods 10 server files)", Filter = "Server pack (*.zip)|*.zip" };
+        if (dlg.ShowDialog() != true) return;
+        await RunInstall(Path.GetFileNameWithoutExtension(dlg.FileName), p => MCserver.Core.Packs.ImportServerPackAsync(dlg.FileName, p));
+    }
+
+    [RelayCommand]
+    static void OpenPackFolder(PackVm pack)
+    {
+        try { System.Diagnostics.Process.Start("explorer.exe", pack.Pack.Dir); } catch { }
+    }
+
+    async Task RunInstall(string title, Func<Action<Progress>, Task<PackMeta>> work, HitVm? hit = null)
+    {
+        if (hit is not null) hit.Installing = true;
+        ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Installing {title}…";
+        try
+        {
+            var meta = await Task.Run(() => work(p => _ui(() => OnInstallProgress(p))));
+            Toast?.Invoke("Installed", $"{meta.Title} ({meta.Loader} {meta.McVersion})", "good");
+            RefreshPacks(); Refresh();
+        }
+        catch (Exception e) { Toast?.Invoke("Install failed", e.Message, "bad"); }
+        finally
+        {
+            if (hit is not null) hit.Installing = false;
+            ShowProgress = false;
+        }
+    }
+
+    void OnInstallProgress(Progress p)
+    {
+        var label = p.Stage switch
+        {
+            "metadata" => "Getting pack details",
+            "download" => "Downloading the modpack",
+            "extract" => "Unpacking",
+            "overrides" => "Copying config files",
+            "mods" => $"Downloading mods · {p.Detail?.Split('/').Last()}",
+            "loader" => p.Detail is { } d ? char.ToUpper(d[0]) + d[1..] : "Setting up the mod loader",
+            "java" => p.Detail ?? "Getting Java",
+            "done" => "Installed",
+            _ => p.Stage,
+        };
+        ProgressText = label;
+        ProgressIndeterminate = p.Pct is null;
+        if (p.Pct is { } v) ProgressValue = v;
+    }
+
+    void OnWorldProgress(string stage, int? pct, string? detail)
+    {
+        var label = stage switch
+        {
+            "zip" => "Packing up the world…",
+            "connect" => "Connecting to your friend…",
+            "send" => $"Sending the world · {detail}",
+            "recv-start" => "Receiving the world…",
+            "recv" => $"Receiving the world · {detail}",
+            "recv-done" => "World received",
+            "error" => "World transfer problem: " + detail,
+            _ => stage,
+        };
+        ShowProgress = stage is not ("recv-done" or "error");
+        ProgressText = label;
+        ProgressIndeterminate = pct is null;
+        if (pct is { } v) ProgressValue = v;
+        if (stage == "error") Toast?.Invoke("World transfer", detail ?? "", "bad");
+    }
+
+    // ------------------------------------------------------------------ console
+
+    [RelayCommand]
+    void SendCommand()
+    {
+        var c = Command.Trim().TrimStart('/');
+        if (c.Length == 0) return;
+        if (Core.Server.SendCommand(c)) AppendLog("> " + c);
+        Command = "";
+    }
+
+    void AppendLog(string line)
+    {
+        var brush = line.Contains("[mcserver]") ? Palette.Accent
+            : System.Text.RegularExpressions.Regex.IsMatch(line, @"Done \([0-9.]+s\)!") ? Palette.Hosting
+            : System.Text.RegularExpressions.Regex.IsMatch(line, @"\bERROR\b|exception|caused by", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? Palette.Bad
+            : System.Text.RegularExpressions.Regex.IsMatch(line, @"\bWARN\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? Palette.Warn
+            : Palette.LogText;
+        Log.Add(new LogLine(line, brush));
+        while (Log.Count > 1500) Log.RemoveAt(0);
+        LogAppended?.Invoke();
+    }
+}
+
+public static class Palette
+{
+    static SolidColorBrush B(uint argb) { var b = new SolidColorBrush(Color.FromArgb((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb)); b.Freeze(); return b; }
+    public static readonly Brush Hosting = B(0xFF6CCB5F);   // grass green
+    public static readonly Brush Playing = B(0xFF4CC2FF);
+    public static readonly Brush InGame = B(0xFF9D8CFF);
+    public static readonly Brush Online = B(0xFF6CCB5F);
+    public static readonly Brush Offline = B(0xFF5C5F66);
+    public static readonly Brush NoApp = B(0xFFE0B341);
+    public static readonly Brush Muted = B(0xFF9EA3AE);
+    public static readonly Brush Accent = B(0xFF4CC2FF);
+    public static readonly Brush Bad = B(0xFFFF8A80);
+    public static readonly Brush Warn = B(0xFFF2C14E);
+    public static readonly Brush LogText = B(0xFFD4D7DD);
+
+    public static Brush For(ActivityKind k) => k switch
+    {
+        ActivityKind.Hosting => Hosting,
+        ActivityKind.Playing => Playing,
+        ActivityKind.InGame => InGame,
+        ActivityKind.Online => Online,
+        ActivityKind.NoApp => NoApp,
+        _ => Offline,
+    };
+}

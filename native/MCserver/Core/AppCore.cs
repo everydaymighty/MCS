@@ -1,0 +1,328 @@
+using System.Text.Json.Nodes;
+
+namespace MCserver.Core;
+
+public enum ActivityKind { Offline, NoApp, Online, InGame, Playing, Hosting }
+
+public record FriendInfo(
+    string Name, string? Ip, bool Online, bool HasApp, string? McName,
+    string Activity, ActivityKind Kind, bool IsHost, string? Os);
+
+/// <summary>
+/// The glue between the modules: claiming host, handing it off, receiving a
+/// world, and keeping an eye on friends. The UI only talks to this class.
+/// </summary>
+public class AppCore
+{
+    public Handoff Handoff { get; } = new();
+    public WorldSync WorldSync { get; } = new();
+    public MinecraftServer Server { get; } = new();
+    public Settings Settings { get; } = Settings.Load();
+
+    public TailscaleStatus Tailscale { get; private set; } = new(false, false, null, null);
+    public List<FriendInfo> Friends { get; private set; } = new();
+    public string? GameTitle { get; private set; }
+    /// <summary>Players on whichever server is being hosted right now (ours or a friend's).</summary>
+    public IReadOnlyList<string> HostPlayers { get; private set; } = Array.Empty<string>();
+    public string? HostPackTitle { get; private set; }
+
+    public event Action? NetworkChanged;      // tailscale, friends, host
+    public event Action<string>? Notice;       // short messages for a toast: "title|body|kind"
+    public event Action<string>? HandoffPhase;
+    public event Action<string, int?, string?>? WorldProgress;
+
+    List<Peer> _peers = new();
+    readonly Dictionary<string, JsonNode?> _presence = new();
+
+    public async Task StartAsync()
+    {
+        Paths.Ensure();
+        if (string.IsNullOrEmpty(Settings.MinecraftName) && MinecraftClient.DetectLauncherName() is { } n)
+        {
+            Settings.MinecraftName = n;
+            Settings.Save();
+        }
+
+        Handoff.PeerProvider = async () => (await Core.Tailscale.QueryAsync()).peers;
+        Handoff.IncomingHandoff = OnIncomingHandoffAsync;
+        Handoff.PresenceProvider = BuildPresence;
+        Handoff.HostChanged += () => NetworkChanged?.Invoke();
+        try { Handoff.Start(); }
+        catch (Exception e) { Note("Handoff unavailable", $"Port {Handoff.CoordPort} is busy ({e.Message}). Is another MCserver open?", "bad"); }
+        try { WorldSync.StartReceiver(); }
+        catch (Exception e) { Note("World sync unavailable", $"Port {WorldSync.Port} is busy ({e.Message}).", "bad"); }
+
+        WorldSync.Received += slug => _ = OnWorldReceivedAsync(slug);
+        WorldSync.ProgressChanged += (s, p, d) => WorldProgress?.Invoke(s, p, d);
+
+        Server.Exited += (code, intentional) =>
+        {
+            if (!intentional && Handoff.LocalHost is not null)
+            {
+                Handoff.ReleaseLocal();
+                Note("Server stopped", $"The server process died (code {code}). You are no longer hosting.", "bad");
+            }
+        };
+        Server.PlayersChanged += () => { RebuildFriends(); NetworkChanged?.Invoke(); };
+
+        await PollAsync();
+        _ = PollLoop();
+    }
+
+    void Note(string title, string body, string kind = "info") => Notice?.Invoke($"{title}|{body}|{kind}");
+
+    // ------------------------------------------------------------------ polling
+
+    async Task PollLoop()
+    {
+        while (true)
+        {
+            await Task.Delay(4000);
+            try { await PollAsync(); } catch { }
+        }
+    }
+
+    public async Task PollAsync()
+    {
+        var (status, peers) = await Core.Tailscale.QueryAsync();
+        Tailscale = status;
+        Handoff.SelfIp = status.Ip;
+        _peers = peers;
+        GameTitle = MinecraftClient.RunningGameTitle();
+
+        var online = peers.Where(p => p.Online && p.Ip is not null).ToList();
+        var results = await Task.WhenAll(online.Select(async p =>
+        {
+            var who = Handoff.AskWhoIsHostAsync(p.Ip!);
+            var pres = Handoff.AskPresenceAsync(p.Ip!);
+            return (peer: p, who: await who, pres: await pres);
+        }));
+
+        lock (_presence)
+        {
+            _presence.Clear();
+            foreach (var r in results) _presence[r.peer.Ip!] = r.pres ?? (r.who is not null ? new JsonObject { ["legacy"] = true } : null);
+        }
+        Handoff.ApplyPoll(results.Select(r => (r.peer, r.who)));
+        RebuildFriends();
+        NetworkChanged?.Invoke();
+    }
+
+    void RebuildFriends()
+    {
+        // Who is on the server right now?
+        if (Handoff.LocalHost is not null)
+        {
+            HostPlayers = Server.Players;
+            HostPackTitle = Server.CurrentTitle ?? PackTitle(Handoff.LocalHost.PackSlug);
+        }
+        else if (Handoff.RemoteHost is { } rh)
+        {
+            JsonNode? hp;
+            lock (_presence) _presence.TryGetValue(rh.Ip, out hp);
+            HostPlayers = hp?["hosting"]?["players"]?.AsArray().Select(x => (string?)x ?? "").Where(x => x.Length > 0).ToList() ?? new List<string>();
+            HostPackTitle = (string?)hp?["hosting"]?["packTitle"] ?? PackTitle(rh.PackSlug);
+        }
+        else { HostPlayers = Array.Empty<string>(); HostPackTitle = null; }
+
+        var hostName = Handoff.LocalHost is not null ? "your" : Handoff.RemoteHost is { } r ? FriendlyName(r.Ip, r.Name) + "'s" : null;
+        var list = new List<FriendInfo>();
+        foreach (var p in _peers)
+        {
+            JsonNode? pres = null;
+            if (p.Ip is not null) lock (_presence) _presence.TryGetValue(p.Ip, out pres);
+            var isHost = Handoff.RemoteHost?.Ip == p.Ip && p.Ip is not null;
+            var mcName = (string?)pres?["mcName"];
+            string activity; ActivityKind kind;
+            if (!p.Online) { activity = "Offline"; kind = ActivityKind.Offline; }
+            else if (pres is null) { activity = "Online · MCserver isn't open"; kind = ActivityKind.NoApp; }
+            else if (pres["hosting"] is JsonObject h)
+            {
+                var count = h["players"]?.AsArray().Count ?? 0;
+                activity = $"Hosting {(string?)h["packTitle"] ?? (string?)h["packSlug"]}" + (count > 0 ? $" · {count} playing" : "");
+                kind = ActivityKind.Hosting;
+            }
+            else if (mcName is not null && HostPlayers.Contains(mcName, StringComparer.OrdinalIgnoreCase) && hostName is not null)
+            {
+                activity = $"Playing {HostPackTitle} on {hostName} server"; kind = ActivityKind.Playing;
+            }
+            else if ((string?)pres["game"] is { } g) { activity = g; kind = ActivityKind.InGame; }
+            else if ((bool?)pres["legacy"] == true) { activity = "Online · older MCserver"; kind = ActivityKind.Online; }
+            else { activity = "Online"; kind = ActivityKind.Online; }
+            list.Add(new FriendInfo(p.Name, p.Ip, p.Online, pres is not null, mcName, activity, kind, isHost, p.Os));
+        }
+        Friends = list
+            .OrderByDescending(f => f.Kind)
+            .ThenBy(f => f.McName ?? f.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    string FriendlyName(string ip, string fallback)
+    {
+        JsonNode? pres;
+        lock (_presence) _presence.TryGetValue(ip, out pres);
+        return (string?)pres?["mcName"] ?? _peers.FirstOrDefault(p => p.Ip == ip)?.Name ?? fallback;
+    }
+
+    static string? PackTitle(string? slug) =>
+        slug is null ? null : Packs.ListInstalled().FirstOrDefault(p => p.Slug == slug)?.Title ?? slug;
+
+    JsonObject BuildPresence()
+    {
+        var o = new JsonObject
+        {
+            ["app"] = "MCserver",
+            ["version"] = AppInfo.Version,
+            ["mcName"] = Settings.MinecraftName,
+            ["game"] = GameTitle is null ? null : MinecraftClient.DescribeGame(GameTitle),
+        };
+        if (Handoff.LocalHost is { } lh)
+        {
+            o["hosting"] = new JsonObject
+            {
+                ["packSlug"] = lh.PackSlug,
+                ["packTitle"] = Server.CurrentTitle ?? PackTitle(lh.PackSlug),
+                ["ready"] = Server.Ready,
+                ["players"] = new JsonArray(Server.Players.Select(p => (JsonNode)JsonValue.Create(p)!).ToArray()),
+            };
+        }
+        return o;
+    }
+
+    // ------------------------------------------------------------------ host flows
+
+    async Task<(bool, JsonObject)> OnIncomingHandoffAsync(JsonObject msg)
+    {
+        var slug = (string?)msg["packSlug"] ?? "";
+        var remoteIp = (string?)msg["remoteIp"] ?? "";
+        if (Handoff.LocalHost is not null || Server.Running)
+            return (false, new JsonObject { ["reason"] = "I am already hosting" });
+        if (!Packs.ListInstalled().Any(p => p.Slug == slug && p.Ready))
+            return (false, new JsonObject { ["reason"] = $"pack \"{slug}\" not installed on receiver" });
+        Note("Incoming handoff", $"{(string?)msg["fromName"] ?? remoteIp} is passing you the host for {PackTitle(slug)}.");
+        WorldSync.ExpectWorld(remoteIp, slug);
+        await Task.CompletedTask;
+        return (true, new JsonObject { ["worldSyncPort"] = WorldSync.Port });
+    }
+
+    async Task OnWorldReceivedAsync(string slug)
+    {
+        if (Server.Running)
+        {
+            Note("Not starting", "A world arrived while a server was already running.", "bad");
+            return;
+        }
+        // Claim before the async start: HANDOFF_DONE can arrive before StartAsync returns.
+        Handoff.SetLocalHost(slug);
+        try
+        {
+            await Server.StartAsync(slug);
+            Handoff.RaiseHostChanged();
+            Note("You're the host now", $"{PackTitle(slug)} is starting on your PC.", "good");
+        }
+        catch (Exception e)
+        {
+            Handoff.ReleaseLocal();
+            Note("Couldn't start the server", e.Message, "bad");
+        }
+        NetworkChanged?.Invoke();
+    }
+
+    public async Task<(bool ok, string? reason)> ClaimHostAsync(string slug)
+    {
+        if (!Packs.ListInstalled().Any(p => p.Slug == slug && p.Ready)) return (false, "That pack isn't fully installed.");
+        var (ok, reason) = await Handoff.ClaimHostAsync(slug);
+        if (!ok) return (false, reason);
+        try
+        {
+            await Server.StartAsync(slug);
+            Settings.LastPack = slug; Settings.Save();
+            RebuildFriends(); NetworkChanged?.Invoke();
+            return (true, null);
+        }
+        catch (Exception e)
+        {
+            Handoff.ReleaseLocal();
+            return (false, "The server failed to start: " + e.Message);
+        }
+    }
+
+    public async Task StopHostingAsync()
+    {
+        await Server.StopAsync();
+        Handoff.ReleaseLocal();
+        RebuildFriends(); NetworkChanged?.Invoke();
+    }
+
+    /// <summary>Ask a friend to take over, stop our server, send the world, finish.</summary>
+    public async Task<(bool ok, string? reason)> HandOffToAsync(FriendInfo friend)
+    {
+        if (Handoff.LocalHost is not { } lh) return (false, "You're not hosting.");
+        if (friend.Ip is null) return (false, "That friend has no Tailscale address.");
+        var label = friend.McName ?? friend.Name;
+
+        HandoffPhase?.Invoke($"Asking {label} to take over…");
+        var ack = await Handoff.RequestHandoffAsync(friend.Ip, lh.PackSlug, Tailscale.Hostname ?? Settings.MinecraftName ?? "a friend", Tailscale.Ip ?? "");
+        if ((bool?)ack?["accepted"] != true)
+            return (false, (string?)ack?["reason"] ?? $"{label} didn't answer. Is MCserver open on their PC?");
+
+        HandoffPhase?.Invoke("Saving and stopping your server…");
+        await Server.StopAsync();
+
+        HandoffPhase?.Invoke($"Sending the world to {label}…");
+        try
+        {
+            await WorldSync.SendToAsync(friend.Ip, lh.PackSlug);
+        }
+        catch (Exception e)
+        {
+            var reason = "The world transfer failed: " + e.Message;
+            try
+            {
+                await Server.StartAsync(lh.PackSlug);
+                return (false, reason + " You're still hosting; your server was restarted.");
+            }
+            catch (Exception e2)
+            {
+                Handoff.ReleaseLocal();
+                return (false, reason + $" And your server couldn't restart ({e2.Message}). Nobody is hosting now.");
+            }
+        }
+
+        HandoffPhase?.Invoke("Finishing up…");
+        await Handoff.SendHandoffDoneAsync(friend.Ip, friend.Ip, lh.PackSlug);
+        Handoff.MarkRemoteHost(friend.Ip, friend.Name, lh.PackSlug);
+        RebuildFriends(); NetworkChanged?.Invoke();
+        return (true, null);
+    }
+
+    // ------------------------------------------------------------------ updates
+
+    const string ReleasesApi = "https://api.github.com/repos/everydaymighty/MCS/releases/latest";
+
+    public static bool IsNewer(string a, string b)
+    {
+        int[] P(string s) => s.TrimStart('v').Split('.').Select(x => int.TryParse(x, out var n) ? n : 0).Concat(new[] { 0, 0, 0 }).Take(3).ToArray();
+        var (pa, pb) = (P(a), P(b));
+        for (int i = 0; i < 3; i++) if (pa[i] != pb[i]) return pa[i] > pb[i];
+        return false;
+    }
+
+    public async Task<(bool newer, string message, string? url)> CheckForUpdateAsync()
+    {
+        try
+        {
+            var rel = await Http.GetJsonAsync(ReleasesApi);
+            var tag = (string?)rel["tag_name"] ?? "";
+            if (!IsNewer(tag, AppInfo.Version)) return (false, $"You're on the latest version ({AppInfo.Version}).", null);
+            return (true, $"Version {tag} is out.", (string?)rel["html_url"]);
+        }
+        catch (HttpRequestException e) when (e.Message.Contains("404"))
+        {
+            return (false, "No releases published yet.", null);
+        }
+        catch (Exception e)
+        {
+            return (false, "Couldn't check for updates: " + e.Message, null);
+        }
+    }
+}
