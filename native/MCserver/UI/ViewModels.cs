@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -30,6 +30,9 @@ public partial class PackVm : ObservableObject
     public string Title => Pack.Title;
     public string Loader => Pack.Meta is { } m ? $"{Cap(m.Loader)} {m.LoaderVersion}" : "Install incomplete";
     public string Mc => Pack.Meta?.McVersion is { } v ? $"Minecraft {v}" : "";
+    public string Version => Pack.Meta?.VersionNumber is { } v ? $"v{v}" : Pack.Meta?.Revision is { } r && r > DateTimeOffset.MinValue ? $"Updated {r.LocalDateTime:MMM d, h:mm tt}" : "";
+    public bool FromModrinth => Pack.Meta?.ModrinthProject is not null;
+    [ObservableProperty] bool _updating;
     public bool Ready => Pack.Ready;
     [ObservableProperty] bool _isRunning;
     [ObservableProperty] bool _canHost;
@@ -47,6 +50,15 @@ public partial class HitVm : ObservableObject
     [ObservableProperty] bool _installing;
 }
 
+public partial class OfferVm : ObservableObject
+{
+    public PackOffer Offer { get; init; } = null!;
+    public string Title => Offer.Title;
+    public string Detail => $"{(Offer.IsUpdate ? "Newer copy" : "Shared")} by {Offer.FromName}" + (Offer.McVersion is { } v ? $" · Minecraft {v}" : "");
+    public string Action => Offer.IsUpdate ? "Update" : "Get";
+    [ObservableProperty] bool _busy;
+}
+
 public record LogLine(string Text, Brush Brush);
 
 public enum HeroState { NeedTailscale, Idle, Hosting, FriendHosting }
@@ -60,6 +72,9 @@ public partial class MainViewModel : ObservableObject
     public ObservableCollection<PackVm> Packs { get; } = new();
     public ObservableCollection<HitVm> SearchResults { get; } = new();
     public ObservableCollection<LogLine> Log { get; } = new();
+    public ObservableCollection<OfferVm> Offers { get; } = new();
+    [ObservableProperty] bool _hasOffers;
+    [ObservableProperty] bool _autoUpdatePacks = true;
 
     public event Action<string, string, string>? Toast;   // title, body, kind
     public event Action? LogAppended;
@@ -72,8 +87,8 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] bool _editingName;
     [ObservableProperty] string _nameDraft = "";
     [ObservableProperty] bool _skinMissing = true;
-    [ObservableProperty] string _skinHint = "Loading your character…";
-    [ObservableProperty] string _tailscaleLine = "Checking Tailscale…";
+    [ObservableProperty] string _skinHint = "Loading your characterâ€¦";
+    [ObservableProperty] string _tailscaleLine = "Checking Tailscaleâ€¦";
 
     // --- hero
     [ObservableProperty] HeroState _hero = HeroState.Idle;
@@ -124,6 +139,7 @@ public partial class MainViewModel : ObservableObject
     {
         SettingsName = MyName;
         MemoryGb = Core.Settings.MemoryGb ?? 0;
+        AutoUpdatePacks = Core.Settings.AutoUpdatePacks;
     }
 
     [RelayCommand]
@@ -132,14 +148,15 @@ public partial class MainViewModel : ObservableObject
         var n = SettingsName.Trim();
         if (n.Length > 0 && !MinecraftClient.ValidName().IsMatch(n))
         {
-            Toast?.Invoke("That isn't a Minecraft name", "Names are 3–16 letters, numbers or underscores.", "bad");
+            Toast?.Invoke("That isn't a Minecraft name", "Names are 3â€“16 letters, numbers or underscores.", "bad");
             return;
         }
         Core.Settings.MemoryGb = MemoryGb < 1 ? null : (int)MemoryGb;
+        Core.Settings.AutoUpdatePacks = AutoUpdatePacks;
         var nameChanged = !string.Equals(n, MyName, StringComparison.Ordinal);
         Core.Settings.MinecraftName = n.Length > 0 ? n : null;
         Core.Settings.Save();
-        if (nameChanged) { MyName = n; SkinHint = "Loading your character…"; _ = LoadSkinAsync(); }
+        if (nameChanged) { MyName = n; SkinHint = "Loading your characterâ€¦"; _ = LoadSkinAsync(); }
         Toast?.Invoke("Settings saved", "", "good");
         SettingsSaved?.Invoke();
     }
@@ -176,6 +193,8 @@ public partial class MainViewModel : ObservableObject
         Core.WorldProgress += (stage, pct, detail) => _ = _ui(() => OnWorldProgress(stage, pct, detail));
         Core.Server.LogLine += l => _ = _ui(() => AppendLog(l));
         Core.Server.StateChanged += () => _ = _ui(Refresh);
+        Core.PacksChanged += () => _ = _ui(() => { RefreshPacks(); Refresh(); });
+        Core.PackProgress += (stage, pct, detail) => _ = _ui(() => OnPackProgress(stage, pct, detail));
 
         MyName = Core.Settings.MinecraftName ?? "";
         RefreshPacks();
@@ -192,7 +211,7 @@ public partial class MainViewModel : ObservableObject
         var lh = Core.Handoff.LocalHost;
         var rh = Core.Handoff.RemoteHost;
         ServerRunning = Core.Server.Running;
-        ServerPill = !Core.Server.Running ? "Not running" : Core.Server.Ready ? "Ready" : "Starting…";
+        ServerPill = !Core.Server.Running ? "Not running" : Core.Server.Ready ? "Ready" : "Startingâ€¦";
 
         TailscaleInstalled = ts.Installed;
         TailscaleOnline = ts.LoggedIn;
@@ -205,7 +224,7 @@ public partial class MainViewModel : ObservableObject
 
         TailscaleLine = !ts.Installed ? "Tailscale isn't installed"
             : !ts.LoggedIn ? "Tailscale is installed but not signed in"
-            : $"{ts.Hostname} · {ts.Ip}";
+            : $"{ts.Hostname} Â· {ts.Ip}";
 
         if (!ts.Installed || !ts.LoggedIn)
         {
@@ -228,7 +247,7 @@ public partial class MainViewModel : ObservableObject
             Hero = HeroState.FriendHosting;
             var host = Core.Friends.FirstOrDefault(f => f.Ip == rh.Ip);
             HeroTitle = $"{host?.McName ?? host?.Name ?? rh.Name} is hosting {Core.HostPackTitle ?? rh.PackSlug}";
-            HeroSub = "In Minecraft go to Multiplayer → Direct Connection and paste the address.";
+            HeroSub = "In Minecraft go to Multiplayer â†’ Direct Connection and paste the address.";
             Address = $"{rh.Ip}:25565";
             ShowAddress = true;
         }
@@ -255,6 +274,69 @@ public partial class MainViewModel : ObservableObject
         }
 
         SyncFriends();
+        SyncOffers();
+    }
+
+    void SyncOffers()
+    {
+        var offers = Core.PackOffers;
+        var key = (PackOffer o) => o.Slug + "|" + o.FromIp + "|" + o.Revision.ToUnixTimeMilliseconds();
+        for (int i = Offers.Count - 1; i >= 0; i--)
+            if (!offers.Any(o => key(o) == key(Offers[i].Offer))) Offers.RemoveAt(i);
+        foreach (var o in offers)
+            if (!Offers.Any(x => key(x.Offer) == key(o))) Offers.Add(new OfferVm { Offer = o, Busy = Core.IsFetching(o.Slug) });
+        HasOffers = Offers.Count > 0;
+    }
+
+    [RelayCommand]
+    async Task GetOffer(OfferVm offer)
+    {
+        offer.Busy = true;
+        ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Getting {offer.Title} from {offer.Offer.FromName}…";
+        try
+        {
+            var (ok, reason) = await Core.GetPackAsync(offer.Offer);
+            if (ok) Toast?.Invoke(offer.Offer.IsUpdate ? "Pack updated" : "Pack added", $"{offer.Title}, the same copy {offer.Offer.FromName} has.", "good");
+            else Toast?.Invoke("Couldn't get the pack", reason ?? "", "bad");
+        }
+        finally { offer.Busy = false; ShowProgress = false; RefreshPacks(); Refresh(); }
+    }
+
+    [RelayCommand]
+    async Task UpdatePack(PackVm pack)
+    {
+        var meta = pack.Pack.Meta;
+        if (meta?.ModrinthProject is null) return;
+        if (Core.Server.CurrentSlug == pack.Pack.Slug) { Toast?.Invoke("Stop the server first", "You can't update a pack while it's running.", "bad"); return; }
+        pack.Updating = true;
+        try
+        {
+            var latest = await MCserver.Core.Packs.LatestModrinthVersionAsync(meta);
+            if (latest is null || latest.Value.id == meta.ModrinthVersionId)
+            {
+                Toast?.Invoke("Already up to date", $"{pack.Title} {pack.Version}", "info");
+                return;
+            }
+            await RunInstall(pack.Title, p => MCserver.Core.Packs.InstallPackAsync(meta.ModrinthProject, p));
+            Toast?.Invoke("Friends will get it too", "Their MCserver picks up the new version automatically the next time it's open.", "info");
+        }
+        catch (Exception e) { Toast?.Invoke("Update failed", e.Message, "bad"); }
+        finally { pack.Updating = false; }
+    }
+
+    void OnPackProgress(string stage, int? pct, string? detail)
+    {
+        switch (stage)
+        {
+            case "connect": case "prepare":
+                ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Asking {detail} for the pack… (they pack it up first)"; break;
+            case "download":
+                ShowProgress = true; ProgressIndeterminate = false; ProgressValue = pct ?? 0; ProgressText = $"Downloading the pack · {detail}"; break;
+            case "install":
+                ProgressIndeterminate = true; ProgressText = "Installing the pack…"; break;
+            case "done":
+                ShowProgress = false; break;
+        }
     }
 
     void SyncFriends()
@@ -335,14 +417,14 @@ public partial class MainViewModel : ObservableObject
         var n = NameDraft.Trim();
         if (n.Length > 0 && !MinecraftClient.ValidName().IsMatch(n))
         {
-            Toast?.Invoke("That isn't a Minecraft name", "Names are 3–16 letters, numbers or underscores.", "bad");
+            Toast?.Invoke("That isn't a Minecraft name", "Names are 3â€“16 letters, numbers or underscores.", "bad");
             return;
         }
         Core.Settings.MinecraftName = n.Length > 0 ? n : null;
         Core.Settings.Save();
         MyName = n;
         EditingName = false;
-        SkinHint = "Loading your character…";
+        SkinHint = "Loading your characterâ€¦";
         _ = LoadSkinAsync();
     }
 
@@ -469,7 +551,7 @@ public partial class MainViewModel : ObservableObject
     async Task RunInstall(string title, Func<Action<Progress>, Task<PackMeta>> work, HitVm? hit = null)
     {
         if (hit is not null) hit.Installing = true;
-        ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Installing {title}…";
+        ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Installing {title}â€¦";
         try
         {
             var meta = await Task.Run(() => work(p => _ui(() => OnInstallProgress(p))));
@@ -492,7 +574,7 @@ public partial class MainViewModel : ObservableObject
             "download" => "Downloading the modpack",
             "extract" => "Unpacking",
             "overrides" => "Copying config files",
-            "mods" => $"Downloading mods · {p.Detail?.Split('/').Last()}",
+            "mods" => $"Downloading mods Â· {p.Detail?.Split('/').Last()}",
             "loader" => p.Detail is { } d ? char.ToUpper(d[0]) + d[1..] : "Setting up the mod loader",
             "java" => p.Detail ?? "Getting Java",
             "done" => "Installed",
@@ -507,11 +589,11 @@ public partial class MainViewModel : ObservableObject
     {
         var label = stage switch
         {
-            "zip" => "Packing up the world…",
-            "connect" => "Connecting to your friend…",
-            "send" => $"Sending the world · {detail}",
-            "recv-start" => "Receiving the world…",
-            "recv" => $"Receiving the world · {detail}",
+            "zip" => "Packing up the worldâ€¦",
+            "connect" => "Connecting to your friendâ€¦",
+            "send" => $"Sending the world Â· {detail}",
+            "recv-start" => "Receiving the worldâ€¦",
+            "recv" => $"Receiving the world Â· {detail}",
             "recv-done" => "World received",
             "error" => "World transfer problem: " + detail,
             _ => stage,
@@ -572,3 +654,4 @@ public static class Palette
         _ => Offline,
     };
 }
+

@@ -38,6 +38,32 @@ if (args.Length >= 3 && args[0] == "send")
     return 0;
 }
 
+if (args.Length >= 3 && args[0] == "fetch")
+{
+    // Pretend we already have an older copy with our own world and settings.
+    var dir = Path.Combine(Paths.Packs, args[2]);
+    Directory.CreateDirectory(Path.Combine(dir, "world"));
+    Directory.CreateDirectory(Path.Combine(dir, "mods"));
+    File.WriteAllText(Path.Combine(dir, "world", "level.dat"), "my world");
+    File.WriteAllText(Path.Combine(dir, "server.properties"), "motd=mine");
+    File.WriteAllText(Path.Combine(dir, "mods", "old-removed-mod.jar"), "old");
+    var ps = new PackSync();
+    ps.ProgressChanged += (s, p, d) => { if (s != "download" || p == 100) Console.WriteLine($"  {s} {p} {d}"); };
+    var meta = await ps.FetchAsync(args[1], args[2], "test");
+    Console.WriteLine($"got {meta.Title} {meta.InstalledAt}");
+    foreach (var f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+        Console.WriteLine("  " + Path.GetRelativePath(dir, f) + " = " + (new FileInfo(f).Length < 100 ? File.ReadAllText(f).Trim() : new FileInfo(f).Length + " bytes"));
+    return 0;
+}
+
+// Pack sharing never sends or replaces personal files
+Check("personal: world", PackSync.IsPersonal("world/level.dat"));
+Check("personal: world.previous", PackSync.IsPersonal("world.previous"));
+Check("personal: server.properties", PackSync.IsPersonal("server.properties"));
+Check("personal: logs", PackSync.IsPersonal("logs/latest.log"));
+Check("not personal: mods", !PackSync.IsPersonal("mods/create.jar"));
+Check("not personal: config", !PackSync.IsPersonal("config/world-gen.toml"));
+
 // Java versions
 Check("java 1.16.5 → 8", Deps.RequiredJavaFor("1.16.5") == 8);
 Check("java 1.18.2 → 17", Deps.RequiredJavaFor("1.18.2") == 17);

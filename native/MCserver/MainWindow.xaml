@@ -195,6 +195,39 @@
                                        Foreground="{StaticResource FaintBrush}" TextWrapping="Wrap" Margin="2,8"
                                        Visibility="{Binding HasPacks, Converter={StaticResource NotBoolVis}}" />
                             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                              <StackPanel>
+                                <Border Style="{StaticResource Card}" Margin="0,0,0,12" BorderBrush="#2E5A78" Background="#17222B"
+                                        Visibility="{Binding HasOffers, Converter={StaticResource BoolVis}}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                            <ui:SymbolIcon Symbol="People24" FontSize="16" Foreground="#4CC2FF" Margin="0,0,8,0" />
+                                            <TextBlock Text="From your friends" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                        <ItemsControl ItemsSource="{Binding Offers}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:OfferVm}">
+                                                    <Grid Margin="0,4">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                                            <TextBlock Text="{Binding Detail}" Foreground="{StaticResource MutedBrush}" FontSize="12" />
+                                                        </StackPanel>
+                                                        <ui:Button Grid.Column="1" Appearance="Primary" Padding="14,6" IsEnabled="{Binding Busy, Converter={StaticResource Not}}"
+                                                                   Command="{Binding DataContext.GetOfferCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <ui:SymbolIcon Symbol="ArrowDownload24" FontSize="14" />
+                                                                <TextBlock Text="{Binding Action}" Margin="6,0,0,0" />
+                                                            </StackPanel>
+                                                        </ui:Button>
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
                                 <ItemsControl ItemsSource="{Binding Packs}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type local:PackVm}">
@@ -219,12 +252,21 @@
                                                         <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
                                                             <Border Style="{StaticResource Chip}"><TextBlock Text="{Binding Loader}" FontSize="11" Foreground="{StaticResource MutedBrush}" /></Border>
                                                             <Border Style="{StaticResource Chip}" Visibility="{Binding Mc, Converter={StaticResource EmptyCollapsed}}"><TextBlock Text="{Binding Mc}" FontSize="11" Foreground="{StaticResource MutedBrush}" /></Border>
+                                                            <Border Style="{StaticResource Chip}" Visibility="{Binding Version, Converter={StaticResource EmptyCollapsed}}"><TextBlock Text="{Binding Version}" FontSize="11" Foreground="{StaticResource MutedBrush}" /></Border>
                                                         </StackPanel>
                                                     </StackPanel>
                                                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                                         <ui:Button Appearance="Transparent" Padding="8,6" ToolTip="Open folder"
                                                                    Command="{Binding DataContext.OpenPackFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
                                                             <ui:SymbolIcon Symbol="Folder24" FontSize="16" />
+                                                        </ui:Button>
+                                                        <ui:Button Padding="12,7" Margin="6,0,0,0" ToolTip="Get the newest version from Modrinth. Friends get it automatically."
+                                                                   Visibility="{Binding FromModrinth, Converter={StaticResource BoolVis}}" IsEnabled="{Binding Updating, Converter={StaticResource Not}}"
+                                                                   Command="{Binding DataContext.UpdatePackCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <ui:SymbolIcon Symbol="ArrowSync24" FontSize="14" />
+                                                                <TextBlock Text="Update" Margin="6,0,0,0" />
+                                                            </StackPanel>
                                                         </ui:Button>
                                                         <ui:Button Appearance="Primary" Padding="14,7" Margin="6,0,0,0"
                                                                    Visibility="{Binding CanHost, Converter={StaticResource BoolVis}}"
@@ -240,6 +282,7 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
+                              </StackPanel>
                             </ScrollViewer>
                         </Grid>
                     </TabItem>
@@ -618,6 +661,17 @@
                         <TextBlock Text="Memory" VerticalAlignment="Center" Margin="0,0,14,0" />
                         <Slider Grid.Column="1" Minimum="0" Maximum="24" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding MemoryGb}" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="2" Text="{Binding MemoryLabel}" Width="210" Margin="14,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                    </Grid>
+                    <Grid Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Keep shared packs in sync" />
+                            <TextBlock Text="When a friend updates a pack you both have, get their copy automatically." Foreground="{StaticResource FaintBrush}" FontSize="12" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoUpdatePacks}" />
                     </Grid>
                     <Grid Margin="0,12,0,0">
                         <Grid.ColumnDefinitions>

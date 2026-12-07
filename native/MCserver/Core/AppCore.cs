@@ -4,6 +4,9 @@ namespace MCserver.Core;
 
 public enum ActivityKind { Offline, NoApp, Online, InGame, Playing, Hosting }
 
+/// <summary>A pack a friend has that we don't (IsUpdate=false), or a newer copy of one we have.</summary>
+public record PackOffer(string Slug, string Title, string? McVersion, string? Loader, string FromIp, string FromName, bool IsUpdate, DateTimeOffset Revision);
+
 public record FriendInfo(
     string Name, string? Ip, bool Online, bool HasApp, string? McName,
     string Activity, ActivityKind Kind, bool IsHost, string? Os);
@@ -18,6 +21,11 @@ public class AppCore
     public WorldSync WorldSync { get; } = new();
     public MinecraftServer Server { get; } = new();
     public Settings Settings { get; } = Settings.Load();
+    public PackSync PackSync { get; } = new();
+    public List<PackOffer> PackOffers { get; private set; } = new();
+    public event Action? PacksChanged;
+    public event Action<string, int?, string?>? PackProgress;
+    string? _fetching;
 
     public TailscaleStatus Tailscale { get; private set; } = new(false, false, null, null);
     public List<FriendInfo> Friends { get; private set; } = new();
@@ -51,6 +59,11 @@ public class AppCore
         catch (Exception e) { Note("Handoff unavailable", $"Port {Handoff.CoordPort} is busy ({e.Message}). Is another MCserver open?", "bad"); }
         try { WorldSync.StartReceiver(); }
         catch (Exception e) { Note("World sync unavailable", $"Port {WorldSync.Port} is busy ({e.Message}).", "bad"); }
+
+        PackSync.CanReplace = slug => Server.CurrentSlug != slug;
+        PackSync.ProgressChanged += (s, p, d) => PackProgress?.Invoke(s, p, d);
+        try { PackSync.Start(); }
+        catch (Exception e) { Note("Pack sharing unavailable", $"Port {PackSync.Port} is busy ({e.Message}).", "bad"); }
 
         WorldSync.Received += slug => _ = OnWorldReceivedAsync(slug);
         WorldSync.ProgressChanged += (s, p, d) => WorldProgress?.Invoke(s, p, d);
@@ -105,7 +118,9 @@ public class AppCore
         }
         Handoff.ApplyPoll(results.Select(r => (r.peer, r.who)));
         RebuildFriends();
+        RebuildPackOffers();
         NetworkChanged?.Invoke();
+        _ = AutoUpdatePacksAsync();
     }
 
     void RebuildFriends()
@@ -166,6 +181,58 @@ public class AppCore
     static string? PackTitle(string? slug) =>
         slug is null ? null : Packs.ListInstalled().FirstOrDefault(p => p.Slug == slug)?.Title ?? slug;
 
+    void RebuildPackOffers()
+    {
+        var mine = Packs.ListInstalled().Where(p => p.Ready).ToDictionary(p => p.Slug, p => p.Meta!);
+        var best = new Dictionary<string, PackOffer>();
+        List<(string ip, JsonNode? pres)> snapshot;
+        lock (_presence) snapshot = _presence.Select(kv => (kv.Key, kv.Value)).ToList();
+        foreach (var (ip, pres) in snapshot)
+        {
+            if (pres?["packs"] is not JsonArray arr) continue;
+            var from = (string?)pres["mcName"] ?? _peers.FirstOrDefault(p => p.Ip == ip)?.Name ?? ip;
+            foreach (var n in arr)
+            {
+                var slug = (string?)n?["slug"];
+                if (!SafePath.IsSafeSlug(slug)) continue;
+                var rev = DateTimeOffset.TryParse((string?)n!["installedAt"], out var d) ? d : DateTimeOffset.MinValue;
+                var have = mine.TryGetValue(slug!, out var m);
+                if (have && rev <= m!.Revision) continue;
+                if (best.TryGetValue(slug!, out var cur) && cur.Revision >= rev) continue;
+                best[slug!] = new PackOffer(slug!, (string?)n["title"] ?? slug!, (string?)n["mcVersion"], (string?)n["loader"], ip, from, have, rev);
+            }
+        }
+        PackOffers = best.Values.OrderBy(o => o.Title, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>When a friend has a newer copy of a pack we have, pull it (unless we're running it).</summary>
+    async Task AutoUpdatePacksAsync()
+    {
+        if (!Settings.AutoUpdatePacks || _fetching is not null) return;
+        var offer = PackOffers.FirstOrDefault(o => o.IsUpdate && Server.CurrentSlug != o.Slug);
+        if (offer is null) return;
+        var (ok, reason) = await GetPackAsync(offer);
+        if (ok) Note("Pack updated", $"{offer.Title} was updated from {offer.FromName}'s copy.", "good");
+        else Note("Couldn't update " + offer.Title, reason ?? "", "bad");
+    }
+
+    public async Task<(bool ok, string? reason)> GetPackAsync(PackOffer offer)
+    {
+        if (_fetching is not null) return (false, "Another pack is already downloading.");
+        _fetching = offer.Slug;
+        try
+        {
+            await PackSync.FetchAsync(offer.FromIp, offer.Slug, offer.FromName);
+            RebuildPackOffers();
+            PacksChanged?.Invoke();
+            return (true, null);
+        }
+        catch (Exception e) { return (false, e.Message); }
+        finally { _fetching = null; }
+    }
+
+    public bool IsFetching(string slug) => _fetching == slug;
+
     JsonObject BuildPresence()
     {
         var o = new JsonObject
@@ -174,6 +241,11 @@ public class AppCore
             ["version"] = AppInfo.Version,
             ["mcName"] = Settings.MinecraftName,
             ["game"] = GameTitle is null ? null : MinecraftClient.DescribeGame(GameTitle),
+            ["packs"] = new JsonArray(Packs.ListInstalled().Where(p => p.Ready).Select(p => (JsonNode)new JsonObject
+            {
+                ["slug"] = p.Slug, ["title"] = p.Title, ["installedAt"] = p.Meta!.InstalledAt,
+                ["mcVersion"] = p.Meta.McVersion, ["loader"] = p.Meta.Loader, ["version"] = p.Meta.VersionNumber,
+            }).ToArray()),
         };
         if (Handoff.LocalHost is { } lh)
         {
@@ -326,4 +398,5 @@ public class AppCore
         }
     }
 }
+
 

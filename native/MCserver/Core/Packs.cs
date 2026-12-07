@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
@@ -14,7 +14,7 @@ public class LaunchInfo
     public string? Base { get; set; }
 }
 
-/// <summary>pack-meta.json — same shape the Electron app writes, so installs carry over.</summary>
+/// <summary>pack-meta.json â€” same shape the Electron app writes, so installs carry over.</summary>
 public class PackMeta
 {
     public string Slug { get; set; } = "";
@@ -27,6 +27,14 @@ public class PackMeta
     public int? MemoryMb { get; set; }
     public string? Source { get; set; }
     public string? InstalledAt { get; set; }
+    /// <summary>Modrinth project and version this came from (for the Update button).</summary>
+    public string? ModrinthProject { get; set; }
+    public string? ModrinthVersionId { get; set; }
+    public string? VersionNumber { get; set; }
+
+    /// <summary>When this copy was installed or updated; the group keeps the newest one.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DateTimeOffset Revision => DateTimeOffset.TryParse(InstalledAt, out var d) ? d : DateTimeOffset.MinValue;
 }
 
 public record InstalledPack(string Slug, string Dir, bool Ready, PackMeta? Meta)
@@ -67,7 +75,8 @@ public static partial class Packs
         var project = await Http.GetJsonAsync($"{ModrinthApi}/project/{Uri.EscapeDataString(packId)}");
         var versions = (await Http.GetJsonAsync($"{ModrinthApi}/project/{Uri.EscapeDataString(packId)}/version")).AsArray();
         if (versions.Count == 0) throw new InvalidOperationException($"Pack {packId} has no published versions");
-        var files = versions[0]!["files"]!.AsArray();
+        var latestVersion = versions[0]!;
+        var files = latestVersion["files"]!.AsArray();
         var file = files.FirstOrDefault(f => ((string?)f!["filename"] ?? "").EndsWith(".mrpack"))
                 ?? files.FirstOrDefault(f => (bool?)f!["primary"] == true) ?? files.FirstOrDefault()
                 ?? throw new InvalidOperationException("No .mrpack file in this version");
@@ -79,7 +88,13 @@ public static partial class Packs
         var mrpack = Path.Combine(packDir, "_pack.mrpack");
         onProgress(new("download", (string?)file!["filename"]));
         await Http.DownloadToAsync((string)file["url"]!, mrpack, pct => onProgress(new("download", (string?)file["filename"], pct)));
-        return await InstallFromMrpackAsync(mrpack, slug, (string?)project["title"] ?? slug, onProgress, deleteSource: true);
+        var meta = await InstallFromMrpackAsync(mrpack, slug, (string?)project["title"] ?? slug, onProgress, deleteSource: true);
+        meta.Source = "modrinth";
+        meta.ModrinthProject = (string?)project["id"];
+        meta.ModrinthVersionId = (string?)latestVersion["id"];
+        meta.VersionNumber = (string?)latestVersion["version_number"];
+        WriteMeta(packDir, meta);
+        return meta;
     }
 
     /// <summary>Install from a .mrpack the user exported (e.g. from the Modrinth App).</summary>
@@ -87,7 +102,7 @@ public static partial class Packs
     {
         if (!File.Exists(filePath)) throw new FileNotFoundException($"File not found: {filePath}");
         if (!filePath.EndsWith(".mrpack", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Please pick a .mrpack file (export one from the Modrinth App: ⋯ → Export).");
+            throw new InvalidOperationException("Please pick a .mrpack file (export one from the Modrinth App: â‹¯ â†’ Export).");
         var baseName = Path.GetFileNameWithoutExtension(filePath);
         return InstallFromMrpackAsync(filePath, Slugify(baseName), baseName, onProgress, deleteSource: false);
     }
@@ -174,8 +189,19 @@ public static partial class Packs
     {
         if (!Directory.Exists(Paths.Packs)) return new();
         return Directory.GetDirectories(Paths.Packs)
-            .Select(dir => new InstalledPack(Path.GetFileName(dir), dir, ReadMeta(dir) is { } m, ReadMeta(dir)))
+            .Where(dir => !Path.GetFileName(dir).StartsWith('_'))
+            .Select(dir => (dir, meta: ReadMeta(dir)))
+            .Select(x => new InstalledPack(Path.GetFileName(x.dir), x.dir, x.meta is not null, x.meta))
             .OrderBy(p => p.Title, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>Latest Modrinth version (id, number) for a pack installed from Modrinth, or null.</summary>
+    public static async Task<(string id, string number)?> LatestModrinthVersionAsync(PackMeta meta)
+    {
+        if (meta.ModrinthProject is null) return null;
+        var versions = (await Http.GetJsonAsync($"{ModrinthApi}/project/{Uri.EscapeDataString(meta.ModrinthProject)}/version")).AsArray();
+        if (versions.Count == 0) return null;
+        return ((string)versions[0]!["id"]!, (string?)versions[0]!["version_number"] ?? "");
     }
 
     public static PackMeta? ReadMeta(string packDir)
@@ -309,9 +335,9 @@ public static partial class Packs
         var rel = files.Select(f => f[prefix.Length..]).ToList();
 
         if (rel.Contains("modrinth.index.json"))
-            throw new InvalidDataException("This is a Modrinth pack — rename it to .mrpack and use \"Install .mrpack\" instead.");
+            throw new InvalidDataException("This is a Modrinth pack â€” rename it to .mrpack and use \"Install .mrpack\" instead.");
         if (!rel.Any(f => f.StartsWith("mods/")))
-            throw new InvalidDataException("No mods/ folder found. Pick the pack's SERVER files zip (on CurseForge: Files → the version → Additional Files → Server Pack).");
+            throw new InvalidDataException("No mods/ folder found. Pick the pack's SERVER files zip (on CurseForge: Files â†’ the version â†’ Additional Files â†’ Server Pack).");
 
         string ReadText(string name)
         {
@@ -371,7 +397,7 @@ public static partial class Packs
         return new ServerPackInfo(prefix, loader, loaderVersion, mc, installerEntry, memoryMb);
     }
 
-    /// <summary>NeoForge 21.1.x → Minecraft 1.21.1, 20.4.x → 1.20.4, 21.0.x → 1.21.</summary>
+    /// <summary>NeoForge 21.1.x â†’ Minecraft 1.21.1, 20.4.x â†’ 1.20.4, 21.0.x â†’ 1.21.</summary>
     public static string? McVersionFromNeoForge(string v)
     {
         var p = v.Split('.');
@@ -428,3 +454,5 @@ public static partial class Packs
         return meta;
     }
 }
+
+
