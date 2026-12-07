@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
@@ -14,7 +14,7 @@ public class LaunchInfo
     public string? Base { get; set; }
 }
 
-/// <summary>pack-meta.json â€” same shape the Electron app writes, so installs carry over.</summary>
+/// <summary>pack-meta.json — same shape the Electron app writes, so installs carry over.</summary>
 public class PackMeta
 {
     public string Slug { get; set; } = "";
@@ -102,7 +102,7 @@ public static partial class Packs
     {
         if (!File.Exists(filePath)) throw new FileNotFoundException($"File not found: {filePath}");
         if (!filePath.EndsWith(".mrpack", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Please pick a .mrpack file (export one from the Modrinth App: â‹¯ â†’ Export).");
+            throw new InvalidOperationException("Please pick a .mrpack file (export one from the Modrinth App: ⋯ → Export).");
         var baseName = Path.GetFileNameWithoutExtension(filePath);
         return InstallFromMrpackAsync(filePath, Slugify(baseName), baseName, onProgress, deleteSource: false);
     }
@@ -335,9 +335,9 @@ public static partial class Packs
         var rel = files.Select(f => f[prefix.Length..]).ToList();
 
         if (rel.Contains("modrinth.index.json"))
-            throw new InvalidDataException("This is a Modrinth pack â€” rename it to .mrpack and use \"Install .mrpack\" instead.");
+            throw new InvalidDataException("This is a Modrinth pack — rename it to .mrpack and use \"Install .mrpack\" instead.");
         if (!rel.Any(f => f.StartsWith("mods/")))
-            throw new InvalidDataException("No mods/ folder found. Pick the pack's SERVER files zip (on CurseForge: Files â†’ the version â†’ Additional Files â†’ Server Pack).");
+            throw new InvalidDataException("No mods/ folder found. Pick the pack's SERVER files zip (on CurseForge: Files → the version → Additional Files → Server Pack).");
 
         string ReadText(string name)
         {
@@ -397,7 +397,7 @@ public static partial class Packs
         return new ServerPackInfo(prefix, loader, loaderVersion, mc, installerEntry, memoryMb);
     }
 
-    /// <summary>NeoForge 21.1.x â†’ Minecraft 1.21.1, 20.4.x â†’ 1.20.4, 21.0.x â†’ 1.21.</summary>
+    /// <summary>NeoForge 21.1.x → Minecraft 1.21.1, 20.4.x → 1.20.4, 21.0.x → 1.21.</summary>
     public static string? McVersionFromNeoForge(string v)
     {
         var p = v.Split('.');

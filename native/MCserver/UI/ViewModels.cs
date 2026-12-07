@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -87,8 +87,8 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] bool _editingName;
     [ObservableProperty] string _nameDraft = "";
     [ObservableProperty] bool _skinMissing = true;
-    [ObservableProperty] string _skinHint = "Loading your characterâ€¦";
-    [ObservableProperty] string _tailscaleLine = "Checking Tailscaleâ€¦";
+    [ObservableProperty] string _skinHint = "Loading your character…";
+    [ObservableProperty] string _tailscaleLine = "Checking Tailscale…";
 
     // --- hero
     [ObservableProperty] HeroState _hero = HeroState.Idle;
@@ -148,7 +148,7 @@ public partial class MainViewModel : ObservableObject
         var n = SettingsName.Trim();
         if (n.Length > 0 && !MinecraftClient.ValidName().IsMatch(n))
         {
-            Toast?.Invoke("That isn't a Minecraft name", "Names are 3â€“16 letters, numbers or underscores.", "bad");
+            Toast?.Invoke("That isn't a Minecraft name", "Names are 3–16 letters, numbers or underscores.", "bad");
             return;
         }
         Core.Settings.MemoryGb = MemoryGb < 1 ? null : (int)MemoryGb;
@@ -156,7 +156,7 @@ public partial class MainViewModel : ObservableObject
         var nameChanged = !string.Equals(n, MyName, StringComparison.Ordinal);
         Core.Settings.MinecraftName = n.Length > 0 ? n : null;
         Core.Settings.Save();
-        if (nameChanged) { MyName = n; SkinHint = "Loading your characterâ€¦"; _ = LoadSkinAsync(); }
+        if (nameChanged) { MyName = n; SkinHint = "Loading your character…"; _ = LoadSkinAsync(); }
         Toast?.Invoke("Settings saved", "", "good");
         SettingsSaved?.Invoke();
     }
@@ -211,7 +211,7 @@ public partial class MainViewModel : ObservableObject
         var lh = Core.Handoff.LocalHost;
         var rh = Core.Handoff.RemoteHost;
         ServerRunning = Core.Server.Running;
-        ServerPill = !Core.Server.Running ? "Not running" : Core.Server.Ready ? "Ready" : "Startingâ€¦";
+        ServerPill = !Core.Server.Running ? "Not running" : Core.Server.Ready ? "Ready" : "Starting…";
 
         TailscaleInstalled = ts.Installed;
         TailscaleOnline = ts.LoggedIn;
@@ -224,7 +224,7 @@ public partial class MainViewModel : ObservableObject
 
         TailscaleLine = !ts.Installed ? "Tailscale isn't installed"
             : !ts.LoggedIn ? "Tailscale is installed but not signed in"
-            : $"{ts.Hostname} Â· {ts.Ip}";
+            : $"{ts.Hostname} · {ts.Ip}";
 
         if (!ts.Installed || !ts.LoggedIn)
         {
@@ -247,7 +247,7 @@ public partial class MainViewModel : ObservableObject
             Hero = HeroState.FriendHosting;
             var host = Core.Friends.FirstOrDefault(f => f.Ip == rh.Ip);
             HeroTitle = $"{host?.McName ?? host?.Name ?? rh.Name} is hosting {Core.HostPackTitle ?? rh.PackSlug}";
-            HeroSub = "In Minecraft go to Multiplayer â†’ Direct Connection and paste the address.";
+            HeroSub = "In Minecraft go to Multiplayer → Direct Connection and paste the address.";
             Address = $"{rh.Ip}:25565";
             ShowAddress = true;
         }
@@ -417,14 +417,14 @@ public partial class MainViewModel : ObservableObject
         var n = NameDraft.Trim();
         if (n.Length > 0 && !MinecraftClient.ValidName().IsMatch(n))
         {
-            Toast?.Invoke("That isn't a Minecraft name", "Names are 3â€“16 letters, numbers or underscores.", "bad");
+            Toast?.Invoke("That isn't a Minecraft name", "Names are 3–16 letters, numbers or underscores.", "bad");
             return;
         }
         Core.Settings.MinecraftName = n.Length > 0 ? n : null;
         Core.Settings.Save();
         MyName = n;
         EditingName = false;
-        SkinHint = "Loading your characterâ€¦";
+        SkinHint = "Loading your character…";
         _ = LoadSkinAsync();
     }
 
@@ -551,7 +551,7 @@ public partial class MainViewModel : ObservableObject
     async Task RunInstall(string title, Func<Action<Progress>, Task<PackMeta>> work, HitVm? hit = null)
     {
         if (hit is not null) hit.Installing = true;
-        ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Installing {title}â€¦";
+        ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Installing {title}…";
         try
         {
             var meta = await Task.Run(() => work(p => _ui(() => OnInstallProgress(p))));
@@ -574,7 +574,7 @@ public partial class MainViewModel : ObservableObject
             "download" => "Downloading the modpack",
             "extract" => "Unpacking",
             "overrides" => "Copying config files",
-            "mods" => $"Downloading mods Â· {p.Detail?.Split('/').Last()}",
+            "mods" => $"Downloading mods · {p.Detail?.Split('/').Last()}",
             "loader" => p.Detail is { } d ? char.ToUpper(d[0]) + d[1..] : "Setting up the mod loader",
             "java" => p.Detail ?? "Getting Java",
             "done" => "Installed",
@@ -589,11 +589,11 @@ public partial class MainViewModel : ObservableObject
     {
         var label = stage switch
         {
-            "zip" => "Packing up the worldâ€¦",
-            "connect" => "Connecting to your friendâ€¦",
-            "send" => $"Sending the world Â· {detail}",
-            "recv-start" => "Receiving the worldâ€¦",
-            "recv" => $"Receiving the world Â· {detail}",
+            "zip" => "Packing up the world…",
+            "connect" => "Connecting to your friend…",
+            "send" => $"Sending the world · {detail}",
+            "recv-start" => "Receiving the world…",
+            "recv" => $"Receiving the world · {detail}",
             "recv-done" => "World received",
             "error" => "World transfer problem: " + detail,
             _ => stage,

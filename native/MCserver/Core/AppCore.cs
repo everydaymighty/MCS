@@ -1,4 +1,4 @@
-﻿using System.Text.Json.Nodes;
+using System.Text.Json.Nodes;
 
 namespace MCserver.Core;
 
@@ -150,11 +150,11 @@ public class AppCore
             var mcName = (string?)pres?["mcName"];
             string activity; ActivityKind kind;
             if (!p.Online) { activity = "Offline"; kind = ActivityKind.Offline; }
-            else if (pres is null) { activity = "Online Â· MCserver isn't open"; kind = ActivityKind.NoApp; }
+            else if (pres is null) { activity = "Online · MCserver isn't open"; kind = ActivityKind.NoApp; }
             else if (pres["hosting"] is JsonObject h)
             {
                 var count = h["players"]?.AsArray().Count ?? 0;
-                activity = $"Hosting {(string?)h["packTitle"] ?? (string?)h["packSlug"]}" + (count > 0 ? $" Â· {count} playing" : "");
+                activity = $"Hosting {(string?)h["packTitle"] ?? (string?)h["packSlug"]}" + (count > 0 ? $" · {count} playing" : "");
                 kind = ActivityKind.Hosting;
             }
             else if (mcName is not null && HostPlayers.Contains(mcName, StringComparer.OrdinalIgnoreCase) && hostName is not null)
@@ -162,7 +162,7 @@ public class AppCore
                 activity = $"Playing {HostPackTitle} on {hostName} server"; kind = ActivityKind.Playing;
             }
             else if ((string?)pres["game"] is { } g) { activity = g; kind = ActivityKind.InGame; }
-            else if ((bool?)pres["legacy"] == true) { activity = "Online Â· older MCserver"; kind = ActivityKind.Online; }
+            else if ((bool?)pres["legacy"] == true) { activity = "Online · older MCserver"; kind = ActivityKind.Online; }
             else { activity = "Online"; kind = ActivityKind.Online; }
             list.Add(new FriendInfo(p.Name, p.Ip, p.Online, pres is not null, mcName, activity, kind, isHost, p.Os));
         }
@@ -332,15 +332,15 @@ public class AppCore
         if (friend.Ip is null) return (false, "That friend has no Tailscale address.");
         var label = friend.McName ?? friend.Name;
 
-        HandoffPhase?.Invoke($"Asking {label} to take overâ€¦");
+        HandoffPhase?.Invoke($"Asking {label} to take over…");
         var ack = await Handoff.RequestHandoffAsync(friend.Ip, lh.PackSlug, Tailscale.Hostname ?? Settings.MinecraftName ?? "a friend", Tailscale.Ip ?? "");
         if ((bool?)ack?["accepted"] != true)
             return (false, (string?)ack?["reason"] ?? $"{label} didn't answer. Is MCserver open on their PC?");
 
-        HandoffPhase?.Invoke("Saving and stopping your serverâ€¦");
+        HandoffPhase?.Invoke("Saving and stopping your server…");
         await Server.StopAsync();
 
-        HandoffPhase?.Invoke($"Sending the world to {label}â€¦");
+        HandoffPhase?.Invoke($"Sending the world to {label}…");
         try
         {
             await WorldSync.SendToAsync(friend.Ip, lh.PackSlug);
@@ -360,7 +360,7 @@ public class AppCore
             }
         }
 
-        HandoffPhase?.Invoke("Finishing upâ€¦");
+        HandoffPhase?.Invoke("Finishing up…");
         await Handoff.SendHandoffDoneAsync(friend.Ip, friend.Ip, lh.PackSlug);
         Handoff.MarkRemoteHost(friend.Ip, friend.Name, lh.PackSlug);
         RebuildFriends(); NetworkChanged?.Invoke();
