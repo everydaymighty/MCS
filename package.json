@@ -1,20 +1,61 @@
 {
   "name": "mcserver",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Modrinth modpack server group hoster — easily swap who is hosting your friends' Minecraft server.",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "dev": "electron . --enable-logging",
-    "test": "node --test"
+    "test": "node --test",
+    "dist": "electron-builder --win nsis --publish never"
   },
   "author": "bol",
   "license": "MIT",
   "devDependencies": {
-    "electron": "^31.0.0"
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
   },
   "dependencies": {
     "adm-zip": "^0.6.1",
     "node-fetch": "^2.7.0"
+  },
+  "productName": "MCserver",
+  "build": {
+    "appId": "com.everydaymighty.mcserver",
+    "productName": "MCserver",
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "renderer/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "MCserver-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "everydaymighty",
+        "repo": "MCS"
+      }
+    ]
   }
 }

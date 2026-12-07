@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('api', {
   network: {
     status: ()       => ipcRenderer.invoke('network:status'),
     peers:  ()       => ipcRenderer.invoke('network:peers'),
+    installTailscale: () => ipcRenderer.invoke('network:installTailscale'),
   },
   modrinth: {
     search:     (q)   => ipcRenderer.invoke('modrinth:search', q),

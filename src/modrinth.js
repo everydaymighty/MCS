@@ -19,6 +19,7 @@ const crypto = require('crypto');
 const AdmZip = require('adm-zip');
 const { spawn } = require('child_process');
 const { safeJoin, safeExtract } = require('./worldsync');
+const deps = require('./deps');
 
 const MODRINTH_API   = 'https://api.modrinth.com/v2';
 const FABRIC_META    = 'https://meta.fabricmc.net/v2';
@@ -277,7 +278,7 @@ async function extractOverrides(zip, packDir, folderName, onProgress) {
 async function installNeoForgeServer(mcVersion, neoVersion, packDir, onProgress, localInstaller) {
   const installerUrl = `${NEOFORGE_MAVEN}/${neoVersion}/neoforge-${neoVersion}-installer.jar`;
   const base = `libraries/net/neoforged/neoforge/${neoVersion}`;
-  await runLoaderInstaller('NeoForge', installerUrl, base, packDir, onProgress, localInstaller);
+  await runLoaderInstaller('NeoForge', installerUrl, base, packDir, onProgress, localInstaller, mcVersion);
   return base;
 }
 
@@ -290,12 +291,12 @@ async function installForgeServer(mcVersion, forgeVersion, packDir, onProgress, 
   const combined = `${mcVersion}-${forgeVersion}`;
   const installerUrl = `${FORGE_MAVEN}/${combined}/forge-${combined}-installer.jar`;
   const base = `libraries/net/minecraftforge/forge/${combined}`;
-  await runLoaderInstaller('Forge', installerUrl, base, packDir, onProgress, localInstaller);
+  await runLoaderInstaller('Forge', installerUrl, base, packDir, onProgress, localInstaller, mcVersion);
   return base;
 }
 
 /** Shared installer driver for NeoForge/Forge. */
-async function runLoaderInstaller(label, installerUrl, argsBase, packDir, onProgress, localInstaller) {
+async function runLoaderInstaller(label, installerUrl, argsBase, packDir, onProgress, localInstaller, mcVersion) {
   const installerPath = path.join(packDir, '_loader-installer.jar');
   if (localInstaller && fs.existsSync(localInstaller)) {
     // Server packs usually ship the exact installer they were tested with.
@@ -306,7 +307,8 @@ async function runLoaderInstaller(label, installerUrl, argsBase, packDir, onProg
   }
 
   onProgress({ stage: 'loader', detail: `running ${label} installer (this can take a minute)` });
-  await runJava(['-jar', installerPath, '--installServer'], packDir);
+  const java = await deps.ensureJava(deps.requiredJavaFor(mcVersion), onProgress);
+  await runJava(java, ['-jar', installerPath, '--installServer'], packDir);
 
   // The installer should have produced the OS-specific args file.
   const argsPath = path.join(packDir, argsBase, ARGS_FILE);
@@ -321,12 +323,12 @@ async function runLoaderInstaller(label, installerUrl, argsBase, packDir, onProg
   try { fs.unlinkSync(path.join(packDir, 'installer.log')); } catch {}
 }
 
-/** Run `java <args>` in cwd, resolving on exit code 0, rejecting otherwise. */
-function runJava(args, cwd) {
+/** Run `<java> <args>` in cwd, resolving on exit code 0, rejecting otherwise. */
+function runJava(java, args, cwd) {
   return new Promise((resolve, reject) => {
     let proc;
     try {
-      proc = spawn('java', args, { cwd });
+      proc = spawn(java, args, { cwd });
     } catch (err) {
       return reject(new Error('Could not launch Java — is it installed and on PATH? ' + err.message));
     }

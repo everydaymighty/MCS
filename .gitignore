@@ -10,3 +10,6 @@ packs/
 _v/
 _verify/
 _probe.js
+
+# electron-builder output
+dist/

@@ -305,10 +305,17 @@ function renderBanner() {
     icon.textContent = '①';
     title.textContent = 'Start by connecting Tailscale';
     sub.innerHTML = 'Tailscale puts you and your friends on one private network so the server '
-      + 'address never changes. Install it, sign in, then this will update automatically. '
-      + '<a href="https://tailscale.com/download" target="_blank">Get Tailscale →</a>';
+      + 'address never changes. Install it, sign in, then this will update automatically.';
     connect.style.display = 'none';
-    actions.innerHTML = '';
+    actions.innerHTML = '<button id="btn-get-tailscale">Install Tailscale</button>';
+    $('btn-get-tailscale').addEventListener('click', async (e) => {
+      const b = e.currentTarget;
+      b.disabled = true; b.textContent = 'Downloading…';
+      const res = await window.api.network.installTailscale();
+      if (res.ok) toast('good', 'Tailscale installer opened', 'Finish the installer, then sign in. This screen updates by itself.');
+      else toast('bad', 'Opened the Tailscale download page', res.reason || 'Install it from there, then sign in.');
+      b.disabled = false; b.textContent = 'Install Tailscale';
+    });
     return;
   }
 

@@ -7,6 +7,7 @@ const path = require('path');
 const fs   = require('fs');
 const util = require('util');
 const execFileP = util.promisify(execFile);
+const deps = require('./deps');
 
 const PACKS_DIR = process.env.MCSERVER_PACKS_DIR || path.join(__dirname, '..', 'packs');
 
@@ -27,8 +28,19 @@ const exitListeners = [];   // cb(code, { intentional }) — fired when server p
  * Auto-accepts the EULA. Resolves once the process is spawned (not when MC
  * finishes loading — that's signaled later via isReady / "Done" log line).
  */
-async function start(packSlug, { memoryMb } = {}) {
-  if (proc) throw new Error('Server already running');
+let starting = false; // true while start() awaits (e.g. a Java download)
+
+async function start(packSlug, opts = {}) {
+  if (proc || starting) throw new Error('Server already running');
+  starting = true;
+  try {
+    return await startInner(packSlug, opts);
+  } finally {
+    starting = false;
+  }
+}
+
+async function startInner(packSlug, { memoryMb } = {}) {
 
   const packDir = path.join(PACKS_DIR, packSlug);
   const metaPath = path.join(packDir, 'pack-meta.json');
@@ -46,11 +58,9 @@ async function start(packSlug, { memoryMb } = {}) {
 
   const launchArgs = resolveLaunchArgs(launch, packDir);  // throws if files are missing
 
-  // Verify Java is available; helpful error if not.
-  const javaInfo = await detectJava();
-  if (!javaInfo.found) {
-    throw new Error('Java not found on PATH. Install Java 21 from https://adoptium.net/ and restart.');
-  }
+  // Get the right Java for this Minecraft version, downloading it if needed.
+  const requiredJava = deps.requiredJavaFor(meta.mcVersion);
+  const javaCmd = await deps.ensureJava(requiredJava, (p) => p.detail && emit(`[mcserver] ${p.detail}`));
 
   // Accept the EULA up front (idempotent).
   writeEula(packDir);
@@ -60,16 +70,9 @@ async function start(packSlug, { memoryMb } = {}) {
   ensureServerProperties(packDir);
 
   emit(`[mcserver] starting "${meta.title || packSlug}" (${meta.loader} ${meta.mcVersion}) with ${memoryMb}MB...`);
-  emit(`[mcserver] java: ${javaInfo.version}`);
+  emit(`[mcserver] java ${requiredJava}: ${javaCmd}`);
 
-  // Warn if Java major version looks wrong for the pack's MC version.
-  const javaMajor    = parseJavaMajor(javaInfo.version);
-  const requiredJava = requiredJavaFor(meta.mcVersion);
-  if (javaMajor && requiredJava && javaMajor < requiredJava) {
-    emit(`[mcserver] ⚠️  WARNING: Your Java is ${javaMajor}, but Minecraft ${meta.mcVersion} typically needs Java ${requiredJava} or higher. The server will likely refuse to start. Install Java ${requiredJava}: https://adoptium.net/`);
-  }
-
-  proc = spawn('java', [
+  proc = spawn(javaCmd, [
     `-Xmx${memoryMb}M`,
     `-Xms${Math.floor(memoryMb / 2)}M`,
     ...launchArgs,
@@ -132,7 +135,7 @@ function sendCommand(line) {
 
 function getStatus() {
   return {
-    running:    !!proc,
+    running:    !!proc || starting,
     ready:      isReady,
     packSlug:   currentSlug,
     pid:        proc?.pid || null,
@@ -249,40 +252,6 @@ function ensureServerProperties(packDir) {
       '',
     ].join('\n'),
   );
-}
-
-async function detectJava() {
-  try {
-    const { stderr } = await execFileP('java', ['-version']);
-    const first = stderr.split('\n')[0]?.trim() || 'java present';
-    return { found: true, version: first };
-  } catch {
-    return { found: false };
-  }
-}
-
-/** Parse a major Java version number from `java -version` output.
- *  Handles both "java version \"1.8.0_421\"" (→ 8) and "openjdk version \"21.0.4\"" (→ 21). */
-function parseJavaMajor(versionLine) {
-  if (!versionLine) return null;
-  const m = versionLine.match(/version\s+"(\d+)(?:\.(\d+))?/);
-  if (!m) return null;
-  const a = parseInt(m[1], 10);
-  const b = m[2] ? parseInt(m[2], 10) : null;
-  // Old style 1.8 means Java 8.
-  if (a === 1 && b != null) return b;
-  return a;
-}
-
-/** Map a Minecraft version to the Java major version it typically requires.
- *  Pre-1.17 → 8, 1.17–1.20.4 → 17, 1.20.5+ → 21. */
-function requiredJavaFor(mcVersion) {
-  if (!mcVersion) return null;
-  const parts = mcVersion.split('.').map(n => parseInt(n, 10));
-  const [maj, min, patch] = [parts[0] || 0, parts[1] || 0, parts[2] || 0];
-  if (maj < 1 || (maj === 1 && min < 17)) return 8;
-  if (maj === 1 && (min < 20 || (min === 20 && patch < 5))) return 17;
-  return 21;
 }
 
 function wait(ms) { return new Promise(r => setTimeout(r, ms)); }

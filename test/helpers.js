@@ -6,6 +6,7 @@ const path = require('path');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mcserver-test-'));
 process.env.MCSERVER_PACKS_DIR = path.join(tmp, 'packs');
 fs.mkdirSync(process.env.MCSERVER_PACKS_DIR, { recursive: true });
+process.env.MCSERVER_DATA_DIR = tmp; // downloaded Java would go here
 
 /** Build a zip with entry names used verbatim (even "../" ones). */
 function makeZip(entries) {

@@ -1,17 +1,31 @@
 // Electron main process — owns the window, IPC handlers, and orchestrates
 // the modules in src/ to make the host-swap flow actually work.
 
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
-const { execFile } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const { execFile, spawn } = require('child_process');
 const { promisify } = require('util');
 const execFileP = promisify(execFile);
+
+// The installed .exe lives in a read-only folder, so keep packs, worlds and
+// downloaded Java in the user's AppData (%APPDATA%\MCserver). Running from a
+// git clone (npm start) keeps the old behaviour: everything next to the code.
+if (app.isPackaged) {
+  const data = app.getPath('userData');
+  process.env.MCSERVER_DATA_DIR  = process.env.MCSERVER_DATA_DIR  || data;
+  process.env.MCSERVER_PACKS_DIR = process.env.MCSERVER_PACKS_DIR || path.join(data, 'packs');
+}
+
+const RELEASES_API = 'https://api.github.com/repos/everydaymighty/MCS/releases/latest';
 
 const modrinth   = require('./src/modrinth');
 const server     = require('./src/server');
 const network    = require('./src/network');
 const handoff    = require('./src/handoff');
 const worldsync  = require('./src/worldsync');
+const deps       = require('./src/deps');
 
 let mainWindow = null;
 let myTailnetIp = null;
@@ -33,6 +47,11 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
     },
+  });
+  // Links (e.g. "Get Tailscale") open in the real browser, not a new app window.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
   });
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
@@ -206,6 +225,7 @@ async function releaseHostTo(peerIp, peerName) {
  * UI can show. Does NOT restart — the renderer offers that as a separate step.
  */
 async function checkForUpdate() {
+  if (app.isPackaged) return checkForReleaseUpdate();
   const cwd = __dirname;
   const git = (args) => execFileP('git', args, { cwd });
 
@@ -249,12 +269,64 @@ async function checkForUpdate() {
   return { ok: true, updated: true, ranInstall, message: 'Updated to the latest version. Restart to apply.' };
 }
 
+/** Is version a (e.g. "0.6.0") newer than b ("0.5.0")? */
+function isNewer(a, b) {
+  const pa = String(a).replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
+  const pb = String(b).replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+  return false;
+}
+
+/**
+ * Installed-app updates: look at the latest GitHub Release, and if it's newer,
+ * download its Setup .exe and run it (it upgrades in place, keeping packs and
+ * worlds in AppData), then quit so the installer can replace the app.
+ */
+async function checkForReleaseUpdate() {
+  const fetch = require('node-fetch');
+  let release;
+  try {
+    const res = await fetch(RELEASES_API, { headers: { 'User-Agent': 'MCserver', Accept: 'application/vnd.github+json' } });
+    if (res.status === 404) return { ok: true, updated: false, message: 'No releases published yet.' };
+    if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
+    release = await res.json();
+  } catch (err) {
+    return { ok: false, reason: 'Could not check for updates: ' + err.message };
+  }
+  const latest = release.tag_name || '';
+  if (!isNewer(latest, app.getVersion())) {
+    return { ok: true, updated: false, message: `You're on the latest version (${app.getVersion()}).` };
+  }
+  if (handoff.localHost || server.getStatus().running) {
+    return { ok: false, reason: `Version ${latest} is available. Stop hosting first, then update.` };
+  }
+  const asset = (release.assets || []).find(a => /setup.*\.exe$/i.test(a.name));
+  if (!asset) return { ok: false, reason: `Version ${latest} is out but has no installer yet. Try again in a few minutes.` };
+
+  const dest = path.join(os.tmpdir(), asset.name);
+  sendUi('app:update-progress', { stage: 'download', message: `Downloading ${latest}…` });
+  try {
+    await deps.downloadTo(asset.browser_download_url, dest,
+      (pct) => sendUi('app:update-progress', { stage: 'download', message: `Downloading ${latest}… ${pct}%` }));
+  } catch (err) {
+    return { ok: false, reason: 'Download failed: ' + err.message };
+  }
+  spawn(dest, [], { detached: true, stdio: 'ignore' }).unref();
+  setTimeout(() => app.quit(), 500);
+  return { ok: true, updated: true, message: `Installing ${latest}. MCserver will reopen when it's done.` };
+}
+
 // ---------------------------------------------------------------------------
 // IPC handlers
 // ---------------------------------------------------------------------------
 function registerIpcHandlers() {
   ipcMain.handle('network:status', () => network.getStatus());
   ipcMain.handle('network:peers',  () => network.listPeers());
+  ipcMain.handle('network:installTailscale', async () => {
+    const res = await deps.installTailscale();
+    if (!res.ok && res.openUrl) shell.openExternal(res.openUrl);
+    return res;
+  });
 
   ipcMain.handle('modrinth:search',    (_e, q)    => modrinth.search(q));
   ipcMain.handle('modrinth:install',   (_e, id)   => modrinth.installPack(id, (p) => sendUi('modrinth:progress', { id, ...p })));

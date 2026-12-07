@@ -47,7 +47,19 @@ MCserver/
 
 ---
 
-## Setup
+## Download (friends start here)
+
+Get **MCserver-Setup-x.y.z.exe** from the [latest release](https://github.com/everydaymighty/MCS/releases/latest) and run it. You don't need Node.js or npm.
+
+- **Java** is downloaded automatically the first time a server needs it, into `%APPDATA%\MCserver\java`. It's the right version for the pack, nothing is installed system-wide, and you don't need admin rights.
+- **Tailscale**: if it's missing, the app shows an **Install Tailscale** button that downloads and opens the official installer.
+- Packs and worlds live in `%APPDATA%\MCserver\packs`. Uninstalling the app keeps them.
+- **⟳ Update** downloads and installs the newest release (stop hosting first).
+- Windows SmartScreen may warn about an unsigned app. Click *More info → Run anyway*.
+
+To publish a new version, bump `version` in `package.json`, then push a tag `v<version>`. GitHub Actions builds the installer and attaches it to a release. Every push and pull request also builds an installer you can download from the Actions run's *Artifacts*.
+
+## Setup (developers)
 
 ### One-time, per friend
 
