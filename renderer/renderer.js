@@ -36,7 +36,7 @@ const STEP_HINTS = {
   tailscale: 'Install <b>Tailscale</b> and sign in — it puts you and your friends on one private network. '
     + 'To play together, everyone must be on the <b>same</b> tailnet: the host invites friends from the '
     + 'Tailscale website (Settings → Users → Invite, or share a link). When connected, your name and IP appear top-right.',
-  install: 'Open the <b>Search Modrinth</b> tab below to find a pack, or use <b>Install from .mrpack file</b> '
+  install: 'Open the <b>Search Modrinth</b> tab below to find a pack, use <b>Import server pack</b> for CurseForge packs like All the Mods 10, or use <b>Install from .mrpack file</b> '
     + 'for a custom one. Click <b>Install</b> and wait for it to finish. Every player needs the <b>same</b> pack.',
   claim: 'Click <b>Claim host</b> to start the server on your PC. Watch the Server log on the right until it '
     + 'shows <b>Done</b> — that means players can join.',
@@ -440,15 +440,16 @@ async function runSearch() {
   });
 }
 
-$('btn-install-file').addEventListener('click', doInstallFromFile);
-async function doInstallFromFile() {
-  const btn = $('btn-install-file');
+$('btn-install-file').addEventListener('click', () => doInstallFromFile('btn-install-file', window.api.modrinth.installFile));
+$('btn-import-server-pack').addEventListener('click', () => doInstallFromFile('btn-import-server-pack', window.api.modrinth.importServerPack));
+async function doInstallFromFile(buttonId, pick) {
+  const btn = $(buttonId);
   btn.disabled = true;
   const original = btn.textContent;
   btn.textContent = 'Choose a file…';
   showInstallProgress();
   try {
-    const res = await window.api.modrinth.installFile();
+    const res = await pick();
     if (res.canceled) return;                 // user closed the picker
     if (!res.ok) { toast('bad', 'Install failed', res.reason || 'unknown'); return; }
     toast('good', 'Installed', `${res.title} (${res.loader} ${res.mcVersion})`);

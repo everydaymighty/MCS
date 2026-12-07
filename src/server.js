@@ -8,7 +8,7 @@ const fs   = require('fs');
 const util = require('util');
 const execFileP = util.promisify(execFile);
 
-const PACKS_DIR = path.join(__dirname, '..', 'packs');
+const PACKS_DIR = process.env.MCSERVER_PACKS_DIR || path.join(__dirname, '..', 'packs');
 
 // Module state — only one server at a time per app instance.
 let proc = null;
@@ -27,7 +27,7 @@ const exitListeners = [];   // cb(code, { intentional }) — fired when server p
  * Auto-accepts the EULA. Resolves once the process is spawned (not when MC
  * finishes loading — that's signaled later via isReady / "Done" log line).
  */
-async function start(packSlug, { memoryMb = 4096 } = {}) {
+async function start(packSlug, { memoryMb } = {}) {
   if (proc) throw new Error('Server already running');
 
   const packDir = path.join(PACKS_DIR, packSlug);
@@ -36,6 +36,8 @@ async function start(packSlug, { memoryMb = 4096 } = {}) {
     throw new Error(`Pack "${packSlug}" not installed (no pack-meta.json). Install it first.`);
   }
   const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+  // Server packs record how much memory they need (ATM10 wants 8 GB+).
+  memoryMb = memoryMb || meta.memoryMb || 4096;
 
   // Resolve how to launch this pack. Newer installs carry a `launch` descriptor;
   // older Fabric-only installs only have `serverJar`, so fall back to that.
