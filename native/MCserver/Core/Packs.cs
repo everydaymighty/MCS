@@ -46,7 +46,7 @@ public record SearchHit(string Id, string Slug, string Title, string Description
 
 public record Progress(string Stage, string? Detail = null, int? Pct = null);
 
-public record ServerPackInfo(string Prefix, string Loader, string LoaderVersion, string McVersion, string? InstallerEntry, int MemoryMb);
+public record ServerPackInfo(string Prefix, string Loader, string LoaderVersion, string McVersion, string? InstallerEntry, int MemoryMb, string? LaunchJar = null);
 
 /// <summary>Modrinth modpacks (.mrpack) and CurseForge-style server packs (All the Mods 10 etc.).</summary>
 public static partial class Packs
@@ -159,8 +159,11 @@ public static partial class Packs
             loader = "forge"; loaderVersion = (string)fg!;
             launch = new LaunchInfo { Kind = "args", Base = await InstallForgeAsync(mc, loaderVersion, packDir, onProgress, null) };
         }
-        else if (deps["quilt-loader"] is not null)
-            throw new NotSupportedException("Quilt packs aren't supported yet.");
+        else if (deps["quilt-loader"] is { } ql)
+        {
+            loader = "quilt"; loaderVersion = (string)ql!;
+            launch = new LaunchInfo { Kind = "jar", Jar = await InstallQuiltServerAsync(mc, loaderVersion, packDir, onProgress) };
+        }
         else
             throw new InvalidDataException($"Unknown loader in dependencies: {deps.ToJsonString()}");
 
@@ -171,6 +174,10 @@ public static partial class Packs
             InstalledAt = DateTime.UtcNow.ToString("o"),
         };
         WriteMeta(packDir, meta);
+        // Keep the .mrpack: it lists the client-side mods, so players' launchers get exactly the right set.
+        var keep = Path.Combine(packDir, ClientPack.MrpackName);
+        if (!string.Equals(Path.GetFullPath(mrpackPath), Path.GetFullPath(keep), StringComparison.OrdinalIgnoreCase))
+            File.Copy(mrpackPath, keep, overwrite: true);
         if (deleteSource) { try { File.Delete(mrpackPath); } catch { } }
         onProgress(new("done"));
         return meta;
@@ -383,8 +390,31 @@ public static partial class Packs
             var lib = rel.FirstOrDefault(f => Regex.IsMatch(f, @"^libraries/net/neoforged/neoforge/[^/]+/(unix|win)_args\.txt$"));
             if (lib is not null) { loader = "neoforge"; loaderVersion = lib.Split('/')[4]; }
         }
+
+        // Fabric / Quilt server packs ship a small launcher jar instead of an installer.
+        string? launchJar = null;
+        if (loader is null)
+        {
+            var fabricLauncher = rel.Select(f => Regex.Match(f, @"^fabric-server-mc\.([0-9][\w.\-]*?)-loader\.([0-9][\w.\-]*?)-launcher\.[\w.\-]+\.jar$", RegexOptions.IgnoreCase)).FirstOrDefault(m => m.Success);
+            if (fabricLauncher is not null)
+            {
+                loader = "fabric"; mc ??= fabricLauncher.Groups[1].Value; loaderVersion = fabricLauncher.Groups[2].Value;
+                launchJar = fabricLauncher.Value;
+            }
+            else if (rel.FirstOrDefault(f => f.Equals("quilt-server-launch.jar", StringComparison.OrdinalIgnoreCase)) is { } q)
+            {
+                loader = "quilt"; launchJar = q; loaderVersion = Variable("QUILT_VERSION") ?? Variable("QUILT_LOADER_VERSION") ?? "bundled";
+            }
+            else if (rel.FirstOrDefault(f => Regex.IsMatch(f, @"^fabric-server-launch(er)?\.jar$", RegexOptions.IgnoreCase)) is { } fj)
+            {
+                loader = "fabric"; launchJar = fj; loaderVersion = Variable("FABRIC_VERSION") ?? Variable("FABRIC_LOADER_VERSION") ?? "bundled";
+            }
+            if (launchJar is not null && mc is null && zip.Entries.FirstOrDefault(x => x.FullName.Replace('\\', '/') == prefix + "server.jar") is { } sj)
+                mc = VanillaVersionOf(sj);
+        }
+
         if (loader is null || loaderVersion is null)
-            throw new InvalidDataException("Could not tell which mod loader this server pack uses (looked for a NeoForge/Forge installer or NEOFORGE_VERSION / FORGE_VERSION in its start scripts). Fabric server packs aren't supported yet.");
+            throw new InvalidDataException("Could not tell which mod loader this server pack uses. Looked for a NeoForge/Forge installer, a Fabric or Quilt server launcher, or NEOFORGE_VERSION / FORGE_VERSION in its start scripts.");
         if (loader == "neoforge" && mc is null) mc = McVersionFromNeoForge(loaderVersion);
         if (mc is null)
             throw new InvalidDataException($"Found {loader} {loaderVersion} but not the Minecraft version (MINECRAFT_VERSION) in the start scripts.");
@@ -394,7 +424,59 @@ public static partial class Packs
         var xmx = Regex.Match(jvm, "-Xmx(\\d+)([gGmM])");
         if (xmx.Success) memoryMb = int.Parse(xmx.Groups[1].Value) * (xmx.Groups[2].Value is "g" or "G" ? 1024 : 1);
 
-        return new ServerPackInfo(prefix, loader, loaderVersion, mc, installerEntry, memoryMb);
+        if (launchJar is not null && !xmx.Success) memoryMb = 4096;
+        return new ServerPackInfo(prefix, loader, loaderVersion, mc, installerEntry, memoryMb, launchJar);
+    }
+
+    /// <summary>Read the Minecraft version from a vanilla server.jar's version.json.</summary>
+    static string? VanillaVersionOf(ZipArchiveEntry serverJar)
+    {
+        try
+        {
+            var ms = new MemoryStream();
+            using (var s = serverJar.Open()) s.CopyTo(ms);
+            ms.Position = 0;
+            using var inner = new ZipArchive(ms, ZipArchiveMode.Read);
+            var v = inner.GetEntry("version.json");
+            if (v is null) return null;
+            using var vs = v.Open();
+            return (string?)JsonNode.Parse(vs)?["id"];
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Download the vanilla server.jar Fabric/Quilt launchers expect next to them.</summary>
+    static async Task EnsureVanillaServerJarAsync(string mc, string packDir, Action<Progress> onProgress)
+    {
+        var dest = Path.Combine(packDir, "server.jar");
+        if (File.Exists(dest)) return;
+        onProgress(new("loader", $"downloading Minecraft {mc} server"));
+        var manifest = await Http.GetJsonAsync("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json");
+        var entry = manifest["versions"]!.AsArray().FirstOrDefault(v => (string?)v!["id"] == mc)
+            ?? throw new InvalidDataException($"Minecraft {mc} isn't a version Mojang knows.");
+        var version = await Http.GetJsonAsync((string)entry!["url"]!);
+        var server = version["downloads"]?["server"] ?? throw new InvalidDataException($"Minecraft {mc} has no server download.");
+        await Http.DownloadToAsync((string)server["url"]!, dest, null, (string?)server["sha1"]);
+    }
+
+    /// <summary>Install a Quilt server with the official Quilt installer (writes quilt-server-launch.jar + server.jar).</summary>
+    static async Task<string> InstallQuiltServerAsync(string mc, string loaderVersion, string packDir, Action<Progress> onProgress)
+    {
+        onProgress(new("loader", "downloading the Quilt installer"));
+        var installers = (await Http.GetJsonAsync("https://meta.quiltmc.org/v3/versions/installer")).AsArray();
+        var iv = (string?)installers.FirstOrDefault()?["version"] ?? throw new InvalidDataException("Couldn't find the Quilt installer.");
+        var url = (string?)installers.FirstOrDefault()?["url"]
+            ?? $"https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-installer/{iv}/quilt-installer-{iv}.jar";
+        var installer = Path.Combine(packDir, "_quilt-installer.jar");
+        await Http.DownloadToAsync(url, installer);
+        onProgress(new("loader", "running the Quilt installer"));
+        var java = await Deps.EnsureJavaAsync(Deps.RequiredJavaFor(mc), d => onProgress(new("java", d)));
+        await RunJavaAsync(java, new[] { "-jar", installer, "install", "server", mc, loaderVersion, "--download-server", $"--install-dir={packDir}" }, packDir);
+        try { File.Delete(installer); } catch { }
+        var launch = Path.Combine(packDir, "quilt-server-launch.jar");
+        if (!File.Exists(launch)) throw new InvalidOperationException("The Quilt installer finished but quilt-server-launch.jar is missing.");
+        await EnsureVanillaServerJarAsync(mc, packDir, onProgress);
+        return "quilt-server-launch.jar";
     }
 
     /// <summary>NeoForge 21.1.x → Minecraft 1.21.1, 20.4.x → 1.20.4, 21.0.x → 1.21.</summary>
@@ -439,14 +521,26 @@ public static partial class Packs
         }
 
         onProgress(new("loader", $"{info.Loader} {info.LoaderVersion}"));
-        var b = info.Loader == "neoforge"
-            ? await InstallNeoForgeAsync(info.McVersion, info.LoaderVersion, packDir, onProgress, installerPath)
-            : await InstallForgeAsync(info.McVersion, info.LoaderVersion, packDir, onProgress, installerPath);
+        LaunchInfo launch;
+        if (info.LaunchJar is not null)
+        {
+            // Fabric's all-in-one launcher fetches Minecraft itself; the plain launchers need server.jar beside them.
+            if (!info.LaunchJar.StartsWith("fabric-server-mc.", StringComparison.OrdinalIgnoreCase))
+                await EnsureVanillaServerJarAsync(info.McVersion, packDir, onProgress);
+            launch = new LaunchInfo { Kind = "jar", Jar = info.LaunchJar };
+        }
+        else
+        {
+            var b = info.Loader == "neoforge"
+                ? await InstallNeoForgeAsync(info.McVersion, info.LoaderVersion, packDir, onProgress, installerPath)
+                : await InstallForgeAsync(info.McVersion, info.LoaderVersion, packDir, onProgress, installerPath);
+            launch = new LaunchInfo { Kind = "args", Base = b };
+        }
 
         var meta = new PackMeta
         {
             Slug = slug, Title = title, McVersion = info.McVersion, Loader = info.Loader, LoaderVersion = info.LoaderVersion,
-            Launch = new LaunchInfo { Kind = "args", Base = b }, MemoryMb = info.MemoryMb, Source = "server-pack",
+            Launch = launch, ServerJar = launch.Kind == "jar" ? launch.Jar : null, MemoryMb = info.MemoryMb, Source = "server-pack",
             InstalledAt = DateTime.UtcNow.ToString("o"),
         };
         WriteMeta(packDir, meta);

@@ -57,6 +57,7 @@ public partial class MainWindow : FluentWindow
                 HelpOverlay.Visibility = Visibility.Collapsed;
                 if (args[show + 1] == "settings") Settings_Click(this, new RoutedEventArgs());
                 if (args[show + 1] == "friend") AddFriend_Click(this, new RoutedEventArgs());
+                if (args[show + 1] == "launchers") Tabs.SelectedIndex = 2;
             }
             if (_snapshotPath is not null) await SnapshotAndExit(_snapshotPath);
         };

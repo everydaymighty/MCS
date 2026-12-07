@@ -225,6 +225,7 @@ public class AppCore
             await PackSync.FetchAsync(offer.FromIp, offer.Slug, offer.FromName);
             RebuildPackOffers();
             PacksChanged?.Invoke();
+            _ = ResyncLinkedAsync(offer.Slug);
             return (true, null);
         }
         catch (Exception e) { return (false, e.Message); }
@@ -232,6 +233,28 @@ public class AppCore
     }
 
     public bool IsFetching(string slug) => _fetching == slug;
+
+    /// <summary>After a pack changes, refresh the mods in every launcher instance that MCserver set up with it.</summary>
+    public async Task<int> ResyncLinkedAsync(string slug)
+    {
+        if (!Settings.AutoUpdatePacks) return 0;
+        var pack = Packs.ListInstalled().FirstOrDefault(p => p.Slug == slug && p.Ready);
+        if (pack?.Meta is null) return 0;
+        int n = 0;
+        try
+        {
+            var linked = await Task.Run(() => Launchers.LinkedTo(slug).ToList());
+            foreach (var inst in linked)
+            {
+                if (inst.Linked?.installedAt == pack.Meta.InstalledAt) continue;
+                try { await Task.Run(() => ClientPack.InstallIntoAsync(pack, inst.GameDir)); n++; }
+                catch (Exception e) { Note("Couldn't update your game's mods", $"{Launchers.DisplayName(inst.Launcher)} · {inst.Name}: {e.Message} Close Minecraft and use Put the mods in on the Launchers tab.", "bad"); }
+            }
+        }
+        catch { }
+        if (n > 0) Note("Your game is updated too", $"{pack.Title}'s mods were refreshed in {n} launcher {(n == 1 ? "instance" : "instances")}.", "good");
+        return n;
+    }
 
     JsonObject BuildPresence()
     {

@@ -350,6 +350,115 @@
                     <TabItem>
                         <TabItem.Header>
                             <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="Games24" FontSize="16" Margin="0,0,6,0" />
+                                <TextBlock Text="Launchers" />
+                            </StackPanel>
+                        </TabItem.Header>
+                        <Grid Margin="0,12,0,0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <Border Style="{StaticResource Card}" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Play this pack:" VerticalAlignment="Center" Margin="0,0,10,0" FontWeight="SemiBold" />
+                                        <ComboBox Grid.Column="1" ItemsSource="{Binding Packs}" SelectedItem="{Binding LauncherPack}" DisplayMemberPath="Title" MinWidth="220" />
+                                        <ui:Button Grid.Column="2" Appearance="Transparent" Padding="8,6" Margin="8,0,0,0" ToolTip="Look for launchers again"
+                                                   Command="{Binding RefreshLaunchersCommand}">
+                                            <ui:SymbolIcon Symbol="ArrowClockwise24" FontSize="16" />
+                                        </ui:Button>
+                                    </Grid>
+                                    <TextBlock Text="{Binding LauncherPackNote}" Foreground="{StaticResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"
+                                               Visibility="{Binding LauncherPackNote, Converter={StaticResource EmptyCollapsed}}" />
+                                    <TextBlock Text="Set it up once below. When the pack updates, MCserver refreshes the mods in linked instances for you."
+                                               Foreground="{StaticResource FaintBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </Border>
+                            <TextBlock Grid.Row="1" Text="No launchers found. Install Prism Launcher, the Modrinth App, CurseForge or the Minecraft Launcher, then click refresh."
+                                       Foreground="{StaticResource FaintBrush}" TextWrapping="Wrap" Margin="2,8"
+                                       Visibility="{Binding NoLaunchers, Converter={StaticResource BoolVis}}" />
+                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl ItemsSource="{Binding LaunchersList}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type local:LauncherVm}">
+                                            <Border Style="{StaticResource Card}" Margin="0,0,0,8">
+                                                <StackPanel>
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Border Width="36" Height="36" CornerRadius="8" Background="#22303A" Margin="0,0,12,0">
+                                                            <ui:SymbolIcon Symbol="Games24" FontSize="20" Foreground="#4CC2FF" />
+                                                        </Border>
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="15" />
+                                                            <TextBlock Text="{Binding Count}" Foreground="{StaticResource MutedBrush}" FontSize="12" />
+                                                        </StackPanel>
+                                                        <ui:Button Grid.Column="2" Appearance="Primary" Padding="14,7" VerticalAlignment="Center"
+                                                                   Visibility="{Binding CanCreate, Converter={StaticResource BoolVis}}" IsEnabled="{Binding Busy, Converter={StaticResource Not}}"
+                                                                   Command="{Binding DataContext.CreateInLauncherCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <ui:SymbolIcon Symbol="Add24" FontSize="14" />
+                                                                <TextBlock Text="{Binding CreateLabel}" Margin="6,0,0,0" />
+                                                            </StackPanel>
+                                                        </ui:Button>
+                                                    </Grid>
+                                                    <ItemsControl ItemsSource="{Binding Instances}" Margin="48,6,0,0">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate DataType="{x:Type local:InstanceVm}">
+                                                                <Grid Margin="0,3">
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="*" />
+                                                                        <ColumnDefinition Width="Auto" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <StackPanel VerticalAlignment="Center">
+                                                                        <StackPanel Orientation="Horizontal">
+                                                                            <TextBlock Text="{Binding Name}" />
+                                                                            <Border Style="{StaticResource Chip}" Background="#244A2A" Margin="8,0,0,0"
+                                                                                    Visibility="{Binding IsLinked, Converter={StaticResource BoolVis}}">
+                                                                                <TextBlock Text="{Binding LinkedTo}" FontSize="11" Foreground="{StaticResource GrassBrush}" />
+                                                                            </Border>
+                                                                        </StackPanel>
+                                                                        <TextBlock Text="{Binding Detail}" Foreground="{StaticResource MutedBrush}" FontSize="12" />
+                                                                    </StackPanel>
+                                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                                        <ui:Button Appearance="Transparent" Padding="8,5" ToolTip="Open game folder"
+                                                                                   Command="{Binding DataContext.OpenInstanceFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                                            <ui:SymbolIcon Symbol="Folder24" FontSize="15" />
+                                                                        </ui:Button>
+                                                                        <ui:Button Padding="10,5" Margin="4,0,0,0" IsEnabled="{Binding Busy, Converter={StaticResource Not}}"
+                                                                                   ToolTip="Replace this instance's mods with the pack's (your old mods are kept as a backup)"
+                                                                                   Command="{Binding DataContext.SyncInstanceCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                                            <StackPanel Orientation="Horizontal">
+                                                                                <ui:SymbolIcon Symbol="ArrowSync24" FontSize="13" />
+                                                                                <TextBlock Text="Put the mods in" Margin="6,0,0,0" FontSize="12" />
+                                                                            </StackPanel>
+                                                                        </ui:Button>
+                                                                    </StackPanel>
+                                                                </Grid>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+                    </TabItem>
+
+                    <TabItem>
+                        <TabItem.Header>
+                            <StackPanel Orientation="Horizontal">
                                 <ui:SymbolIcon Symbol="WindowConsole20" FontSize="16" Margin="0,0,6,0" />
                                 <TextBlock Text="Server console" />
                                 <Border Style="{StaticResource Chip}" Margin="8,0,0,0" Padding="6,0">

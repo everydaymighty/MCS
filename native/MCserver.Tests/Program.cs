@@ -117,6 +117,57 @@ Check("forge pack", forge.Loader == "forge" && forge.McVersion == "1.20.1" && fo
 Check("modrinth zip refused", Throws(() => Packs.InspectServerPack(MakeZip(new() { ["modrinth.index.json"] = "{}", ["mods/a.jar"] = "x" }))));
 Check("client zip refused", Throws(() => Packs.InspectServerPack(MakeZip(new() { ["config/a.txt"] = "x" }))));
 
+var fab = Packs.InspectServerPack(MakeZip(new() { ["mods/a.jar"] = "x", ["fabric-server-mc.1.21.1-loader.0.16.5-launcher.1.0.1.jar"] = "x" }));
+Check("fabric server pack", fab.Loader == "fabric" && fab.McVersion == "1.21.1" && fab.LoaderVersion == "0.16.5" && fab.LaunchJar is not null);
+var quilt = Packs.InspectServerPack(MakeZip(new() { ["mods/a.jar"] = "x", ["quilt-server-launch.jar"] = "x", ["start.sh"] = "MINECRAFT_VERSION=1.20.1\n" }));
+Check("quilt server pack", quilt.Loader == "quilt" && quilt.LaunchJar == "quilt-server-launch.jar");
+
+// Launcher version ids
+Check("version id fabric", Launchers.ParseVersionId("fabric-loader-0.16.5-1.21.1") == ("1.21.1", "fabric", "0.16.5"));
+Check("version id quilt", Launchers.ParseVersionId("quilt-loader-0.26.4-1.20.1") == ("1.20.1", "quilt", "0.26.4"));
+Check("version id forge", Launchers.ParseVersionId("1.20.1-forge-47.2.0") == ("1.20.1", "forge", "47.2.0"));
+Check("version id neoforge", Launchers.ParseVersionId("neoforge-21.1.77") == ("1.21.1", "neoforge", "21.1.77"));
+Check("version id vanilla", Launchers.ParseVersionId("1.21.1") == ("1.21.1", "vanilla", null));
+
+// Putting a server pack's mods into a launcher's game folder
+{
+    var pdir = Path.Combine(Paths.Packs, "cp");
+    Directory.CreateDirectory(Path.Combine(pdir, "mods"));
+    Directory.CreateDirectory(Path.Combine(pdir, "config"));
+    Directory.CreateDirectory(Path.Combine(pdir, "world"));
+    File.WriteAllText(Path.Combine(pdir, "mods", "create.jar"), "c");
+    File.WriteAllText(Path.Combine(pdir, "config", "create.toml"), "t");
+    var meta = new PackMeta { Slug = "cp", Title = "CP", McVersion = "1.21.1", Loader = "neoforge", LoaderVersion = "21.1.77", InstalledAt = "2026-01-01T00:00:00Z" };
+    var pack = new InstalledPack("cp", pdir, true, meta);
+    var game = Path.Combine(tmp, "game");
+    Directory.CreateDirectory(Path.Combine(game, "mods"));
+    File.WriteAllText(Path.Combine(game, "mods", "mine.jar"), "m");
+    await ClientPack.InstallIntoAsync(pack, game);
+    Check("client: mods copied", File.Exists(Path.Combine(game, "mods", "create.jar")));
+    Check("client: config copied", File.Exists(Path.Combine(game, "config", "create.toml")));
+    Check("client: world not copied", !Directory.Exists(Path.Combine(game, "world")));
+    Check("client: old mods backed up", File.Exists(Path.Combine(game, "mods.before-mcserver", "mine.jar")) && !File.Exists(Path.Combine(game, "mods", "mine.jar")));
+    Check("client: marker", ClientPack.ReadMarker(game)?.slug == "cp");
+    File.Delete(Path.Combine(pdir, "mods", "create.jar"));
+    File.WriteAllText(Path.Combine(pdir, "mods", "create-6.jar"), "c6");
+    await ClientPack.InstallIntoAsync(pack, game);
+    Check("client: resync drops removed mod", !File.Exists(Path.Combine(game, "mods", "create.jar")) && File.Exists(Path.Combine(game, "mods", "create-6.jar")));
+    Check("client: backup kept from first time", File.Exists(Path.Combine(game, "mods.before-mcserver", "mine.jar")));
+
+    // A Prism instance
+    var prism = Path.Combine(tmp, "prism");
+    Directory.CreateDirectory(Path.Combine(prism, "instances"));
+    var li = new LauncherInfo(LauncherKind.Prism, "Prism", prism, new(), true);
+    var made = await Launchers.CreateMmcInstanceAsync(li, pack);
+    var instDir = Path.Combine(prism, "instances", "CP");
+    var mmc = File.ReadAllText(Path.Combine(instDir, "mmc-pack.json"));
+    Check("prism: neoforge component", mmc.Contains("net.neoforged") && mmc.Contains("21.1.77") && mmc.Contains("1.21.1"));
+    Check("prism: mods in place", File.Exists(Path.Combine(made.GameDir, "mods", "create-6.jar")));
+    var listed = (List<LauncherInstance>)typeof(Launchers).GetMethod("MmcInstances", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+        .Invoke(null, new object[] { LauncherKind.Prism, Path.Combine(prism, "instances") })!;
+    Check("prism: instance detected", listed.Count == 1 && listed[0].Loader == "neoforge" && listed[0].McVersion == "1.21.1" && listed[0].Linked?.slug == "cp");
+}
+
 Check("zip-slip refused", Throws(() => SafePath.SafeExtract(MakeZip(new() { ["../evil.txt"] = "x" }), Path.Combine(tmp, "x"))));
 Check("zip-slip left nothing", !File.Exists(Path.Combine(tmp, "evil.txt")));
 

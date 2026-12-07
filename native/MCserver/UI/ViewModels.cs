@@ -28,7 +28,7 @@ public partial class PackVm : ObservableObject
 {
     public InstalledPack Pack { get; init; } = null!;
     public string Title => Pack.Title;
-    public string Loader => Pack.Meta is { } m ? $"{Cap(m.Loader)} {m.LoaderVersion}" : "Install incomplete";
+    public string Loader => Pack.Meta is { } m ? $"{Launchers.LoaderName(m.Loader)} {m.LoaderVersion}" : "Install incomplete";
     public string Mc => Pack.Meta?.McVersion is { } v ? $"Minecraft {v}" : "";
     public string Version => Pack.Meta?.VersionNumber is { } v ? $"v{v}" : Pack.Meta?.Revision is { } r && r > DateTimeOffset.MinValue ? $"Updated {r.LocalDateTime:MMM d, h:mm tt}" : "";
     public bool FromModrinth => Pack.Meta?.ModrinthProject is not null;
@@ -59,6 +59,33 @@ public partial class OfferVm : ObservableObject
     [ObservableProperty] bool _busy;
 }
 
+public partial class InstanceVm : ObservableObject
+{
+    public LauncherInstance Inst { get; init; } = null!;
+    public string Name => Inst.Name;
+    public string Detail => Inst.McVersion is null ? "Version unknown"
+        : $"{(Inst.Loader is { } l && l != "vanilla" ? Launchers.LoaderName(l) + " · " : "")}Minecraft {Inst.McVersion}";
+    public string LinkedTo { get; init; } = "";
+    public bool IsLinked => LinkedTo.Length > 0;
+    [ObservableProperty] bool _busy;
+}
+
+public partial class LauncherVm : ObservableObject
+{
+    public LauncherInfo Info { get; init; } = null!;
+    public string Name => Info.Name;
+    public string Count => Info.Instances.Count switch { 0 => "No instances yet", 1 => "1 instance", var n => $"{n} instances" };
+    public List<InstanceVm> Instances { get; init; } = new();
+    public bool CanCreate => Info.Kind is LauncherKind.Prism or LauncherKind.MultiMC or LauncherKind.Official or LauncherKind.ModrinthApp;
+    public string CreateLabel => Info.Kind switch
+    {
+        LauncherKind.Official => "Add profile",
+        LauncherKind.ModrinthApp => "Import pack",
+        _ => "New instance",
+    };
+    [ObservableProperty] bool _busy;
+}
+
 public record LogLine(string Text, Brush Brush);
 
 public enum HeroState { NeedTailscale, Idle, Hosting, FriendHosting }
@@ -73,6 +100,15 @@ public partial class MainViewModel : ObservableObject
     public ObservableCollection<HitVm> SearchResults { get; } = new();
     public ObservableCollection<LogLine> Log { get; } = new();
     public ObservableCollection<OfferVm> Offers { get; } = new();
+    public ObservableCollection<LauncherVm> LaunchersList { get; } = new();
+    [ObservableProperty] PackVm? _launcherPack;
+    [ObservableProperty] bool _noLaunchers;
+    [ObservableProperty] string _launcherPackNote = "";
+    partial void OnLauncherPackChanged(PackVm? value) => LauncherPackNote = value?.Pack.Meta is not { } m ? ""
+        : ClientPack.HasExactClientList(value.Pack.Dir)
+            ? $"Needs {Launchers.LoaderName(m.Loader)} {m.LoaderVersion} on Minecraft {m.McVersion}. Client-only mods from the pack are included."
+            : $"Needs {Launchers.LoaderName(m.Loader)} on Minecraft {m.McVersion}. This came from a server pack, so it copies the server's mods. Add client-only extras (minimaps, shaders) yourself.";
+    static string Cap(string? s) => string.IsNullOrEmpty(s) ? "" : char.ToUpper(s[0]) + s[1..];
     [ObservableProperty] bool _hasOffers;
     [ObservableProperty] bool _autoUpdatePacks = true;
 
@@ -198,6 +234,7 @@ public partial class MainViewModel : ObservableObject
 
         MyName = Core.Settings.MinecraftName ?? "";
         RefreshPacks();
+        RefreshLaunchers();
         _ = LoadSkinAsync();
         await Core.StartAsync();
         Refresh();
@@ -380,6 +417,86 @@ public partial class MainViewModel : ObservableObject
         foreach (var p in MCserver.Core.Packs.ListInstalled()) Packs.Add(new PackVm { Pack = p });
         SelectedPack = Packs.FirstOrDefault(p => p.Pack.Slug == keep && p.Ready) ?? Packs.FirstOrDefault(p => p.Ready);
         HasPacks = Packs.Count > 0;
+        LauncherPack = Packs.FirstOrDefault(p => p.Pack.Slug == LauncherPack?.Pack.Slug && p.Ready) ?? SelectedPack;
+    }
+
+    // ------------------------------------------------------------------ launchers
+
+    [RelayCommand]
+    public void RefreshLaunchers()
+    {
+        LaunchersList.Clear();
+        var titles = MCserver.Core.Packs.ListInstalled().ToDictionary(p => p.Slug, p => p.Title);
+        foreach (var l in Launchers.Detect())
+            LaunchersList.Add(new LauncherVm
+            {
+                Info = l,
+                Instances = l.Instances.OrderByDescending(i => i.Linked is not null).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
+                    .Select(i => new InstanceVm { Inst = i, LinkedTo = i.Linked is { } k ? "Linked to " + (titles.GetValueOrDefault(k.slug) ?? k.slug) : "" }).ToList(),
+            });
+        NoLaunchers = LaunchersList.Count == 0;
+    }
+
+    bool PickedPack(out InstalledPack pack)
+    {
+        pack = LauncherPack?.Pack!;
+        if (pack is { Ready: true, Meta: not null }) return true;
+        Toast?.Invoke("Pick a pack first", "Choose which pack to set up at the top of the Launchers tab.", "bad");
+        return false;
+    }
+
+    [RelayCommand]
+    async Task CreateInLauncher(LauncherVm launcher)
+    {
+        if (!PickedPack(out var pack)) return;
+        launcher.Busy = true; ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Setting up {pack.Title} in {launcher.Name}…";
+        try
+        {
+            switch (launcher.Info.Kind)
+            {
+                case LauncherKind.ModrinthApp:
+                    Launchers.OpenInModrinthApp(pack);
+                    Toast?.Invoke("Opening the Modrinth App", "Click Import when it asks. After that, use Put the mods in to keep it in sync.", "info");
+                    break;
+                case LauncherKind.Official:
+                    var note = await Task.Run(() => Launchers.AddToOfficialAsync(pack, p => _ui(() => OnInstallProgress(p))));
+                    Toast?.Invoke("Profile added", note ?? "", "good");
+                    break;
+                default:
+                    await Task.Run(() => Launchers.CreateMmcInstanceAsync(launcher.Info, pack, p => _ui(() => OnInstallProgress(p))));
+                    Toast?.Invoke("Instance ready", $"Open {launcher.Name} and play \"{pack.Title}\". It downloads Minecraft and the loader the first time.", "good");
+                    break;
+            }
+        }
+        catch (Exception e) { Toast?.Invoke("Couldn't set it up", e.Message, "bad"); }
+        finally { launcher.Busy = false; ShowProgress = false; RefreshLaunchers(); }
+    }
+
+    [RelayCommand]
+    async Task SyncInstance(InstanceVm inst)
+    {
+        if (!PickedPack(out var pack)) return;
+        if (Launchers.Matches(inst.Inst, pack.Meta!) == false)
+        {
+            var r = System.Windows.MessageBox.Show(
+                $"\"{inst.Name}\" runs {inst.Detail}, but {pack.Title} needs {pack.Meta!.Loader} on Minecraft {pack.Meta.McVersion}.\n\nThe mods won't load unless you change the instance's version in {Launchers.DisplayName(inst.Inst.Launcher)}. Put them in anyway?",
+                "Different version", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning);
+            if (r != System.Windows.MessageBoxResult.Yes) return;
+        }
+        inst.Busy = true; ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Putting {pack.Title}'s mods into {inst.Name}…";
+        try
+        {
+            await Task.Run(() => ClientPack.InstallIntoAsync(pack, inst.Inst.GameDir, p => _ui(() => OnInstallProgress(p))));
+            Toast?.Invoke("Mods in place", $"{inst.Name} now has {pack.Title}'s mods. Your old mods folder was kept as mods.before-mcserver.", "good");
+        }
+        catch (Exception e) { Toast?.Invoke("Couldn't copy the mods", e.Message + " Is Minecraft running from that instance?", "bad"); }
+        finally { inst.Busy = false; ShowProgress = false; RefreshLaunchers(); }
+    }
+
+    [RelayCommand]
+    static void OpenInstanceFolder(InstanceVm inst)
+    {
+        try { System.Diagnostics.Process.Start("explorer.exe", inst.Inst.GameDir); } catch { }
     }
 
     // ------------------------------------------------------------------ skin
@@ -557,6 +674,7 @@ public partial class MainViewModel : ObservableObject
             var meta = await Task.Run(() => work(p => _ui(() => OnInstallProgress(p))));
             Toast?.Invoke("Installed", $"{meta.Title} ({meta.Loader} {meta.McVersion})", "good");
             RefreshPacks(); Refresh();
+            _ = Core.ResyncLinkedAsync(meta.Slug).ContinueWith(_ => _ui(RefreshLaunchers));
         }
         catch (Exception e) { Toast?.Invoke("Install failed", e.Message, "bad"); }
         finally
