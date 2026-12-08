@@ -15,6 +15,9 @@ public partial class MainWindow : FluentWindow
     readonly MainViewModel _vm;
     readonly SnackbarService _snacks = new();
     readonly string? _snapshotPath;
+    bool _quitting;
+    /// <summary>FM mode: load, then hide in the tray.</summary>
+    public bool StartHidden { get; set; }
 
     public MainWindow(string[] args)
     {
@@ -29,6 +32,11 @@ public partial class MainWindow : FluentWindow
         _snacks.DefaultTimeOut = TimeSpan.FromSeconds(5);
 
         _vm.Toast += ShowToast;
+        // FM (Praeco's app) drives MCserver through LocalLink v2 and lends it its theme.
+        FmLook.Apply(_vm.Core.Settings);
+        var fm = new FmApi(_vm, ShowFromTray, () => QuitApp(true), () => { FmLook.Apply(_vm.Core.Settings); _vm.NotifyThemeChanged(); });
+        MCserver.Core.LocalLink.V2 = fm.HandleAsync;
+        _vm.ThemeChanged += () => FmLook.Apply(_vm.Core.Settings);
         _vm.SettingsSaved += () => SettingsOverlay.Visibility = Visibility.Collapsed;
         _vm.SkinLoaded += (png, slim) => Skin.SetSkin(png, slim);
         _vm.LogAppended += () =>
@@ -46,7 +54,20 @@ public partial class MainWindow : FluentWindow
 
         Loaded += async (_, _) =>
         {
-            if (!_vm.Core.Settings.SeenWelcome)
+            if (StartHidden)
+            {
+                // Loaded runs inside Show(), so hide once Show() has finished. Changing ShowInTaskbar
+                // re-shows a window, so set everything first and hide last.
+                _ = Dispatcher.BeginInvoke(() =>
+                {
+                    ShowInTaskbar = true;
+                    ShowActivated = true;
+                    Hide();
+                    Left = Math.Max(0, (SystemParameters.WorkArea.Width - Width) / 2);
+                    Top = Math.Max(0, (SystemParameters.WorkArea.Height - Height) / 2);
+                }, System.Windows.Threading.DispatcherPriority.Background);
+            }
+            if (!_vm.Core.Settings.SeenWelcome && !StartHidden)
             {
                 HelpOverlay.Visibility = Visibility.Visible;
                 _vm.Core.Settings.SeenWelcome = true;
@@ -55,7 +76,7 @@ public partial class MainWindow : FluentWindow
             _vm.ShowModsTab += () => Tabs.SelectedIndex = 1;
             SetUpAnimations();
             _vm.ShowVersionDialog += () => VersionOverlay.Visibility = Visibility.Visible;
-            _vm.QuitForUpdate += Close;
+            _vm.QuitForUpdate += () => QuitApp(true);
             if (Array.IndexOf(args, "--updated") >= 0) ShowToast("Updated", $"You're on the newest MCserver ({_vm.Version}).", "good");
             await _vm.InitAsync();
             var show = Array.IndexOf(args, "--show");
@@ -71,7 +92,14 @@ public partial class MainWindow : FluentWindow
         };
         Closing += async (_, e) =>
         {
-            if (_vm.Core.Server.Running && _vm.Core.Handoff.LocalHost is not null)
+            // In FM mode the window is just one view; closing it keeps MCserver running in the tray.
+            if (FmApi.FmMode && !_quitting && _snapshotPath is null)
+            {
+                e.Cancel = true;
+                Hide();
+                return;
+            }
+            if (_vm.Core.Server.Running && _vm.Core.Handoff.LocalHost is not null && !_quitConfirmed)
             {
                 var r = System.Windows.MessageBox.Show("You're hosting right now. Close MCserver and stop the server?\n\nTip: hand off to a friend first so they can keep playing.",
                     "MCserver", System.Windows.MessageBoxButton.OKCancel, MessageBoxImage.Warning);
@@ -85,6 +113,30 @@ public partial class MainWindow : FluentWindow
                 Application.Current.Shutdown();
             }
         };
+    }
+
+    bool _quitConfirmed;
+
+    /// <summary>Quit for real (tray Quit, FM's /v2/quit, or an update restart).</summary>
+    public void QuitApp(bool confirmed)
+    {
+        _quitting = true;
+        _quitConfirmed = confirmed;
+        if (!IsVisible && !confirmed && _vm.Core.Server.Running) ShowFromTray(null);
+        Close();
+        // If the close was cancelled (they kept hosting), stay in the tray as before.
+        _quitting = false;
+        _quitConfirmed = false;
+    }
+
+    /// <summary>Bring the window up (tray "Open MCserver" or FM's /v2/window/show).</summary>
+    public void ShowFromTray(string? tab)
+    {
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Show();
+        Activate();
+        Topmost = true; Topmost = false;
+        Tabs.SelectedIndex = tab switch { "packs" => 0, "mods" => 1, "launchers" => 2, "log" => 3, _ => Tabs.SelectedIndex };
     }
 
     void ShowToast(string title, string body, string kind)

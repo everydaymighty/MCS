@@ -36,8 +36,27 @@ public partial class PackVm : ObservableObject
     public bool Ready => Pack.Ready;
     [ObservableProperty] bool _isRunning;
     [ObservableProperty] bool _canHost;
+    /// <summary>Who has this pack (you and friends), live ones first.</summary>
+    public ObservableCollection<PackPersonVm> People { get; } = new();
+    [ObservableProperty] string _peopleLine = "";
+    [ObservableProperty] bool _hasPeople;
+    string _peopleKey = "";
+
+    public void SetPeople(List<PackPersonVm> people)
+    {
+        var key = string.Join(",", people.Select(p => p.Name + (p.Live ? "*" : "")));
+        if (key == _peopleKey) return;
+        _peopleKey = key;
+        People.Clear();
+        foreach (var p in people) People.Add(p);
+        HasPeople = people.Count > 0;
+        var live = people.Count(p => p.Live);
+        PeopleLine = (people.Count == 1 ? "1 has it" : $"{people.Count} have it") + (live > 0 ? $" · {live} on it now" : "");
+    }
     static string Cap(string? s) => string.IsNullOrEmpty(s) ? "" : char.ToUpper(s[0]) + s[1..];
 }
+
+public record PackPersonVm(string Name, string HeadUrl, bool Live, string Tip, bool IsMe);
 
 public partial class HitVm : ObservableObject
 {
@@ -227,8 +246,17 @@ public partial class MainViewModel : ObservableObject
     partial void OnMemoryGbChanged(double value) =>
         MemoryLabel = value < 1 ? "Automatic (what the pack asks for)" : $"{(int)value} GB";
 
+    // FM (Praeco's app) sends its theme; the window can match it.
+    [ObservableProperty] bool _matchFm = true;
+    public bool HasFmTheme => Core.Settings.FmTheme is not null;
+    public string FmThemeName => Core.Settings.FmTheme is { } ft ? $"Use the colours of your FM theme{(ft.Name is { } n ? $" ({n})" : "")} for this window." : "";
+    public event Action? ThemeChanged;
+    public void NotifyThemeChanged() { OnPropertyChanged(nameof(HasFmTheme)); OnPropertyChanged(nameof(FmThemeName)); MatchFm = Core.Settings.MatchFm; }
+
     public void LoadSettingsForm()
     {
+        MatchFm = Core.Settings.MatchFm;
+        OnPropertyChanged(nameof(HasFmTheme)); OnPropertyChanged(nameof(FmThemeName));
         SettingsName = MyName;
         MemoryGb = Core.Settings.MemoryGb ?? 0;
         AutoUpdatePacks = Core.Settings.AutoUpdatePacks;
@@ -245,9 +273,12 @@ public partial class MainViewModel : ObservableObject
         }
         Core.Settings.MemoryGb = MemoryGb < 1 ? null : (int)MemoryGb;
         Core.Settings.AutoUpdatePacks = AutoUpdatePacks;
+        var themeChanged = Core.Settings.MatchFm != MatchFm;
+        Core.Settings.MatchFm = MatchFm;
         var nameChanged = !string.Equals(n, MyName, StringComparison.Ordinal);
         Core.Settings.MinecraftName = n.Length > 0 ? n : null;
         Core.Settings.Save();
+        if (themeChanged) ThemeChanged?.Invoke();
         if (nameChanged) { MyName = n; SkinHint = "Loading your character…"; _ = LoadSkinAsync(); }
         Toast?.Invoke("Settings saved", "", "good");
         SettingsSaved?.Invoke();
@@ -299,7 +330,7 @@ public partial class MainViewModel : ObservableObject
 
     // ------------------------------------------------------------------ refresh
 
-    void Refresh()
+    internal void Refresh()
     {
         var ts = Core.Tailscale;
         var lh = Core.Handoff.LocalHost;
@@ -375,6 +406,40 @@ public partial class MainViewModel : ObservableObject
 
         SyncFriends();
         SyncOffers();
+        SyncPackPeople();
+    }
+
+    /// <summary>
+    /// The heads on each pack card: who has the pack (from friends' presence), and who is on it
+    /// right now (the host and the players on the server being hosted with it).
+    /// </summary>
+    void SyncPackPeople()
+    {
+        foreach (var p in Packs) p.SetPeople(PackPeople(p.Pack.Slug));
+    }
+
+    internal List<PackPersonVm> PackPeople(string slug)
+    {
+        var hostSlug = Core.Handoff.LocalHost?.PackSlug ?? Core.Handoff.RemoteHost?.PackSlug;
+        var onIt = hostSlug == slug ? Core.HostPlayers.ToHashSet(StringComparer.OrdinalIgnoreCase) : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = new List<PackPersonVm>();
+        var me = MyName.Length > 0 ? MyName : "You";
+        var meLive = (Core.Handoff.LocalHost?.PackSlug == slug) || (MyName.Length > 0 && onIt.Contains(MyName));
+        list.Add(new PackPersonVm(me, MinecraftClient.HeadUrl(MyName.Length > 0 ? MyName : null), meLive,
+            $"{me} (you)" + (Core.Handoff.LocalHost?.PackSlug == slug ? " · hosting it" : meLive ? " · playing it now" : ""), true));
+        foreach (var f in Core.Friends)
+        {
+            if (f.Ip is null || !f.Online) continue;
+            var pres = Core.PresenceOf(f.Ip);
+            var has = pres?["packs"] is System.Text.Json.Nodes.JsonArray arr && arr.Any(n => (string?)n?["slug"] == slug);
+            var hostingIt = Core.Handoff.RemoteHost?.Ip == f.Ip && hostSlug == slug;
+            var playing = f.McName is not null && onIt.Contains(f.McName);
+            if (!has && !hostingIt && !playing) continue;
+            var name = f.McName ?? f.Name;
+            list.Add(new PackPersonVm(name, MinecraftClient.HeadUrl(f.McName), hostingIt || playing,
+                name + (hostingIt ? " · hosting it" : playing ? " · playing it now" : " · has it"), false));
+        }
+        return list.OrderByDescending(p => p.Live).ThenByDescending(p => p.IsMe).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     void SyncOffers()
@@ -473,7 +538,7 @@ public partial class MainViewModel : ObservableObject
         NoFriends = list.Count == 0;
     }
 
-    void RefreshPacks()
+    internal void RefreshPacks()
     {
         var keep = SelectedPack?.Pack.Slug ?? Core.Settings.LastPack;
         Packs.Clear();
@@ -487,6 +552,9 @@ public partial class MainViewModel : ObservableObject
     // ------------------------------------------------------------------ app updates from friends
 
     AppUpdate.Offer? _updateOffer;
+    public AppUpdate.Offer? UpdateOffer => _updateOffer;
+    /// <summary>Set while FM (Praeco) drives an action: FM asked the person already, so skip our own confirm boxes.</summary>
+    internal bool FromFm;
     [ObservableProperty] bool _updateReady;
     [ObservableProperty] string _updateText = "";
     public event Action? QuitForUpdate;
@@ -527,7 +595,7 @@ public partial class MainViewModel : ObservableObject
         ShowProgress = true; ProgressIndeterminate = false; ProgressText = $"Getting the new MCserver from {offer.From}…";
         try
         {
-            await AppUpdate.InstallFromAsync(offer, pct => _ui(() => { ProgressValue = pct; ProgressText = $"Getting the new MCserver from {offer.From} · {pct}%"; }));
+            await AppUpdate.InstallFromAsync(offer, pct => _ui(() => { ProgressValue = pct; ProgressText = $"Getting the new MCserver from {offer.From} · {pct}%"; }), FmApi.FmMode);
             QuitForUpdate?.Invoke();
         }
         catch (Exception e) { Toast?.Invoke("Update failed", e.Message, "bad"); ShowProgress = false; }
@@ -575,6 +643,12 @@ public partial class MainViewModel : ObservableObject
         var pack = _versionPack?.Pack;
         var v = SelectedLoaderVersion;
         if (pack?.Meta is null || v is null || v == pack.Meta.LoaderVersion) return;
+        await ChangeLoaderAsync(pack, v);
+    }
+
+    public async Task ChangeLoaderAsync(InstalledPack pack, string v)
+    {
+        if (pack.Meta is null) return;
         if (Core.Server.CurrentSlug == pack.Slug) { Toast?.Invoke("Stop the server first", "You can't change a pack's version while you're hosting it.", "bad"); return; }
         await RunInstall($"{Launchers.LoaderName(pack.Meta.Loader)} {v}", p => MCserver.Core.Packs.ChangeLoaderVersionAsync(pack, v, p));
     }
@@ -656,37 +730,50 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     async Task AddMod(ModHitVm hit)
     {
-        var pack = ModsPack?.Pack;
-        if (pack is null || ModsLocked(pack)) return;
-        hit.Busy = true; ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Adding {hit.Title}…";
+        if (ModsPack?.Pack is { } pack) await AddModAsync(pack, hit.Hit.ProjectId, hit.Title, hit);
+    }
+
+    public async Task AddModAsync(InstalledPack pack, string projectId, string title, ModHitVm? hit = null)
+    {
+        if (ModsLocked(pack)) return;
+        if (hit is not null) hit.Busy = true;
+        ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Adding {title}…";
         try
         {
-            var added = await Task.Run(() => ModBrowser.AddAsync(pack, hit.Hit.ProjectId, p => _ui(() => ProgressText = p.Detail is { } d ? char.ToUpper(d[0]) + d[1..] : ProgressText), MyName.Length > 0 ? MyName : null));
-            hit.Added = true;
+            var added = await Task.Run(() => ModBrowser.AddAsync(pack, projectId, p => _ui(() => ProgressText = p.Detail is { } d ? char.ToUpper(d[0]) + d[1..] : ProgressText), MyName.Length > 0 ? MyName : null));
+            if (hit is not null) hit.Added = true;
             Toast?.Invoke(added.Count > 1 ? $"Added {added.Count} mods" : "Mod added",
                 (added.Count > 1 ? string.Join(", ", added) + " (needed). " : "") + "Your friends get it automatically, and your game gets it next time you play.", "good");
             await AfterModsChanged(pack.Slug);
         }
         catch (Exception e) { Toast?.Invoke("Couldn't add the mod", e.Message, "bad"); }
-        finally { hit.Busy = false; ShowProgress = false; }
+        finally { if (hit is not null) hit.Busy = false; ShowProgress = false; }
     }
 
     [RelayCommand]
     async Task RemoveMod(ModItemVm mod)
     {
-        var pack = ModsPack?.Pack;
-        if (pack is null || ModsLocked(pack)) return;
-        var r = System.Windows.MessageBox.Show($"Remove {mod.Title} from {pack.Title}? Your friends' copies lose it too.\n\nWorlds that use it may lose its blocks and items.",
+        if (ModsPack?.Pack is { } pack) await RemoveModAsync(pack, mod.Entry, mod);
+    }
+
+    public async Task RemoveModAsync(InstalledPack pack, ModEntry entry, ModItemVm? mod = null)
+    {
+        if (ModsLocked(pack)) return;
+        var title = entry.Title;
+        if (!FromFm)
+        {
+        var r = System.Windows.MessageBox.Show($"Remove {title} from {pack.Title}? Your friends' copies lose it too.\n\nWorlds that use it may lose its blocks and items.",
             "Remove mod", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Question);
         if (r != System.Windows.MessageBoxResult.Yes) return;
-        mod.Busy = true;
+        }
+        if (mod is not null) mod.Busy = true;
         try
         {
-            await Task.Run(() => ModBrowser.Remove(pack, mod.Entry, MyName.Length > 0 ? MyName : null));
-            Toast?.Invoke("Mod removed", $"{mod.Title} is out of {pack.Title}.", "info");
+            await Task.Run(() => ModBrowser.Remove(pack, entry, MyName.Length > 0 ? MyName : null));
+            Toast?.Invoke("Mod removed", $"{title} is out of {pack.Title}.", "info");
             await AfterModsChanged(pack.Slug);
         }
-        catch (Exception e) { Toast?.Invoke("Couldn't remove the mod", e.Message, "bad"); mod.Busy = false; }
+        catch (Exception e) { Toast?.Invoke("Couldn't remove the mod", e.Message, "bad"); if (mod is not null) mod.Busy = false; }
     }
 
     async Task AfterModsChanged(string slug)
@@ -865,9 +952,12 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     async Task HandOff(FriendVm friend)
     {
-        var r = MessageBox.Show($"Hand the server to {friend.DisplayName}?\n\nYour server will save and stop, and the world will be sent to their PC.",
-            "Hand off", MessageBoxButton.OKCancel, MessageBoxImage.Question);
-        if (r != MessageBoxResult.OK) return;
+        if (!FromFm)
+        {
+            var r = MessageBox.Show($"Hand the server to {friend.DisplayName}?\n\nYour server will save and stop, and the world will be sent to their PC.",
+                "Hand off", MessageBoxButton.OKCancel, MessageBoxImage.Question);
+            if (r != MessageBoxResult.OK) return;
+        }
         friend.Busy = true; Busy = true;
         try
         {
@@ -1021,7 +1111,7 @@ public partial class MainViewModel : ObservableObject
     async Task InstallMrpack()
     {
         var dlg = new OpenFileDialog { Title = "Pick a .mrpack file", Filter = "Modrinth pack (*.mrpack)|*.mrpack" };
-        if (dlg.ShowDialog() != true) return;
+        if (FmApi.ShowInFront(dlg) != true) return;
         await RunInstall(Path.GetFileNameWithoutExtension(dlg.FileName), p => MCserver.Core.Packs.InstallFromFileAsync(dlg.FileName, p));
     }
 
@@ -1029,7 +1119,7 @@ public partial class MainViewModel : ObservableObject
     async Task ImportServerPack()
     {
         var dlg = new OpenFileDialog { Title = "Pick a server pack .zip (e.g. All the Mods 10 server files)", Filter = "Server pack (*.zip)|*.zip" };
-        if (dlg.ShowDialog() != true) return;
+        if (FmApi.ShowInFront(dlg) != true) return;
         await RunInstall(Path.GetFileNameWithoutExtension(dlg.FileName), p => MCserver.Core.Packs.ImportServerPackAsync(dlg.FileName, p));
     }
 

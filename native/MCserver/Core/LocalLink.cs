@@ -16,6 +16,7 @@ public record GameInvite(string Id, string From, string FromIp, string? PackSlug
 ///   POST /v1/invite          { ip }    invite a friend to the server being hosted
 ///   POST /v1/invite/dismiss  { id }
 ///   POST /v1/handoff         { ip }    pass the host to a friend (we must be hosting)
+///   /v2/*                             the fuller API for FM (Praeco's app), answered by UI/FmApi.cs
 ///
 /// Browsers can't use it: requests carrying an Origin header, a Host header other
 /// than the loopback address, or (for POST) no X-MCserver-Link header are refused.
@@ -32,6 +33,12 @@ public class LocalLink
     readonly Action<string, string, string> _note;
     readonly List<GameInvite> _invites = new();
     TcpListener? _listener;
+
+    /// <summary>
+    /// The v2 API (for FM, Praeco's app) is answered by the UI layer, which owns the window's actions.
+    /// Called with (method, path, query, body) after the same safety checks as v1.
+    /// </summary>
+    public static Func<string, string, Dictionary<string, string>, JsonObject, Task<(int, JsonObject)>>? V2 { get; set; }
 
     public LocalLink(AppCore core, Action<string, string, string> note)
     {
@@ -204,7 +211,7 @@ public class LocalLink
         return Ok("Starting the server.");
     }
 
-    async Task<JsonObject> InviteAsync(JsonObject body)
+    internal async Task<JsonObject> InviteAsync(JsonObject body)
     {
         var ip = (string?)body["ip"];
         var friend = _core.Friends.FirstOrDefault(f => f.Ip is not null && f.Ip == ip);
@@ -237,14 +244,14 @@ public class LocalLink
         };
     }
 
-    JsonObject Dismiss(JsonObject body)
+    internal JsonObject Dismiss(JsonObject body)
     {
         var id = (string?)body["id"];
         lock (_invites) _invites.RemoveAll(i => i.Id == id);
         return Ok(null);
     }
 
-    JsonObject HandOff(JsonObject body)
+    internal JsonObject HandOff(JsonObject body)
     {
         if (_core.Handoff.LocalHost is null) return Fail("You're not hosting.");
         var ip = (string?)body["ip"];
@@ -290,6 +297,30 @@ public class LocalLink
         if (headers.ContainsKey("origin")) return (403, Fail("forbidden"));
         if (!headers.TryGetValue("host", out var host) || (host != $"127.0.0.1:{Port}" && host != $"localhost:{Port}"))
             return (403, Fail("forbidden"));
+
+        var query = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var qi = path.IndexOf('?');
+        if (qi >= 0)
+        {
+            foreach (var kv in path[(qi + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var eq = kv.IndexOf('=');
+                if (eq > 0) query[Uri.UnescapeDataString(kv[..eq])] = Uri.UnescapeDataString(kv[(eq + 1)..].Replace('+', ' '));
+            }
+            path = path[..qi];
+        }
+
+        if (path.StartsWith("/v2/"))
+        {
+            if (V2 is null) return (404, Fail("not found"));
+            if (method == "POST" && (!headers.TryGetValue("x-mcserver-link", out var t2) || t2 != "1")) return (403, Fail("forbidden"));
+            if (method is not ("GET" or "POST")) return (404, Fail("not found"));
+            JsonObject body2;
+            try { body2 = JsonNode.Parse(body.Length == 0 ? "{}" : body) as JsonObject ?? new JsonObject(); }
+            catch { return (400, Fail("bad json")); }
+            try { return await V2(method, path, query, body2); }
+            catch (Exception e) { return (500, new JsonObject { ["ok"] = false, ["error"] = e.Message }); }
+        }
 
         if (method == "GET" && path == "/v1/status") return (200, BuildStatus());
         if (method != "POST") return (404, Fail("not found"));
@@ -341,7 +372,7 @@ public class LocalLink
             buf.AddRange(one.AsSpan(0, n).ToArray());
         }
         var body = Encoding.UTF8.GetString(buf.ToArray(), headerEnd, Math.Min(len, buf.Count - headerEnd));
-        var path = first[1].Split('?')[0];
+        var path = first[1];
         return (first[0].ToUpperInvariant(), path, headers, body);
     }
 }

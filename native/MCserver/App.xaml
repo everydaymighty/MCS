@@ -26,29 +26,34 @@
             <SolidColorBrush x:Key="MutedBrush" Color="#9EA3AE" />
             <SolidColorBrush x:Key="FaintBrush" Color="#6B707B" />
             <SolidColorBrush x:Key="GrassBrush" Color="#6CCB5F" />
+            <SolidColorBrush x:Key="WindowBrush" Color="#101114" />
+            <SolidColorBrush x:Key="LineHover" Color="#3A404C" />
+            <SolidColorBrush x:Key="TileBrush" Color="#2A2D35" />
+            <CornerRadius x:Key="CardCorner">10</CornerRadius>
+            <CornerRadius x:Key="SmallCorner">8</CornerRadius>
 
             <Style x:Key="SectionTitle" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="13" />
                 <Setter Property="FontWeight" Value="SemiBold" />
-                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
             </Style>
 
             <Style x:Key="Chip" TargetType="Border">
                 <Setter Property="CornerRadius" Value="6" />
                 <Setter Property="Padding" Value="8,2" />
-                <Setter Property="Background" Value="#2A2D35" />
+                <Setter Property="Background" Value="{DynamicResource TileBrush}" />
                 <Setter Property="Margin" Value="0,0,6,0" />
             </Style>
 
             <Style x:Key="Card" TargetType="Border">
-                <Setter Property="Background" Value="{StaticResource CardBrush}" />
-                <Setter Property="BorderBrush" Value="{StaticResource LineBrush}" />
+                <Setter Property="Background" Value="{DynamicResource CardBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="CornerRadius" Value="{DynamicResource CardCorner}" />
                 <Setter Property="Padding" Value="14,12" />
                 <Style.Triggers>
                     <Trigger Property="IsMouseOver" Value="True">
-                        <Setter Property="BorderBrush" Value="#3A404C" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource LineHover}" />
                     </Trigger>
                 </Style.Triggers>
             </Style>

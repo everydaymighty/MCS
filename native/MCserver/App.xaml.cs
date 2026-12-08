@@ -9,12 +9,16 @@ public partial class App : Application
     // Only one MCserver may run: a second copy can't use the network ports.
     // Opening it again just brings the open window to the front.
     Mutex? _single;
+    UI.Tray? _tray;
     EventWaitHandle? _showSignal;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         DispatcherUnhandledException += OnUnhandled;
+
+        // --fm: FM (Praeco's app) started us. Run hidden in the tray; FM is the main window.
+        UI.FmApi.FmMode = Array.IndexOf(e.Args, "--fm") >= 0;
 
         if (Array.IndexOf(e.Args, "--snapshot") < 0)
         {
@@ -28,7 +32,8 @@ public partial class App : Application
             }
             if (!first)
             {
-                _showSignal.Set();
+                // A second start from FM just makes sure we run; it doesn't pop the window up.
+                if (!UI.FmApi.FmMode) _showSignal.Set();
                 Shutdown();
                 return;
             }
@@ -48,13 +53,25 @@ public partial class App : Application
         }
 
         Core.AppUpdate.CleanUpOld();
+        if (Array.IndexOf(e.Args, "--snapshot") < 0) Core.AppUpdate.WriteInstallInfo();
         var win = new MainWindow(e.Args);
         MainWindow = win;
+        if (UI.FmApi.FmMode)
+        {
+            _tray = new UI.Tray(() => win.ShowFromTray(null), () => win.QuitApp(false));
+            // Load everything (the window starts its work when loaded), but off screen; it hides itself.
+            win.StartHidden = true;
+            win.WindowStartupLocation = WindowStartupLocation.Manual;
+            win.Left = -32000; win.Top = -32000;
+            win.ShowInTaskbar = false;
+            win.ShowActivated = false;
+        }
         win.Show();
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _tray?.Dispose();
         try { _single?.ReleaseMutex(); } catch { }
         base.OnExit(e);
     }

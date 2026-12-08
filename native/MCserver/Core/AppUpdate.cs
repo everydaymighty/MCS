@@ -77,7 +77,7 @@ public static class AppUpdate
     /// renamed, so the old one moves aside as MCserver.old.exe and is deleted on the next start.
     /// The caller should quit the app right after this returns.
     /// </summary>
-    public static async Task InstallFromAsync(Offer offer, Action<int>? onPct = null)
+    public static async Task InstallFromAsync(Offer offer, Action<int>? onPct = null, bool fmMode = false)
     {
         var exe = OwnExe ?? throw new InvalidOperationException("Updating only works in the MCserver.exe app.");
         var dir = Path.GetDirectoryName(exe)!;
@@ -116,7 +116,20 @@ public static class AppUpdate
         File.Move(exe, old);
         try { File.Move(incoming, exe); }
         catch { File.Move(old, exe); throw; }
-        Process.Start(new ProcessStartInfo(exe, "--updated") { UseShellExecute = true, WorkingDirectory = dir });
+        Process.Start(new ProcessStartInfo(exe, fmMode ? "--updated --fm" : "--updated") { UseShellExecute = true, WorkingDirectory = dir });
+    }
+
+    /// <summary>Tell FM (Praeco) where this exe lives: %APPDATA%\MCserver\install.json.</summary>
+    public static void WriteInstallInfo()
+    {
+        if (OwnExe is not { } exe) return;
+        try
+        {
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MCserver");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "install.json"), new JsonObject { ["exe"] = exe, ["version"] = AppInfo.Version }.ToJsonString());
+        }
+        catch { }
     }
 
     /// <summary>Remove the previous exe left behind by an update.</summary>

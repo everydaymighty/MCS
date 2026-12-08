@@ -2,6 +2,18 @@ using System.Text.Json;
 
 namespace MCserver.Core;
 
+public class FmTheme
+{
+    public string? Name { get; set; }
+    public string? Bg { get; set; }
+    public string? Text { get; set; }
+    public string? Accent { get; set; }
+    public string? Good { get; set; }
+    public string? Bad { get; set; }
+    public string? Warn { get; set; }
+    public double? Corners { get; set; }
+}
+
 public class Settings
 {
     public string? MinecraftName { get; set; }
@@ -11,6 +23,9 @@ public class Settings
     public int? MemoryGb { get; set; }
     /// <summary>Pull newer copies of shared packs from friends automatically.</summary>
     public bool AutoUpdatePacks { get; set; } = true;
+    /// <summary>The look FM (Praeco) last sent; MCserver's window matches it when MatchFm is on.</summary>
+    public FmTheme? FmTheme { get; set; }
+    public bool MatchFm { get; set; } = true;
     [System.Text.Json.Serialization.JsonIgnore]
     public int? MemoryMb => MemoryGb is int g && g > 0 ? g * 1024 : null;
 

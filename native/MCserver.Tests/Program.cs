@@ -1,6 +1,7 @@
 using System.IO;
 using System.IO.Compression;
 using System.Net;
+using System.Net.Http;
 using MCserver.Core;
 
 // Small self-checking test runner for the engine (no test framework needed).
@@ -363,6 +364,87 @@ handle.Invoke(srv, new object[] { "[12:00:03] [Server thread/INFO]: Alex left th
 Check("players tracked", string.Join(",", srv.Players) == "Bob");
 
 Check("describe game", MinecraftClient.DescribeGame("Minecraft* 1.21.1 - Multiplayer (3rd-party Server)") == "Minecraft 1.21.1 · Multiplayer");
+
+// LocalLink v2 (FM): routed to the hook with the query parsed, same safety rules as v1.
+{
+    var core = new AppCore();
+    var link = new LocalLink(core, (_, _, _) => { });
+    LocalLink.V2 = (m, p, q, b) => Task.FromResult((200, new System.Text.Json.Nodes.JsonObject
+    {
+        ["ok"] = true, ["m"] = m, ["p"] = p, ["pack"] = q.GetValueOrDefault("pack"), ["x"] = (string?)b["x"],
+    }));
+    link.Start();
+    using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{LocalLink.Port}") };
+    async Task<(int code, System.Text.Json.Nodes.JsonNode? body)> Send(string method, string path, string? json = null, bool tag = true, string? origin = null)
+    {
+        var req = new HttpRequestMessage(new HttpMethod(method), path);
+        if (json is not null) req.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+        if (tag) req.Headers.Add("X-MCserver-Link", "1");
+        if (origin is not null) req.Headers.Add("Origin", origin);
+        var r = await http.SendAsync(req);
+        var text = await r.Content.ReadAsStringAsync();
+        return ((int)r.StatusCode, System.Text.Json.Nodes.JsonNode.Parse(text));
+    }
+    var g = await Send("GET", "/v2/mods?pack=mono%20pack", tag: false);
+    Check("v2 GET reaches the hook", g.code == 200 && (string?)g.body?["p"] == "/v2/mods");
+    Check("v2 query parsed", (string?)g.body?["pack"] == "mono pack");
+    var post = await Send("POST", "/v2/fm/hello", "{\"x\":\"y\"}");
+    Check("v2 POST with the link header works", post.code == 200 && (string?)post.body?["x"] == "y");
+    Check("v2 POST without the link header is 403", (await Send("POST", "/v2/fm/hello", "{}", tag: false)).code == 403);
+    Check("v2 with an Origin header is refused", (await Send("POST", "/v2/quit", "{}", origin: "https://evil.example")).code == 403);
+    Check("v2 GET with an Origin header is refused", (await Send("GET", "/v2/status", tag: false, origin: "https://evil.example")).code == 403);
+    Check("v2 bad json is 400", (await Send("POST", "/v2/settings", "{nope")).code == 400);
+    var v1 = await Send("GET", "/v1/status?x=1", tag: false);
+    Check("v1 status still answers", v1.code == 200 && (string?)v1.body?["app"] == "MCserver");
+    LocalLink.V2 = null;
+    Check("v2 without a hook is 404", (await Send("GET", "/v2/status", tag: false)).code == 404);
+    link.Stop();
+}
+
+// FM's theme: colour maths, and applying it to the window's brushes (light themes switch to Light).
+{
+    var c = MCserver.UI.FmLook.Parse("#0b1220")!.Value;
+    Check("fm colour parse", c.R == 0x0b && c.G == 0x12 && c.B == 0x20);
+    Check("fm short colour parse", MCserver.UI.FmLook.Parse("#fff") is { R: 255, G: 255, B: 255 });
+    Check("fm bad colour ignored", MCserver.UI.FmLook.Parse("red") is null && MCserver.UI.FmLook.Parse("#12345") is null);
+    var mixed = MCserver.UI.FmLook.Mix(System.Windows.Media.Colors.Black, System.Windows.Media.Colors.White, 0.5);
+    Check("fm mix", mixed.R is 127 or 128);
+    Check("fm luminance", MCserver.UI.FmLook.Luminance(System.Windows.Media.Colors.White) > 0.99 && MCserver.UI.FmLook.Luminance(c) < 0.1);
+
+    string? themeResult = null;
+    var sta = new Thread(() =>
+    {
+        try
+        {
+            var app = new System.Windows.Application();
+            app.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ThemesDictionary { Theme = Wpf.Ui.Appearance.ApplicationTheme.Dark });
+            app.Resources.MergedDictionaries.Add(new Wpf.Ui.Markup.ControlsDictionary());
+            var st = new Settings { MatchFm = true, FmTheme = new FmTheme { Bg = "#0b1220", Text = "#e6edf7", Accent = "#2dd4bf", Corners = 6 } };
+            MCserver.UI.FmLook.Apply(st);
+            var panel = ((System.Windows.Media.SolidColorBrush)app.Resources["PanelBrush"]).Color;
+            var grass = ((System.Windows.Media.SolidColorBrush)app.Resources["GrassBrush"]).Color;
+            var corner = (System.Windows.CornerRadius)app.Resources["CardCorner"];
+            var dark = panel == c && grass == MCserver.UI.FmLook.Parse("#2dd4bf") && corner.TopLeft == 6 && !MCserver.UI.FmLook.IsLight;
+            st.FmTheme = new FmTheme { Bg = "#f5f5f0", Text = "#1a1a1a", Accent = "#1a1a1a" };
+            MCserver.UI.FmLook.Apply(st);
+            var light = MCserver.UI.FmLook.IsLight && Wpf.Ui.Appearance.ApplicationThemeManager.GetAppTheme() == Wpf.Ui.Appearance.ApplicationTheme.Light;
+            var greenFallback = ((System.Windows.Media.SolidColorBrush)app.Resources["GrassBrush"]).Color == System.Windows.Media.Color.FromRgb(0x6C, 0xCB, 0x5F);
+            st.MatchFm = false;
+            MCserver.UI.FmLook.Apply(st);
+            var back = ((System.Windows.Media.SolidColorBrush)app.Resources["PanelBrush"]).Color == System.Windows.Media.Color.FromRgb(0x14, 0x15, 0x19) && !MCserver.UI.FmLook.IsLight;
+            themeResult = $"{dark}|{light}|{greenFallback}|{back}";
+        }
+        catch (Exception e) { themeResult = "error " + e.Message; }
+    });
+    sta.SetApartmentState(ApartmentState.STA);
+    sta.Start(); sta.Join();
+    var parts = (themeResult ?? "").Split('|');
+    Check("fm dark theme sets the brushes and corners", parts.ElementAtOrDefault(0) == "True");
+    Check("fm light theme switches to Light", parts.ElementAtOrDefault(1) == "True");
+    Check("fm accent same as text falls back to green", parts.ElementAtOrDefault(2) == "True");
+    Check("match FM off goes back to MCserver's look", parts.ElementAtOrDefault(3) == "True");
+    if (themeResult?.StartsWith("error") == true) Console.WriteLine("  " + themeResult);
+}
 
 try { Directory.Delete(tmp, true); } catch { }
 Console.WriteLine($"\n{passed} passed, {failed} failed");

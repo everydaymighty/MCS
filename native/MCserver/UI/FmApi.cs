@@ -1,0 +1,705 @@
+using System.Text.Json.Nodes;
+using System.Windows;
+using MCserver.Core;
+using Microsoft.Win32;
+
+namespace MCserver.UI;
+
+/// <summary>
+/// LocalLink v2: the API FM (Praeco's app) uses to show MCserver inside its own Minecraft app.
+/// Every action in MCserver's window is here, and runs through the same view model, so the
+/// window and FM always agree. Long jobs answer at once with a job id and report through
+/// /v2/status "busy". Only reachable from this PC (see LocalLink for the safety checks).
+/// </summary>
+public class FmApi
+{
+    /// <summary>Started with --fm: hidden in the tray, closing the window hides it.</summary>
+    public static bool FmMode { get; set; }
+
+    public static readonly TimeSpan PresentFor = TimeSpan.FromMinutes(2);
+    const int LogKeep = 2000;
+
+    readonly MainViewModel _vm;
+    readonly Action<string?> _showWindow;
+    readonly Action _quit;
+    readonly Action _themeChanged;
+
+    DateTimeOffset _lastHello = DateTimeOffset.MinValue;
+    string? _fmVersion;
+    int _jobSeq;
+    string? _job;
+    string? _jobWhat;
+    (string? job, string message, DateTimeOffset at)? _lastError;
+    readonly List<(long n, string text)> _log = new();
+    long _logN;
+    readonly Dictionary<string, SearchHit> _packHits = new();
+    readonly Dictionary<string, (string key, JsonArray mods)> _modsCache = new();
+
+    public FmApi(MainViewModel vm, Action<string?> showWindow, Action quit, Action themeChanged)
+    {
+        _vm = vm;
+        _showWindow = showWindow;
+        _quit = quit;
+        _themeChanged = themeChanged;
+        vm.Toast += (title, body, kind) =>
+        {
+            if (kind == "bad") _lastError = (_job, body.Length > 0 ? $"{title}. {body}" : title, DateTimeOffset.UtcNow);
+        };
+        vm.Core.Server.LogLine += line =>
+        {
+            lock (_log)
+            {
+                _log.Add((++_logN, line));
+                if (_log.Count > LogKeep) _log.RemoveRange(0, _log.Count - LogKeep);
+            }
+        };
+    }
+
+    public bool FmPresent => DateTimeOffset.UtcNow - _lastHello < PresentFor;
+
+    // ------------------------------------------------------------------ dispatch
+
+    /// <summary>Called by LocalLink from a pool thread; everything runs on the UI thread.</summary>
+    public Task<(int, JsonObject)> HandleAsync(string method, string path, Dictionary<string, string> query, JsonObject body) =>
+        Application.Current.Dispatcher.InvokeAsync(() => RouteAsync(method, path, query, body)).Task.Unwrap();
+
+    async Task<(int, JsonObject)> RouteAsync(string method, string path, Dictionary<string, string> q, JsonObject b)
+    {
+        if (method == "GET")
+        {
+            return path switch
+            {
+                "/v2/status" => (200, Status()),
+                "/v2/packs" => (200, await PacksAsync()),
+                "/v2/mods" => (200, await ModsAsync(q.GetValueOrDefault("pack"))),
+                "/v2/versions" => (200, await VersionsAsync(q.GetValueOrDefault("pack"))),
+                "/v2/launchers" => (200, await LaunchersAsync(q.GetValueOrDefault("pack"))),
+                "/v2/log" => (200, Log(long.TryParse(q.GetValueOrDefault("after"), out var a) ? a : 0)),
+                _ => (404, Fail("not found")),
+            };
+        }
+        if (method != "POST") return (404, Fail("not found"));
+        JsonObject reply = path switch
+        {
+            "/v2/fm/hello" => Hello(b),
+            "/v2/window/show" => ShowWindow(b),
+            "/v2/quit" => Quit(),
+            "/v2/packs/search" => await PackSearchAsync(b),
+            "/v2/packs/install" => PackInstall(b),
+            "/v2/packs/import" => PackImport(b),
+            "/v2/packs/update" => PackUpdate(b),
+            "/v2/packs/offer" => PackOffer(b),
+            "/v2/packs/loader" => PackLoader(b),
+            "/v2/packs/folder" => WithPack(b, p => Explore(p.Dir)),
+            "/v2/mods/search" => await ModSearchAsync(b),
+            "/v2/mods/add" => ModAdd(b),
+            "/v2/mods/remove" => await ModRemoveAsync(b),
+            "/v2/mods/folder" => WithPack(b, p => Explore(Path.Combine(p.Dir, "mods"))),
+            "/v2/host/start" => HostStart(b),
+            "/v2/host/stop" => Job("Stopping the server", () => _vm.StopHostingCommand.ExecuteAsync(null)),
+            "/v2/handoff" => await HandOffAsync(b),
+            "/v2/invite" => await InviteAsync(b),
+            "/v2/invite/dismiss" => V1(_vm.Core.Link?.Dismiss(b)),
+            "/v2/play" => Play(b),
+            "/v2/launchers/create" => LauncherCreate(b),
+            "/v2/launchers/sync" => LauncherSync(b),
+            "/v2/launchers/refresh" => Do(() => _vm.RefreshLaunchers()),
+            "/v2/launchers/folder" => LauncherFolder(b),
+            "/v2/log/send" => LogSend(b),
+            "/v2/settings" => SaveSettings(b),
+            "/v2/name/detect" => new JsonObject { ["ok"] = true, ["mcName"] = MinecraftClient.DetectLauncherName() },
+            "/v2/friends/add" => FriendsAdd(),
+            "/v2/tailscale/get" => Job("Getting Tailscale", () => _vm.GetTailscaleCommand.ExecuteAsync(null)),
+            "/v2/tailscale/admin" => Do(() => Deps.OpenUrl("https://login.tailscale.com/admin/machines")),
+            "/v2/update/check" => await UpdateCheckAsync(),
+            "/v2/update/apply" => UpdateApply(),
+            "/v2/data/folder" => Do(() => Explore(Paths.Data)),
+            _ => null!,
+        };
+        return reply is null ? (404, Fail("not found")) : (200, reply);
+    }
+
+    static JsonObject Ok() => new() { ["ok"] = true };
+    static JsonObject Fail(string error) => new() { ["ok"] = false, ["error"] = error };
+    static JsonObject Do(Action a) { a(); return Ok(); }
+
+    /// <summary>v1 answers say "message"; v2 says "error" when not ok.</summary>
+    static JsonObject V1(JsonObject? r)
+    {
+        if (r is null) return Fail("The game link isn't running.");
+        if ((bool?)r["ok"] != true) r["error"] = (string?)r["message"] ?? "Didn't work.";
+        return r;
+    }
+
+    static void Explore(string dir)
+    {
+        try { Directory.CreateDirectory(dir); System.Diagnostics.Process.Start("explorer.exe", dir); } catch { }
+    }
+
+    // ------------------------------------------------------------------ jobs
+
+    /// <summary>Start a long action and answer at once; status.busy follows it.</summary>
+    JsonObject Job(string what, Func<Task> work)
+    {
+        if (_job is not null) return Fail($"Busy: {_jobWhat}. Wait for it to finish.");
+        var id = "j" + ++_jobSeq;
+        _job = id; _jobWhat = what;
+        _lastError = null;
+        Task task;
+        try { task = work(); }
+        catch (Exception e) { _job = null; return Fail(e.Message); }
+        _ = task.ContinueWith(t => Application.Current.Dispatcher.InvokeAsync(() =>
+        {
+            if (t.Exception is { } ex) _lastError = (id, ex.InnerException?.Message ?? ex.Message, DateTimeOffset.UtcNow);
+            if (_job == id) { _job = null; _jobWhat = null; }
+        }));
+        return new JsonObject { ["ok"] = true, ["job"] = id };
+    }
+
+    // ------------------------------------------------------------------ lookups
+
+    static InstalledPack? FindPack(string? slug) =>
+        SafePath.IsSafeSlug(slug) ? Packs.ListInstalled().FirstOrDefault(p => p.Slug == slug) : null;
+
+    PackVm? PackVmOf(string? slug) => _vm.Packs.FirstOrDefault(p => p.Pack.Slug == slug);
+
+    static JsonObject WithPack(JsonObject b, Action<InstalledPack> act)
+    {
+        if (FindPack((string?)b["slug"]) is not { } p) return Fail("No pack with that name.");
+        act(p);
+        return Ok();
+    }
+
+    // ------------------------------------------------------------------ status
+
+    JsonObject Status()
+    {
+        var core = _vm.Core;
+        var s = core.Link?.BuildStatus() ?? new JsonObject { ["app"] = "MCserver", ["version"] = AppInfo.Version };
+        s["api"] = 2;
+        var hostingHere = core.Handoff.LocalHost is not null;
+        var someone = hostingHere || core.Handoff.RemoteHost is not null;
+        if (s["friends"] is JsonArray fr)
+            foreach (var node in fr.OfType<JsonObject>())
+            {
+                var f = core.Friends.FirstOrDefault(x => x.Ip is not null && x.Ip == (string?)node["ip"]);
+                var reachable = f is { Online: true, HasApp: true };
+                node["canHandOff"] = hostingHere && reachable && f!.Kind != ActivityKind.Hosting;
+                node["canInvite"] = someone && reachable && !f!.IsHost;
+            }
+
+        var ts = core.Tailscale;
+        var players = core.Server.Running ? core.Server.Players.ToList() : core.HostPlayers.ToList();
+        s["server"] = new JsonObject
+        {
+            ["running"] = core.Server.Running,
+            ["ready"] = core.Server.Ready,
+            ["pill"] = !core.Server.Running ? "Not running"
+                : !core.Server.Ready ? "Starting…"
+                : $"Hosting {core.Server.CurrentTitle ?? core.Server.CurrentSlug}" + (players.Count > 0 ? $" · {players.Count} {(players.Count == 1 ? "player" : "players")}" : ""),
+            ["memoryGb"] = core.Settings.MemoryGb,
+            ["address"] = hostingHere ? $"{ts.Ip ?? "localhost"}:25565" : core.Handoff.RemoteHost is { } rh ? $"{rh.Ip}:25565" : null,
+            ["players"] = new JsonArray(players.Select(p => (JsonNode)JsonValue.Create(p)!).ToArray()),
+        };
+        s["tailscale"] = new JsonObject { ["installed"] = ts.Installed, ["online"] = ts.LoggedIn, ["ip"] = ts.Ip };
+        s["canHost"] = ts.LoggedIn && !someone && !core.Server.Running && _vm.Packs.Any(p => p.Ready);
+        s["canPlay"] = _vm.CanPlay;
+        s["someoneHosting"] = someone;
+        s["hostLine"] = _vm.HostLine;
+        s["busy"] = _job is not null || _vm.ShowProgress
+            ? new JsonObject
+            {
+                ["job"] = _job,
+                ["what"] = _vm.ShowProgress && _vm.ProgressText.Length > 0 ? _vm.ProgressText : _jobWhat,
+                ["progress"] = _vm.ShowProgress && !_vm.ProgressIndeterminate ? Math.Round(_vm.ProgressValue / 100.0, 3) : null,
+            }
+            : null;
+        if (_lastError is { } le && DateTimeOffset.UtcNow - le.at > TimeSpan.FromSeconds(60)) _lastError = null;
+        s["lastError"] = _lastError is { } e ? new JsonObject { ["job"] = e.job, ["message"] = e.message } : null;
+        s["update"] = _vm.UpdateOffer is { } o
+            ? new JsonObject { ["ready"] = true, ["newer"] = o.Version, ["message"] = $"A newer MCserver is on {o.From}'s PC." }
+            : null;
+        s["settings"] = new JsonObject
+        {
+            ["mcName"] = core.Settings.MinecraftName,
+            ["memoryGb"] = core.Settings.MemoryGb,
+            ["matchFm"] = core.Settings.MatchFm,
+            ["autoUpdatePacks"] = core.Settings.AutoUpdatePacks,
+        };
+        s["fm"] = new JsonObject { ["present"] = FmPresent, ["mode"] = FmMode };
+        s["ok"] = true;
+        return s;
+    }
+
+    // ------------------------------------------------------------------ packs
+
+    async Task<JsonObject> PacksAsync()
+    {
+        var core = _vm.Core;
+        var people = Packs.ListInstalled().ToDictionary(p => p.Slug, p => _vm.PackPeople(p.Slug));
+        var installed = await Task.Run(() => Packs.ListInstalled().Select(p =>
+        {
+            var m = p.Meta;
+            int? mods = null;
+            try { mods = ModBrowser.ListMods(p).Count; } catch { }
+            string? launcher = null;
+            try { launcher = Launchers.LinkedTo(p.Slug).Select(i => Launchers.DisplayName(i.Launcher)).FirstOrDefault(); } catch { }
+            return (JsonNode)new JsonObject
+            {
+                ["slug"] = p.Slug, ["title"] = p.Title, ["mcVersion"] = m?.McVersion, ["loader"] = m?.Loader,
+                ["loaderName"] = Launchers.LoaderName(m?.Loader), ["loaderVersion"] = m?.LoaderVersion,
+                ["version"] = m?.VersionNumber, ["ready"] = p.Ready, ["mods"] = mods, ["icon"] = null,
+                ["canUpdate"] = m?.ModrinthProject is not null, ["launcher"] = launcher,
+                ["running"] = core.Server.CurrentSlug == p.Slug,
+                // Who has it (Minecraft heads), and who is on it right now.
+                ["people"] = new JsonArray((people.GetValueOrDefault(p.Slug) ?? new()).Select(x => (JsonNode)new JsonObject
+                {
+                    ["name"] = x.Name, ["head"] = x.HeadUrl, ["live"] = x.Live, ["you"] = x.IsMe, ["tip"] = x.Tip,
+                }).ToArray()),
+            };
+        }).ToArray());
+        return new JsonObject
+        {
+            ["ok"] = true,
+            ["installed"] = new JsonArray(installed),
+            ["offers"] = new JsonArray(core.PackOffers.Select(o => (JsonNode)new JsonObject
+            {
+                ["slug"] = o.Slug, ["title"] = o.Title, ["mcVersion"] = o.McVersion, ["loader"] = o.Loader,
+                ["fromName"] = o.FromName, ["fromIp"] = o.FromIp, ["isUpdate"] = o.IsUpdate,
+                ["busy"] = core.IsFetching(o.Slug),
+            }).ToArray()),
+            ["selected"] = _vm.SelectedPack?.Pack.Slug,
+        };
+    }
+
+    async Task<JsonObject> PackSearchAsync(JsonObject b)
+    {
+        var text = ((string?)b["q"] ?? "").Trim();
+        if (text.Length == 0) return new JsonObject { ["ok"] = true, ["hits"] = new JsonArray() };
+        var hits = await Packs.SearchAsync(text);
+        foreach (var h in hits) _packHits[h.Id] = h;
+        return new JsonObject
+        {
+            ["ok"] = true,
+            ["hits"] = new JsonArray(hits.Select(h => (JsonNode)new JsonObject
+            {
+                ["id"] = h.Id, ["slug"] = h.Slug, ["title"] = h.Title, ["description"] = h.Description,
+                ["icon"] = SafeIcon(h.Icon), ["downloads"] = h.Downloads, ["mcVersion"] = null, ["loader"] = null,
+            }).ToArray()),
+        };
+    }
+
+    JsonObject PackInstall(JsonObject b)
+    {
+        var id = (string?)b["id"];
+        if (string.IsNullOrWhiteSpace(id) || id.Length > 64 || !id.All(c => char.IsLetterOrDigit(c) || c is '-' or '_'))
+            return Fail("Which pack? Give its Modrinth id.");
+        var hit = _packHits.GetValueOrDefault(id) ?? new SearchHit(id, id, "the pack", "", 0, null);
+        return Job($"Installing {hit.Title}", () => _vm.InstallCommand.ExecuteAsync(new HitVm { Hit = hit }));
+    }
+
+    JsonObject PackImport(JsonObject b) => (string?)b["kind"] switch
+    {
+        "mrpack" => Job("Installing a pack file", () => _vm.InstallMrpackCommand.ExecuteAsync(null)),
+        "serverzip" => Job("Importing a server pack", () => _vm.ImportServerPackCommand.ExecuteAsync(null)),
+        _ => Fail("kind is mrpack or serverzip."),
+    };
+
+    JsonObject PackUpdate(JsonObject b)
+    {
+        if (PackVmOf((string?)b["slug"]) is not { } p) return Fail("No pack with that name.");
+        if (!p.FromModrinth) return Fail("Only packs from Modrinth can update here. Friends' copies update by themselves.");
+        return Job($"Updating {p.Title}", () => _vm.UpdatePackCommand.ExecuteAsync(p));
+    }
+
+    JsonObject PackOffer(JsonObject b)
+    {
+        var slug = (string?)b["slug"]; var from = (string?)b["fromIp"];
+        var o = _vm.Offers.FirstOrDefault(x => x.Offer.Slug == slug && (from is null || x.Offer.FromIp == from));
+        if (o is null) return Fail("That friend isn't offering that pack any more.");
+        return Job($"Getting {o.Title} from {o.Offer.FromName}", () => _vm.GetOfferCommand.ExecuteAsync(o));
+    }
+
+    JsonObject PackLoader(JsonObject b)
+    {
+        if (FindPack((string?)b["slug"]) is not { Meta: not null } p) return Fail("No pack with that name.");
+        var v = (string?)b["version"];
+        if (string.IsNullOrWhiteSpace(v) || v.Length > 40 || !v.All(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '+' or '_'))
+            return Fail("Which version?");
+        if (v == p.Meta.LoaderVersion) return Ok();
+        return Job($"Switching to {Launchers.LoaderName(p.Meta.Loader)} {v}", () => _vm.ChangeLoaderAsync(p, v));
+    }
+
+    async Task<JsonObject> VersionsAsync(string? slug)
+    {
+        if (FindPack(slug) is not { Meta: { } m }) return Fail("No pack with that name.");
+        var list = await Packs.LoaderVersionsAsync(m);
+        if (m.LoaderVersion is { } cur && !list.Contains(cur)) list.Insert(0, cur);
+        return new JsonObject
+        {
+            ["ok"] = true, ["current"] = m.LoaderVersion, ["loader"] = m.Loader, ["loaderName"] = Launchers.LoaderName(m.Loader),
+            ["mcVersion"] = m.McVersion,
+            ["versions"] = new JsonArray(list.Select(v => (JsonNode)JsonValue.Create(v)!).ToArray()),
+        };
+    }
+
+    // ------------------------------------------------------------------ mods
+
+    async Task<JsonObject> ModsAsync(string? slug)
+    {
+        if (FindPack(slug) is not { Meta: not null } pack) return Fail("No pack with that name.");
+        var mods = await Task.Run(() => ModBrowser.ListMods(pack));
+        var key = $"{pack.Meta.InstalledAt}|{mods.Count}|{string.Join(",", mods.Select(m => m.FileName))}".GetHashCode().ToString();
+        if (!_modsCache.TryGetValue(pack.Slug, out var cached) || cached.key != key)
+        {
+            try { await Task.Run(() => ModBrowser.DescribeAsync(pack, mods)); } catch { }
+            var arr = new JsonArray(mods.OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).Select(m => (JsonNode)new JsonObject
+            {
+                ["file"] = m.FileName, ["title"] = m.Title, ["version"] = null, ["projectId"] = m.ProjectId,
+                ["icon"] = SafeIcon(m.Icon), ["description"] = m.Description, ["clientOnly"] = m.ClientOnly,
+            }).ToArray());
+            cached = (key, arr);
+            _modsCache[pack.Slug] = cached;
+        }
+        var changes = ModBrowser.ReadChanges(pack.Dir);
+        var loaders = ModBrowser.LoadersFor(pack);
+        return new JsonObject
+        {
+            ["ok"] = true,
+            ["mods"] = cached.mods.DeepClone(),
+            ["lastChange"] = changes.LastChange,
+            ["loaders"] = new JsonArray(loaders.Select(l => (JsonNode)JsonValue.Create(l)!).ToArray()),
+            ["locked"] = _vm.Core.Server.CurrentSlug == pack.Slug,
+        };
+    }
+
+    async Task<JsonObject> ModSearchAsync(JsonObject b)
+    {
+        if (FindPack((string?)b["slug"]) is not { Meta: not null } pack) return Fail("No pack with that name.");
+        var offset = (int?)b["offset"] ?? 0;
+        var hits = await ModBrowser.SearchAsync(pack, ((string?)b["q"] ?? "").Trim(), Math.Max(0, offset));
+        var have = ModBrowser.ListMods(pack).Select(m => m.ProjectId).OfType<string>().ToHashSet();
+        if (_modsCache.TryGetValue(pack.Slug, out var c))
+            foreach (var m in c.mods.OfType<JsonObject>()) if ((string?)m["projectId"] is { } pid) have.Add(pid);
+        return new JsonObject
+        {
+            ["ok"] = true,
+            ["hits"] = new JsonArray(hits.Select(h => (JsonNode)new JsonObject
+            {
+                ["id"] = h.ProjectId, ["slug"] = h.Slug, ["title"] = h.Title, ["description"] = h.Description,
+                ["icon"] = SafeIcon(h.Icon), ["downloads"] = h.Downloads, ["added"] = have.Contains(h.ProjectId),
+                ["note"] = h.ServerSide == "unsupported" ? "Only on players' PCs" : h.ClientSide == "unsupported" ? "Server only"
+                    : !h.Loaders.Contains(pack.Meta.Loader!) && h.Loaders.Contains("fabric") && pack.Meta.Loader == "neoforge" ? "Fabric mod, runs through Connector" : null,
+            }).ToArray()),
+            ["more"] = hits.Count == 30,
+        };
+    }
+
+    JsonObject ModAdd(JsonObject b)
+    {
+        if (FindPack((string?)b["slug"]) is not { Meta: not null } pack) return Fail("No pack with that name.");
+        var id = (string?)b["id"];
+        if (string.IsNullOrWhiteSpace(id) || id.Length > 64 || !id.All(c => char.IsLetterOrDigit(c) || c is '-' or '_'))
+            return Fail("Which mod? Give its Modrinth id.");
+        if (_vm.Core.Server.CurrentSlug == pack.Slug) return Fail("Stop the server first. You can't change a pack's mods while you're hosting it.");
+        var title = (string?)b["title"] ?? "the mod";
+        return Job($"Adding {title}", () => _vm.AddModAsync(pack, id, title));
+    }
+
+    async Task<JsonObject> ModRemoveAsync(JsonObject b)
+    {
+        if (FindPack((string?)b["slug"]) is not { Meta: not null } pack) return Fail("No pack with that name.");
+        var file = (string?)b["file"];
+        if (_vm.Core.Server.CurrentSlug == pack.Slug) return Fail("Stop the server first. You can't change a pack's mods while you're hosting it.");
+        var entry = ModBrowser.ListMods(pack).FirstOrDefault(m => m.FileName == file);
+        if (entry is null) return Fail("That mod isn't in the pack.");
+        if (_modsCache.TryGetValue(pack.Slug, out var c) && c.mods.OfType<JsonObject>().FirstOrDefault(m => (string?)m["file"] == file) is { } known)
+            entry.Title = (string?)known["title"] ?? entry.Title;
+        _vm.FromFm = true;
+        try { await _vm.RemoveModAsync(pack, entry); }
+        finally { _vm.FromFm = false; }
+        return Ok();
+    }
+
+    // ------------------------------------------------------------------ hosting and friends
+
+    JsonObject HostStart(JsonObject b)
+    {
+        var slug = (string?)b["slug"];
+        var p = slug is null ? _vm.SelectedPack : PackVmOf(slug);
+        if (p is null || !p.Ready) return Fail("No ready pack with that name.");
+        return Job($"Starting {p.Title}", () => _vm.StartHostingCommand.ExecuteAsync(p));
+    }
+
+    async Task<JsonObject> HandOffAsync(JsonObject b)
+    {
+        var ip = (string?)b["ip"];
+        var f = _vm.Friends.FirstOrDefault(x => x.Info.Ip is not null && x.Info.Ip == ip);
+        if (f is null) return Fail("That friend isn't on your Tailscale network.");
+        if (_vm.Core.Handoff.LocalHost is null) return Fail("You're not hosting.");
+        if (!f.Info.HasApp || !f.Info.Online) return Fail($"{f.DisplayName} doesn't have MCserver open.");
+        _vm.FromFm = true;
+        try { Job($"Handing the server to {f.DisplayName}", () => _vm.HandOffCommand.ExecuteAsync(f)); }
+        finally { _vm.FromFm = false; }
+        await Task.CompletedTask;
+        return Ok();
+    }
+
+    async Task<JsonObject> InviteAsync(JsonObject b)
+    {
+        if (_vm.Core.Link is not { } link) return Fail("The game link isn't running.");
+        if ((bool?)b["all"] == true)
+        {
+            var targets = _vm.Core.Friends.Where(f => f is { Online: true, HasApp: true, IsHost: false } && f.Ip is not null).ToList();
+            if (targets.Count == 0) return Fail("No friends with MCserver open right now.");
+            var replies = await Task.WhenAll(targets.Select(f => link.InviteAsync(new JsonObject { ["ip"] = f.Ip })));
+            var sent = replies.Count(r => (bool?)r["ok"] == true);
+            return sent > 0 ? new JsonObject { ["ok"] = true, ["sent"] = sent }
+                : V1(replies.First());
+        }
+        return V1(await link.InviteAsync(b));
+    }
+
+    JsonObject Play(JsonObject b)
+    {
+        var slug = (string?)b["slug"];
+        if (slug is not null)
+        {
+            if (PackVmOf(slug) is not { Ready: true } p) return Fail("No ready pack with that name.");
+            _vm.SelectedPack = p;
+        }
+        if (!_vm.CanPlay) return Fail("Nothing to play yet. Get a pack, or wait for a friend to host.");
+        return Job("Getting ready to play", () => _vm.PlayCommand.ExecuteAsync(null));
+    }
+
+    // ------------------------------------------------------------------ launchers
+
+    static string LauncherId(LauncherKind k) => k.ToString().ToLowerInvariant();
+
+    async Task<JsonObject> LaunchersAsync(string? slug)
+    {
+        var pack = slug is null ? null : FindPack(slug);
+        var list = await Task.Run(Launchers.Detect);
+        return new JsonObject
+        {
+            ["ok"] = true,
+            ["launchers"] = new JsonArray(list.Select(l =>
+            {
+                var vm = new LauncherVm { Info = l };
+                return (JsonNode)new JsonObject
+                {
+                    ["id"] = LauncherId(l.Kind), ["name"] = l.Name, ["kind"] = l.Kind.ToString(), ["found"] = true,
+                    ["canCreate"] = vm.CanCreate, ["createLabel"] = vm.CreateLabel,
+                    ["linked"] = pack is not null && l.Instances.Any(i => i.Linked?.slug == pack.Slug),
+                    ["instances"] = new JsonArray(l.Instances.Select(i => (JsonNode)new JsonObject
+                    {
+                        ["name"] = i.Name, ["mcVersion"] = i.McVersion, ["loader"] = i.Loader,
+                        ["linkedTo"] = i.Linked?.slug,
+                    }).ToArray()),
+                };
+            }).ToArray()),
+        };
+    }
+
+    JsonObject LauncherCreate(JsonObject b)
+    {
+        if (PackVmOf((string?)b["slug"]) is not { Ready: true } p) return Fail("No ready pack with that name.");
+        var id = ((string?)b["launcher"] ?? "prism").ToLowerInvariant();
+        var info = Launchers.Detect().FirstOrDefault(l => LauncherId(l.Kind) == id);
+        if (info is null) return Fail("That launcher isn't on this PC.");
+        var lv = new LauncherVm { Info = info };
+        if (!lv.CanCreate) return Fail($"MCserver can't set up packs in {info.Name}. Use Put the mods in on an instance you made there.");
+        _vm.LauncherPack = p;
+        return Job($"Setting up {p.Title} in {info.Name}", () => _vm.CreateInLauncherCommand.ExecuteAsync(lv));
+    }
+
+    JsonObject LauncherSync(JsonObject b)
+    {
+        if (FindPack((string?)b["slug"]) is not { Ready: true, Meta: not null } pack) return Fail("No ready pack with that name.");
+        if (!Launchers.LinkedTo(pack.Slug).Any()) return Fail("No launcher instance has this pack yet. Set one up first.");
+        return Job($"Putting {pack.Title}'s mods in", async () =>
+        {
+            _vm.ShowProgress = true; _vm.ProgressIndeterminate = true; _vm.ProgressText = $"Putting {pack.Title}'s mods into your launcher…";
+            try
+            {
+                var linked = await Task.Run(() => Launchers.LinkedTo(pack.Slug).ToList());
+                foreach (var inst in linked)
+                {
+                    try { await Task.Run(() => ClientPack.InstallIntoAsync(pack, inst.GameDir)); }
+                    catch (Exception e) { throw new InvalidOperationException($"{inst.Name}: {e.Message} Is Minecraft running from that instance?"); }
+                }
+            }
+            finally { _vm.ShowProgress = false; _vm.RefreshLaunchers(); }
+        });
+    }
+
+    JsonObject LauncherFolder(JsonObject b)
+    {
+        if (FindPack((string?)b["slug"]) is not { } pack) return Fail("No pack with that name.");
+        var inst = Launchers.LinkedTo(pack.Slug).FirstOrDefault();
+        if (inst is null) return Fail("No launcher instance has this pack yet.");
+        Explore(inst.GameDir);
+        return Ok();
+    }
+
+    // ------------------------------------------------------------------ log
+
+    JsonObject Log(long after)
+    {
+        List<(long n, string text)> lines;
+        lock (_log)
+            lines = after <= 0 ? _log.TakeLast(300).ToList() : _log.Where(l => l.n > after).ToList();
+        return new JsonObject
+        {
+            ["ok"] = true,
+            ["lines"] = new JsonArray(lines.Select(l => (JsonNode)new JsonObject { ["n"] = l.n, ["text"] = l.text }).ToArray()),
+            ["last"] = _logN,
+        };
+    }
+
+    JsonObject LogSend(JsonObject b)
+    {
+        var c = ((string?)b["command"] ?? "").Trim().TrimStart('/');
+        if (c.Length == 0) return Fail("Type a command.");
+        if (c.Length > 256 || c.Contains('\n') || c.Contains('\r')) return Fail("That command is too long.");
+        if (!_vm.Core.Server.Running) return Fail("Your server isn't running.");
+        _vm.Command = c;
+        _vm.SendCommandCommand.Execute(null);
+        return Ok();
+    }
+
+    // ------------------------------------------------------------------ settings, friends, updates
+
+    JsonObject SaveSettings(JsonObject b)
+    {
+        var st = _vm.Core.Settings;
+        if (b["matchFm"] is { } mf)
+        {
+            st.MatchFm = (bool)mf;
+            st.Save();
+            _themeChanged();
+        }
+        if (b["autoUpdatePacks"] is { } au) { st.AutoUpdatePacks = (bool)au; st.Save(); }
+        if (b.ContainsKey("mcName") || b.ContainsKey("memoryGb"))
+        {
+            var name = b.ContainsKey("mcName") ? ((string?)b["mcName"] ?? "").Trim() : null;
+            if (name is { Length: > 0 } && !MinecraftClient.ValidName().IsMatch(name))
+                return Fail("That isn't a Minecraft name. Names are 3–16 letters, numbers or underscores.");
+            double? mem = null;
+            if (b.ContainsKey("memoryGb"))
+            {
+                var g = (double?)b["memoryGb"] ?? 0;
+                if (g < 0 || g > 64) return Fail("Memory is 0 (automatic) to 64 GB.");
+                mem = g;
+            }
+            _vm.LoadSettingsForm();
+            if (name is not null) _vm.SettingsName = name;
+            if (mem is { } m) _vm.MemoryGb = m;
+            _vm.SaveSettingsCommand.Execute(null);
+        }
+        return Ok();
+    }
+
+    static JsonObject FriendsAdd() => new()
+    {
+        ["ok"] = true,
+        ["steps"] = new JsonArray(
+            "Get Tailscale and sign in. It's free, and puts you and your friends on one private network.",
+            "One of you invites the other: on the Tailscale website click 'Invite users', copy the invite link and send it. Your friend opens it and signs in.",
+            "Both open MCserver. Friends show up in the list by themselves, with what they're playing."),
+        ["link"] = "https://login.tailscale.com/admin/users",
+    };
+
+    async Task<JsonObject> UpdateCheckAsync()
+    {
+        if (_vm.UpdateOffer is { } o)
+            return new JsonObject { ["ok"] = true, ["newer"] = o.Version, ["fromFriend"] = o.From, ["message"] = $"A newer MCserver is on {o.From}'s PC. Apply it to update." };
+        var (newer, message, url) = await _vm.Core.CheckForUpdateAsync();
+        return new JsonObject { ["ok"] = true, ["newer"] = newer ? message : null, ["message"] = message, ["url"] = url };
+    }
+
+    JsonObject UpdateApply()
+    {
+        if (_vm.UpdateOffer is null) return Fail("No friend has a newer MCserver right now.");
+        if (_vm.Core.Server.Running) return Fail("Stop hosting first. The app restarts to update, which would stop the server.");
+        return Job("Updating MCserver", () => _vm.ApplyUpdateCommand.ExecuteAsync(null));
+    }
+
+    // ------------------------------------------------------------------ FM itself
+
+    JsonObject Hello(JsonObject b)
+    {
+        _lastHello = DateTimeOffset.UtcNow;
+        _fmVersion = (string?)b["fm"];
+        if (b["theme"] is JsonObject t)
+        {
+            var theme = new FmTheme
+            {
+                Name = Clip((string?)t["name"], 40),
+                Bg = Hex((string?)t["bg"]), Text = Hex((string?)t["text"]), Accent = Hex((string?)t["accent"]),
+                Good = Hex((string?)t["good"]), Bad = Hex((string?)t["bad"]), Warn = Hex((string?)t["warn"]),
+                Corners = t["corners"] is { } c && double.TryParse(c.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var r) ? Math.Clamp(r, 0, 24) : null,
+            };
+            if (theme.Bg is null || theme.Text is null) return Fail("theme needs bg and text colours.");
+            var st = _vm.Core.Settings;
+            var changed = System.Text.Json.JsonSerializer.Serialize(theme) != System.Text.Json.JsonSerializer.Serialize(st.FmTheme);
+            if (changed)
+            {
+                st.FmTheme = theme;
+                st.Save();
+                _themeChanged();
+            }
+        }
+        return new JsonObject { ["ok"] = true, ["version"] = AppInfo.Version, ["api"] = 2, ["matchFm"] = _vm.Core.Settings.MatchFm };
+    }
+
+    static string? Clip(string? s, int max) => s is null ? null : s.Length > max ? s[..max] : s;
+
+    /// <summary>Only plain #rgb / #rrggbb colours.</summary>
+    static string? Hex(string? s)
+    {
+        if (s is null) return null;
+        s = s.Trim();
+        if (!s.StartsWith('#') || s.Length is not (4 or 7) || !s[1..].All(Uri.IsHexDigit)) return null;
+        return s.ToLowerInvariant();
+    }
+
+    static string? SafeIcon(string? url) =>
+        url is not null && (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase)) ? url : null;
+
+    JsonObject ShowWindow(JsonObject b)
+    {
+        var tab = (string?)b["tab"];
+        if (tab is not (null or "packs" or "mods" or "launchers" or "log")) return Fail("tab is packs, mods, launchers or log.");
+        _showWindow(tab);
+        return Ok();
+    }
+
+    JsonObject Quit()
+    {
+        if (_vm.Core.Server.Running) _ = Application.Current.Dispatcher.InvokeAsync(_quit);
+        else _ = Application.Current.Dispatcher.InvokeAsync(_quit, System.Windows.Threading.DispatcherPriority.Background);
+        return Ok();
+    }
+
+    // ------------------------------------------------------------------ file pickers in front
+
+    /// <summary>
+    /// Show a file picker in front of everything, even when MCserver's window is hidden in the
+    /// tray (FM asked for it), using a tiny topmost owner window.
+    /// </summary>
+    public static bool? ShowInFront(OpenFileDialog dlg)
+    {
+        var main = Application.Current.MainWindow;
+        if (main is { IsVisible: true, WindowState: not WindowState.Minimized }) return dlg.ShowDialog(main);
+        var owner = new Window
+        {
+            Width = 1, Height = 1, Left = -2000, Top = -2000, WindowStyle = WindowStyle.None,
+            ShowInTaskbar = false, Topmost = true, ShowActivated = true, ResizeMode = ResizeMode.NoResize,
+        };
+        owner.Show();
+        owner.Activate();
+        try { return dlg.ShowDialog(owner); }
+        finally { owner.Close(); }
+    }
+}
