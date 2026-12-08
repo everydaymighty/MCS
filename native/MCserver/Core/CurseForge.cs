@@ -144,11 +144,15 @@ public static class CurseForge
         return Regex.Replace(s, @"\s+", " ").Trim();
     }
 
-    /// <summary>The search path for one loader. Query values are plain (numbers, ids, plain text).</summary>
-    public static string SearchPath(int loaderType, string mcVersion, string query, int? categoryId, string sort, int index)
+    /// <summary>The search path. Each query name appears once (the proxy refuses repeats): one loader is modLoaderType=N,
+    /// several are one modLoaderTypes=[a,b] list. Values are plain (numbers, ids, plain text).</summary>
+    public static string SearchPath(IReadOnlyList<int> loaderTypes, string mcVersion, string query, int? categoryId, string sort, int index)
     {
         var q = PlainText(query);
-        var path = $"/v1/mods/search?gameId={GameId}&classId={ModsClassId}&gameVersion={Uri.EscapeDataString(mcVersion)}&modLoaderType={loaderType}&pageSize=30&index={Math.Max(0, index)}";
+        var loaders = loaderTypes.Distinct().ToList();
+        var path = $"/v1/mods/search?gameId={GameId}&classId={ModsClassId}&gameVersion={Uri.EscapeDataString(mcVersion)}"
+            + (loaders.Count == 1 ? $"&modLoaderType={loaders[0]}" : loaders.Count > 1 ? "&modLoaderTypes=" + Uri.EscapeDataString("[" + string.Join(",", loaders) + "]") : "")
+            + $"&pageSize=30&index={Math.Max(0, index)}";
         if (q.Length > 0) path += "&searchFilter=" + Uri.EscapeDataString(q);
         if (categoryId is int c) path += $"&categoryId={c}";
         if (SortField(sort) is int f) path += $"&sortField={f}&sortOrder=desc";
@@ -157,7 +161,7 @@ public static class CurseForge
 
     // ------------------------------------------------------------------ search
 
-    /// <summary>Search CurseForge mods for the pack's loaders (NeoForge packs with Connector also get Fabric ones).
+    /// <summary>Search CurseForge mods for the pack's loaders (NeoForge packs with Connector also get Fabric ones), in one call.
     /// Returns the hits and whether there are more.</summary>
     public static async Task<(List<ModHit> hits, bool more)> SearchAsync(InstalledPack pack, string query, int offset = 0, string? category = null, string? sort = null)
     {
@@ -172,19 +176,15 @@ public static class CurseForge
         }
         var s = ModBrowser.ResolveSort(sort, query);
         var loaders = ModBrowser.LoadersFor(pack).Select(LoaderType).OfType<int>().Distinct().ToList();
-        var pages = await Task.WhenAll(loaders.Select(l => CallAsync(SearchPath(l, meta.McVersion, query, catId, s, offset))));
+        var page = await CallAsync(SearchPath(loaders, meta.McVersion, query, catId, s, offset));
         var reverse = map.ToDictionary(kv => kv.Value, kv => kv.Key);
         var hits = new List<ModHit>();
-        var more = false;
-        foreach (var page in pages)
+        var data = page["data"]?.AsArray() ?? new JsonArray();
+        var more = data.Count >= 30;
+        foreach (var h in data.OfType<JsonObject>())
         {
-            var data = page["data"]?.AsArray() ?? new JsonArray();
-            if (data.Count >= 30) more = true;
-            foreach (var h in data.OfType<JsonObject>())
-            {
-                var hit = ParseHit(h, reverse);
-                if (hits.All(x => x.ProjectId != hit.ProjectId)) hits.Add(hit);
-            }
+            var hit = ParseHit(h, reverse);
+            if (hits.All(x => x.ProjectId != hit.ProjectId)) hits.Add(hit);
         }
         return (hits, more);
     }

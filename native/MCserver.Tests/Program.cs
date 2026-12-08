@@ -748,10 +748,13 @@ static byte[] MakeTestPng(int w, int h)
         && map.GetValueOrDefault("adventure") == 422 && map.GetValueOrDefault("equipment") == 434 && map.GetValueOrDefault("worldgen") == 406
         && map.GetValueOrDefault("decoration") == 424 && map.GetValueOrDefault("utility") == 5191);
     Check("cf: chips with no match are hidden", !map.ContainsKey("economy") && !map.ContainsKey("minigame") && !map.ContainsKey("game-mechanics"));
-    var sp = CurseForge.SearchPath(6, "1.21.1", "Xaero's <Minimap>", 419, "updated", 30);
+    var sp = CurseForge.SearchPath(new[] { 6 }, "1.21.1", "Xaero's <Minimap>", 419, "updated", 30);
     Check("cf: search path", sp.StartsWith("/v1/mods/search?gameId=432&classId=6&gameVersion=1.21.1&modLoaderType=6&pageSize=30&index=30")
         && sp.Contains("&searchFilter=Xaero%20s%20Minimap") && sp.Contains("&categoryId=419") && sp.Contains("&sortField=3&sortOrder=desc"));
-    Check("cf: relevance sends no sortField", !CurseForge.SearchPath(4, "1.21.1", "jei", null, "relevance", 0).Contains("sortField"));
+    Check("cf: relevance sends no sortField", !CurseForge.SearchPath(new[] { 4 }, "1.21.1", "jei", null, "relevance", 0).Contains("sortField"));
+    var sp2 = CurseForge.SearchPath(new[] { 6, 4 }, "1.21.1", "", null, "downloads", 0);
+    Check("cf: several loaders go as one modLoaderTypes list", sp2.Contains("&modLoaderTypes=%5B6%2C4%5D") && !sp2.Contains("modLoaderType="));
+    Check("cf: no query name repeated", sp2.Split('?')[1].Split('&').Select(x => x.Split('=')[0]).GroupBy(x => x).All(g => g.Count() == 1));
     Check("cf: only CurseForge's file hosts", CurseForge.IsCdnUrl("https://edge.forgecdn.net/files/1/2/a.jar") && CurseForge.IsCdnUrl("https://mediafilez.forgecdn.net/files/1/2/a.jar")
         && !CurseForge.IsCdnUrl("http://edge.forgecdn.net/a.jar") && !CurseForge.IsCdnUrl("https://edge.forgecdn.net.evil.example/a.jar") && !CurseForge.IsCdnUrl(null));
     Check("cf: proxy is praeco.site", CurseForge.ProxyBase == "https://praeco.site/api/curseforge");
@@ -781,12 +784,16 @@ static byte[] MakeTestPng(int w, int h)
     CurseForge.Get = path =>
     {
         calls.Add(path);
+        // Like the real proxy: each query name only once, else 400.
+        var names = path.Contains('?') ? path.Split('?')[1].Split('&').Select(x => x.Split('=')[0]).ToList() : new List<string>();
+        if (names.Count != names.Distinct().Count()) throw new HttpRequestException("400: repeated query name in " + path);
         var key = fake.Keys.Where(k => path.Split('?')[0] == k).FirstOrDefault() ?? throw new HttpRequestException("no fake for " + path);
         return Task.FromResult(System.Text.Json.Nodes.JsonNode.Parse(fake[key])!);
     };
     var (cfHits, _) = await CurseForge.SearchAsync(cfPack, "", 0, "magic", "downloads");
-    Check("cf: one search per loader (NeoForge and Fabric through Connector)", calls.Count(c => c.StartsWith("/v1/mods/search")) == 2
-        && calls.Any(c => c.Contains("modLoaderType=6")) && calls.Any(c => c.Contains("modLoaderType=4")) && calls.All(c => !c.StartsWith("/v1/mods/search") || c.Contains("categoryId=419")));
+    Check("cf: one search for NeoForge and Fabric (through Connector)", calls.Count(c => c.StartsWith("/v1/mods/search")) == 1
+        && calls.Single(c => c.StartsWith("/v1/mods/search")) is { } sc && sc.Contains("modLoaderTypes=%5B6%2C4%5D") && sc.Contains("categoryId=419"));
+    Check("fake proxy refuses a repeated name", Throws(() => CurseForge.Get("/v1/mods/search?gameId=432&modLoaderType=6&modLoaderType=4").GetAwaiter().GetResult()));
     var bh = cfHits.Single();
     Check("cf: hit parsed (blocked, url, icon, chips)", bh is { Source: "curseforge", Blocked: true, ProjectId: "100" } && bh.Url == "https://www.curseforge.com/minecraft/mc-mods/blocked"
         && bh.Icon == "https://media.forgecdn.net/avatars/1.png" && string.Join(",", bh.Categories) == "magic,optimization" && bh.Loaders.Contains("neoforge"));
@@ -818,6 +825,27 @@ static byte[] MakeTestPng(int w, int h)
     var reread = ModBrowser.ReadChanges(cfDir).Added.Single();
     Check("cf: file id kept in the pack's mod list", reread is { Source: "curseforge", FileId: 1001 });
     Check("old mod lists (no source) still read", System.Text.Json.JsonSerializer.Deserialize<ModBrowser.Changes>("{\"added\":[{\"path\":\"mods/a.jar\",\"projectId\":\"abc\"}]}", Http.JsonOpts)!.Added[0] is { Source: null, FileId: null });
+
+    // Chips: All and seven categories, then More… that opens the rest in place (the pick stays), and Less.
+    {
+        var vm = new MCserver.UI.MainViewModel(a => { a(); return Task.CompletedTask; });
+        var chipList = ModBrowser.DefaultCategories.ToList();
+        vm.SetChips(chipList, "");
+        Check("chips: first 8 then More", vm.ModCategories.Count == 9 && vm.ModCategories[7].Id == "storage" && vm.ModCategories[8] == MCserver.UI.MainViewModel.MoreChip
+            && vm.ModCategory == MCserver.UI.MainViewModel.AllCategory);
+        vm.ModCategory = vm.ModCategories.First(c => c.Id == "magic");
+        vm.ModCategory = MCserver.UI.MainViewModel.MoreChip;
+        Check("chips: More opens all in place, pick kept", vm.ModCategories.Count == chipList.Count + 2 && vm.ModCategory?.Id == "magic"
+            && vm.ModCategories[^1] == MCserver.UI.MainViewModel.LessChip);
+        vm.ModCategory = vm.ModCategories.First(c => c.Id == "economy");
+        vm.ModCategory = MCserver.UI.MainViewModel.LessChip;
+        Check("chips: a pick past the first 8 keeps them open", vm.ModCategories.Count == chipList.Count + 2 && vm.ModCategory?.Id == "economy");
+        vm.ModCategory = vm.ModCategories.First(c => c.Id == "utility");
+        vm.ModCategory = MCserver.UI.MainViewModel.LessChip;
+        Check("chips: Less folds back", vm.ModCategories.Count == 9 && vm.ModCategory?.Id == "utility");
+        vm.SetChips(chipList.Take(5).ToList(), "utility");
+        Check("chips: few chips, no More", vm.ModCategories.Count == 6 && vm.ModCategories.All(c => !c.Id.StartsWith("__")));
+    }
 
     // The real proxy path: a 503 means not set up yet, with the site's text.
     CurseForge.Get = null!;

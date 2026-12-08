@@ -971,7 +971,55 @@ public partial class MainViewModel : ObservableObject
     int _modsPage, _modsSearchSeq;
     string ModSourceId => ModSourceOption?.Id ?? "modrinth";
 
-    partial void OnModCategoryChanged(ModCategory? value) { if (!_quietBrowse) _ = SearchMods(); }
+    /// <summary>Chips shown before "More": All and the first seven categories.</summary>
+    public const int ChipsBeforeMore = 8;
+    public static readonly ModCategory MoreChip = new("__more", "More…"), LessChip = new("__less", "Less");
+    List<ModCategory> _chips = new();
+    bool _chipsOpen;
+    ModCategory? _lastCategory = AllCategory;
+
+    partial void OnModCategoryChanged(ModCategory? value)
+    {
+        if (_quietBrowse) return;
+        if (value == MoreChip || value == LessChip)
+        {
+            // Expand or fold the chips in place; the picked category stays picked.
+            // After the list box finishes its own selection change.
+            _chipsOpen = value == MoreChip;
+            var keep = _lastCategory?.Id ?? "";
+            _ = _ui(() => ShowChips(keep));
+            return;
+        }
+        _lastCategory = value;
+        _ = SearchMods();
+    }
+
+    /// <summary>New chips for the source, folded again (unless the picked one is past the first eight).</summary>
+    internal void SetChips(List<ModCategory> chips, string keep)
+    {
+        _chips = chips;
+        _chipsOpen = false;
+        ShowChips(keep);
+    }
+
+    /// <summary>Fill the chip row: All plus the first seven, then More… (or every chip and Less once opened).
+    /// A picked chip past the first eight keeps the row open.</summary>
+    void ShowChips(string keep)
+    {
+        var all = new List<ModCategory> { AllCategory };
+        all.AddRange(_chips);
+        var keepIndex = all.FindIndex(c => c.Id == keep);
+        if (keepIndex >= ChipsBeforeMore) _chipsOpen = true;
+        _quietBrowse = true;
+        ModCategories.Clear();
+        var shown = all.Count <= ChipsBeforeMore + 1 ? all : _chipsOpen ? all : all.Take(ChipsBeforeMore).ToList();
+        foreach (var c in shown) ModCategories.Add(c);
+        if (shown.Count < all.Count) ModCategories.Add(MoreChip);
+        else if (all.Count > ChipsBeforeMore + 1) ModCategories.Add(LessChip);
+        ModCategory = ModCategories.FirstOrDefault(c => c.Id == keep) ?? AllCategory;
+        _lastCategory = ModCategory;
+        _quietBrowse = false;
+    }
     partial void OnModSortChanged(ModSortOption? value) { if (_quietBrowse) return; _sortTouched = true; _ = SearchMods(); }
     partial void OnModSourceOptionChanged(ModSourceOption? value)
     {
@@ -1003,13 +1051,7 @@ public partial class MainViewModel : ObservableObject
             catch (Exception e) { ModsSourceNote = "Couldn't reach CurseForge: " + e.Message; }
             chips = _cfCategories is { } map ? chips.Where(c => map.ContainsKey(c.Id)).ToList() : new();
         }
-        var keep = ModCategory?.Id ?? "";
-        _quietBrowse = true;
-        ModCategories.Clear();
-        ModCategories.Add(AllCategory);
-        foreach (var c in chips) ModCategories.Add(c);
-        ModCategory = ModCategories.FirstOrDefault(c => c.Id == keep) ?? AllCategory;
-        _quietBrowse = false;
+        SetChips(chips, _lastCategory?.Id ?? "");
         await SearchMods();
     }
 
@@ -1068,7 +1110,7 @@ public partial class MainViewModel : ObservableObject
         var pack = ModsPack?.Pack;
         if (pack?.Meta is null) return;
         var seq = ++_modsSearchSeq;
-        var (source, query, category, sort, offset) = (ModSourceId, ModSearchText.Trim(), ModCategory?.Id, ModSort?.Id, _modsPage * 30);
+        var (source, query, category, sort, offset) = (ModSourceId, ModSearchText.Trim(), _lastCategory?.Id, ModSort?.Id, _modsPage * 30);
         ModsSearching = true;
         try
         {
