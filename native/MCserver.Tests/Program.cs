@@ -687,6 +687,164 @@ static byte[] MakeTestPng(int w, int h)
     Check("manifest: odd versions ignored", AppUpdate.ParseManifest(M("10", "https://praeco.site/download/MCserver.exe"), "0.9.4") is null);
 }
 
+// Mod browsing: categories, sorting, and CurseForge through praeco.site's proxy (with a fake).
+{
+    var loaders = new[] { "neoforge", "fabric" };
+    var f = ModBrowser.Facets(loaders, "1.21.1", "magic").ToJsonString();
+    Check("facets: category added as its own group", f.Contains("[\"categories:magic\"]") && f.Contains("\"categories:neoforge\",\"categories:fabric\"") && f.Contains("versions:1.21.1"));
+    Check("facets: no category, no extra group", ModBrowser.Facets(loaders, "1.21.1", null).Count == 3 && ModBrowser.Facets(loaders, "1.21.1", "").Count == 3);
+    Check("facets: unknown category ignored", ModBrowser.Facets(loaders, "1.21.1", "nope-not-real").Count == 3
+        && ModBrowser.Facets(loaders, "1.21.1", "magic\"],[\"x").Count == 3);
+    Check("category ids normalized", ModBrowser.NormalizeCategory(" Game-Mechanics ") == "game-mechanics" && ModBrowser.NormalizeCategory("fabric") is null);
+    Check("sort: none = downloads without text, relevance with", ModBrowser.ResolveSort(null, "") == "downloads" && ModBrowser.ResolveSort(null, "jei") == "relevance");
+    Check("sort: relevance without text = downloads", ModBrowser.ResolveSort("relevance", " ") == "downloads");
+    Check("sort: each maps to its index", new[] { "downloads", "newest", "updated", "follows" }.All(x => ModBrowser.ResolveSort(x, "jei") == x));
+    Check("sort: unknown falls back", ModBrowser.ResolveSort("price", "") == "downloads" && !ModBrowser.IsSort("price") && !ModBrowser.IsSort(null));
+    var url = ModBrowser.SearchUrl(loaders, "1.21.1", "", "storage", "newest", 30);
+    Check("search url: index, offset and category", url.Contains("&index=newest") && url.Contains("&offset=30") && Uri.UnescapeDataString(url).Contains("[\"categories:storage\"]"));
+    Check("search url: bad sort never sent", ModBrowser.SearchUrl(loaders, "1.21.1", "x", null, "drop table", 0).EndsWith("&index=relevance"));
+    var tags = System.Text.Json.Nodes.JsonNode.Parse("""
+        [{"name":"magic","project_type":"mod","header":"categories"},{"name":"fabric","project_type":"mod","header":"loaders"},
+         {"name":"optimization","project_type":"mod","header":"categories"},{"name":"cursed","project_type":"mod","header":"categories"},
+         {"name":"shiny-new","project_type":"mod","header":"categories"},{"name":"realistic","project_type":"resourcepack","header":"categories"}]
+        """)!.AsArray();
+    var chips = ModBrowser.CategoriesFromTags(tags);
+    Check("categories from Modrinth: ours first, in order, new ones after", string.Join(",", chips.Select(c => c.Id)) == "optimization,magic,shiny-new" && chips[2].Name == "Shiny new");
+    Check("categories: empty answer uses the built-in list", ModBrowser.CategoriesFromTags(new System.Text.Json.Nodes.JsonArray()).Count == ModBrowser.DefaultCategories.Count);
+    var hit = ModBrowser.ParseHit(System.Text.Json.Nodes.JsonNode.Parse("""
+        {"project_id":"AANobbMI","slug":"sodium","title":"Sodium","categories":["fabric","neoforge","optimization"],"display_categories":["optimization","fabric","utility"]}
+        """)!);
+    Check("hit: categories without loaders", string.Join(",", hit.Categories) == "optimization,utility" && hit.Loaders.Count == 2 && hit.Source == "modrinth");
+
+    // LocalLink v2 search body checks.
+    System.Text.Json.Nodes.JsonObject B(string json) => System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();
+    Check("v2 search: category and sort taken", MCserver.UI.FmApi.CheckModSearch(B("{\"category\":\"magic\",\"sort\":\"newest\"}"), out var s1, out var c1, out var o1) is null && c1 == "magic" && o1 == "newest" && s1 == "modrinth");
+    Check("v2 search: null category = all", MCserver.UI.FmApi.CheckModSearch(B("{\"category\":null}"), out _, out var c2, out _) is null && c2 is null);
+    Check("v2 search: unknown category refused", MCserver.UI.FmApi.CheckModSearch(B("{\"category\":\"nope\"}"), out _, out _, out _) is not null);
+    Check("v2 search: unknown sort refused", MCserver.UI.FmApi.CheckModSearch(B("{\"sort\":\"price\"}"), out _, out _, out _) is not null
+        && MCserver.UI.FmApi.CheckModSearch(B("{\"sort\":5}"), out _, out _, out _) is not null);
+    Check("v2 search: source", MCserver.UI.FmApi.CheckModSearch(B("{\"source\":\"curseforge\"}"), out var s2, out _, out _) is null && s2 == "curseforge"
+        && MCserver.UI.FmApi.CheckModSearch(B("{\"source\":\"planetminecraft\"}"), out _, out _, out _) is not null);
+
+    // CurseForge mapping.
+    Check("cf: loader types", CurseForge.LoaderType("neoforge") == 6 && CurseForge.LoaderType("fabric") == 4 && CurseForge.LoaderType("forge") == 1 && CurseForge.LoaderType("quilt") == 5 && CurseForge.LoaderType("x") is null);
+    Check("cf: sort fields", CurseForge.SortField("downloads") == 2 && CurseForge.SortField("updated") == 3 && CurseForge.SortField("newest") == 11 && CurseForge.SortField("follows") == 6 && CurseForge.SortField("relevance") is null);
+    var cfCats = System.Text.Json.Nodes.JsonNode.Parse("""
+        [{"id":6,"name":"Mods","slug":"mc-mods","classId":6,"isClass":true},
+         {"id":423,"name":"Map and Information","slug":"map-information","classId":6,"parentCategoryId":6},
+         {"id":424,"name":"Cosmetic","slug":"cosmetic","classId":6,"parentCategoryId":6},
+         {"id":434,"name":"Armor, Tools, and Weapons","slug":"armor-weapons-tools","classId":6,"parentCategoryId":6},
+         {"id":419,"name":"Magic","slug":"magic","classId":6,"parentCategoryId":6},
+         {"id":421,"name":"API and Library","slug":"library-api","classId":6,"parentCategoryId":6},
+         {"id":422,"name":"Adventure and RPG","slug":"adventure-rpg","classId":6,"parentCategoryId":6},
+         {"id":6814,"name":"Performance","slug":"performance","classId":6,"parentCategoryId":6},
+         {"id":406,"name":"World Gen","slug":"world-gen","classId":6,"parentCategoryId":6},
+         {"id":5191,"name":"Utility & QoL","slug":"utility-qol","classId":6,"parentCategoryId":6},
+         {"id":435,"name":"Server Utility","slug":"server-utility","classId":6,"parentCategoryId":6},
+         {"id":999,"name":"Magic","slug":"magic","classId":12}]
+        """)!.AsArray();
+    var map = CurseForge.MapCategories(cfCats);
+    Check("cf: chips map by name", map.GetValueOrDefault("magic") == 419 && map.GetValueOrDefault("optimization") == 6814 && map.GetValueOrDefault("library") == 421
+        && map.GetValueOrDefault("adventure") == 422 && map.GetValueOrDefault("equipment") == 434 && map.GetValueOrDefault("worldgen") == 406
+        && map.GetValueOrDefault("decoration") == 424 && map.GetValueOrDefault("utility") == 5191);
+    Check("cf: chips with no match are hidden", !map.ContainsKey("economy") && !map.ContainsKey("minigame") && !map.ContainsKey("game-mechanics"));
+    var sp = CurseForge.SearchPath(6, "1.21.1", "Xaero's <Minimap>", 419, "updated", 30);
+    Check("cf: search path", sp.StartsWith("/v1/mods/search?gameId=432&classId=6&gameVersion=1.21.1&modLoaderType=6&pageSize=30&index=30")
+        && sp.Contains("&searchFilter=Xaero%20s%20Minimap") && sp.Contains("&categoryId=419") && sp.Contains("&sortField=3&sortOrder=desc"));
+    Check("cf: relevance sends no sortField", !CurseForge.SearchPath(4, "1.21.1", "jei", null, "relevance", 0).Contains("sortField"));
+    Check("cf: only CurseForge's file hosts", CurseForge.IsCdnUrl("https://edge.forgecdn.net/files/1/2/a.jar") && CurseForge.IsCdnUrl("https://mediafilez.forgecdn.net/files/1/2/a.jar")
+        && !CurseForge.IsCdnUrl("http://edge.forgecdn.net/a.jar") && !CurseForge.IsCdnUrl("https://edge.forgecdn.net.evil.example/a.jar") && !CurseForge.IsCdnUrl(null));
+    Check("cf: proxy is praeco.site", CurseForge.ProxyBase == "https://praeco.site/api/curseforge");
+
+    // A fake proxy: a NeoForge pack (with Connector) and three mods.
+    var cfDir = Path.Combine(Paths.Packs, "cftest");
+    Directory.CreateDirectory(Path.Combine(cfDir, "mods"));
+    File.WriteAllText(Path.Combine(cfDir, "mods", "connector-2.0.0-beta.jar"), "x");
+    File.WriteAllText(Path.Combine(cfDir, "pack-meta.json"), System.Text.Json.JsonSerializer.Serialize(
+        new PackMeta { Slug = "cftest", Title = "CF test", McVersion = "1.21.1", Loader = "neoforge", LoaderVersion = "21.1.77", InstalledAt = "2026-01-01T00:00:00Z" }, Http.JsonOpts));
+    var cfPack = Packs.ListInstalled().First(p => p.Slug == "cftest");
+    var calls = new List<string>();
+    string File1(long id, string name, string? dl, string deps = "[]") =>
+        $$"""{"id":{{id}},"fileName":"{{name}}","downloadUrl":{{(dl is null ? "null" : $"\"{dl}\"")}},"releaseType":1,"fileDate":"2026-01-01T00:00:00Z","gameVersions":["1.21.1","NeoForge"],"hashes":[],"dependencies":{{deps}}}""";
+    var fake = new Dictionary<string, string>
+    {
+        ["/v1/categories"] = "{\"data\":" + cfCats.ToJsonString() + "}",
+        ["/v1/mods/search"] = """{"data":[{"id":100,"name":"Blocked Mod","slug":"blocked","summary":"s","downloadCount":5,"allowModDistribution":false,"primaryCategoryId":419,"categories":[{"id":419},{"id":6814}],"logo":{"thumbnailUrl":"https://media.forgecdn.net/avatars/1.png"},"links":{"websiteUrl":"https://www.curseforge.com/minecraft/mc-mods/blocked"},"latestFilesIndexes":[{"modLoader":6},{"modLoader":4}]}]}""",
+        ["/v1/mods/100/files"] = "{\"data\":[" + File1(1001, "blocked-1.0.jar", null) + "]}",
+        ["/v1/mods/100"] = """{"data":{"id":100,"name":"Blocked Mod","allowModDistribution":false,"links":{"websiteUrl":"https://www.curseforge.com/minecraft/mc-mods/blocked"}}}""",
+        ["/v1/mods/200/files"] = "{\"data\":[" + File1(2001, "needs-1.0.jar", "https://edge.forgecdn.net/files/2/1/needs-1.0.jar", "[{\"modId\":300,\"relationType\":3},{\"modId\":400,\"relationType\":2}]") + "]}",
+        ["/v1/mods/200"] = """{"data":{"id":200,"name":"Needs A Lib","allowModDistribution":true}}""",
+        ["/v1/mods/300/files"] = "{\"data\":[" + File1(3001, "lib-1.0.jar", null) + "]}",
+        ["/v1/mods/300"] = """{"data":{"id":300,"name":"Some Lib","links":{"websiteUrl":"https://www.curseforge.com/minecraft/mc-mods/lib"}}}""",
+    };
+    CurseForge.Reset();
+    CurseForge.Get = path =>
+    {
+        calls.Add(path);
+        var key = fake.Keys.Where(k => path.Split('?')[0] == k).FirstOrDefault() ?? throw new HttpRequestException("no fake for " + path);
+        return Task.FromResult(System.Text.Json.Nodes.JsonNode.Parse(fake[key])!);
+    };
+    var (cfHits, _) = await CurseForge.SearchAsync(cfPack, "", 0, "magic", "downloads");
+    Check("cf: one search per loader (NeoForge and Fabric through Connector)", calls.Count(c => c.StartsWith("/v1/mods/search")) == 2
+        && calls.Any(c => c.Contains("modLoaderType=6")) && calls.Any(c => c.Contains("modLoaderType=4")) && calls.All(c => !c.StartsWith("/v1/mods/search") || c.Contains("categoryId=419")));
+    var bh = cfHits.Single();
+    Check("cf: hit parsed (blocked, url, icon, chips)", bh is { Source: "curseforge", Blocked: true, ProjectId: "100" } && bh.Url == "https://www.curseforge.com/minecraft/mc-mods/blocked"
+        && bh.Icon == "https://media.forgecdn.net/avatars/1.png" && string.Join(",", bh.Categories) == "magic,optimization" && bh.Loaders.Contains("neoforge"));
+    calls.Clear();
+    var (none, _) = await CurseForge.SearchAsync(cfPack, "", 0, "economy", null);
+    Check("cf: a chip CurseForge lacks finds nothing (no call)", none.Count == 0 && calls.Count == 0);
+    Check("cf: blocked mod not added", Throws(() => CurseForge.AddAsync(cfPack, "100").GetAwaiter().GetResult())
+        && !File.Exists(Path.Combine(cfDir, "mods", "blocked-1.0.jar")));
+    try { await CurseForge.AddAsync(cfPack, "100"); } catch (CurseForgeBlockedException e) { Check("cf: blocked error carries the website", e.Url == "https://www.curseforge.com/minecraft/mc-mods/blocked"); }
+    Check("cf: a blocked required mod stops the whole add, nothing downloaded", Throws(() => CurseForge.AddAsync(cfPack, "200").GetAwaiter().GetResult())
+        && !File.Exists(Path.Combine(cfDir, "mods", "needs-1.0.jar")) && ModBrowser.ReadChanges(cfDir).Added.Count == 0
+        && Packs.ReadMeta(cfDir)!.InstalledAt == "2026-01-01T00:00:00Z");
+    Check("cf: optional dependencies not followed", !calls.Any(c => c.StartsWith("/v1/mods/400")));
+    Check("cf: only numeric ids", Throws(() => CurseForge.AddAsync(cfPack, "../etc").GetAwaiter().GetResult()));
+
+    // Recorded CurseForge mods: listed with their source; a missing blocked file gives a clear message.
+    var ch = ModBrowser.ReadChanges(cfDir);
+    ch.Added.Add(new ModBrowser.AddedMod("mods/blocked-1.0.jar", "100", "curseforge", 1001, "Blocked Mod"));
+    ModBrowser.WriteChanges(cfDir, ch);
+    fake["/v1/mods/100/files/1001"] = "{\"data\":" + File1(1001, "blocked-1.0.jar", null) + "}";
+    string? msg = null;
+    try { await CurseForge.FetchMissingAsync(cfPack); } catch (Exception e) { msg = e.Message; }
+    Check("cf: friend sync can't download -> clear message", msg is not null && msg.Contains("Blocked Mod") && msg.Contains("blocks downloads"));
+    File.WriteAllText(Path.Combine(cfDir, "mods", "blocked-1.0.jar"), "jar");
+    calls.Clear();
+    Check("cf: nothing missing, nothing fetched", await CurseForge.FetchMissingAsync(cfPack) == 0 && calls.Count == 0);
+    var listed = ModBrowser.ListMods(cfPack).First(m => m.FileName == "blocked-1.0.jar");
+    Check("cf: pack list knows the source", listed is { Source: "curseforge", CurseForgeId: "100", Title: "Blocked Mod" });
+    var reread = ModBrowser.ReadChanges(cfDir).Added.Single();
+    Check("cf: file id kept in the pack's mod list", reread is { Source: "curseforge", FileId: 1001 });
+    Check("old mod lists (no source) still read", System.Text.Json.JsonSerializer.Deserialize<ModBrowser.Changes>("{\"added\":[{\"path\":\"mods/a.jar\",\"projectId\":\"abc\"}]}", Http.JsonOpts)!.Added[0] is { Source: null, FileId: null });
+
+    // The real proxy path: a 503 means not set up yet, with the site's text.
+    CurseForge.Get = null!;
+    var getProp = typeof(CurseForge).GetMethod("GetFromProxyAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+    CurseForge.Get = p => (Task<System.Text.Json.Nodes.JsonNode>)getProp.Invoke(null, new object[] { p })!;
+    var stub = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+    stub.Start();
+    var stubPort = ((IPEndPoint)stub.LocalEndpoint).Port;
+    _ = Task.Run(async () =>
+    {
+        using var cl = await stub.AcceptTcpClientAsync();
+        var ns = cl.GetStream();
+        var buf = new byte[4096]; await ns.ReadAsync(buf);
+        var body = "{\"error\":\"CurseForge isn't set up on praeco.site yet.\"}";
+        var resp = $"HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n{body}";
+        await ns.WriteAsync(System.Text.Encoding.ASCII.GetBytes(resp));
+    });
+    CurseForge.ProxyBase = $"http://127.0.0.1:{stubPort}/api/curseforge";
+    CurseForge.Reset();
+    string? un = null;
+    try { await CurseForge.CategoriesAsync(); } catch (CurseForgeUnavailableException e) { un = e.Message; }
+    Check("cf: proxy 503 -> unavailable with its text", un == "CurseForge isn't set up on praeco.site yet." && !CurseForge.Available && CurseForge.Unavailable == un);
+    stub.Stop();
+    CurseForge.ProxyBase = CurseForge.DefaultProxy;
+    CurseForge.Reset();
+}
+
 try { Directory.Delete(tmp, true); } catch { }
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

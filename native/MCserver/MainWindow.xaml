@@ -472,7 +472,7 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="Pack:" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="SemiBold" />
                                     <ComboBox Grid.Column="1" ItemsSource="{Binding Packs}" SelectedItem="{Binding ModsPack}" DisplayMemberPath="Title" />
-                                    <ui:TextBox Grid.Column="2" Margin="8,0,0,0" PlaceholderText="Search every mod on Modrinth" Icon="{ui:SymbolIcon Search24}"
+                                    <ui:TextBox Grid.Column="2" Margin="8,0,0,0" PlaceholderText="Search mods" Icon="{ui:SymbolIcon Search24}"
                                                 Text="{Binding ModSearchText, UpdateSourceTrigger=PropertyChanged}" KeyDown="ModSearch_KeyDown" />
                                     <ui:Button Grid.Column="3" Appearance="Primary" Content="Search" Margin="8,0,0,0" Padding="16,8" Command="{Binding SearchModsCommand}" />
                                 </Grid>
@@ -490,14 +490,74 @@
                                     <ColumnDefinition Width="12" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <!-- Modrinth -->
+                                <!-- Modrinth / CurseForge -->
                                 <Grid>
+                                    <Grid.Resources>
+                                        <!-- A row of pill chips (one picked at a time) that wraps neatly. -->
+                                        <Style x:Key="ChipList" TargetType="ListBox">
+                                            <Setter Property="Background" Value="Transparent" />
+                                            <Setter Property="BorderThickness" Value="0" />
+                                            <Setter Property="Padding" Value="0" />
+                                            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+                                            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
+                                            <Setter Property="ItemsPanel">
+                                                <Setter.Value>
+                                                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                            <Setter Property="ItemContainerStyle">
+                                                <Setter.Value>
+                                                    <Style TargetType="ListBoxItem">
+                                                        <Setter Property="Cursor" Value="Hand" />
+                                                        <Setter Property="Template">
+                                                            <Setter.Value>
+                                                                <ControlTemplate TargetType="ListBoxItem">
+                                                                    <Border x:Name="Pill" CornerRadius="12" Padding="10,3" Margin="0,0,5,5" BorderThickness="1"
+                                                                            Background="{DynamicResource TileBrush}" BorderBrush="{DynamicResource LineBrush}">
+                                                                        <TextBlock x:Name="Label" Text="{Binding Name}" FontSize="12" Foreground="{DynamicResource MutedBrush}" />
+                                                                    </Border>
+                                                                    <ControlTemplate.Triggers>
+                                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                                            <Setter TargetName="Pill" Property="Background" Value="{DynamicResource CardHover}" />
+                                                                            <Setter TargetName="Pill" Property="BorderBrush" Value="{DynamicResource LineHover}" />
+                                                                        </Trigger>
+                                                                        <Trigger Property="IsSelected" Value="True">
+                                                                            <Setter TargetName="Pill" Property="BorderBrush" Value="{DynamicResource GrassBrush}" />
+                                                                            <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource GrassBrush}" />
+                                                                            <Setter TargetName="Label" Property="FontWeight" Value="SemiBold" />
+                                                                        </Trigger>
+                                                                    </ControlTemplate.Triggers>
+                                                                </ControlTemplate>
+                                                            </Setter.Value>
+                                                        </Setter>
+                                                    </Style>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </Grid.Resources>
                                     <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="*" />
                                     </Grid.RowDefinitions>
-                                    <TextBlock Text="On Modrinth" Style="{StaticResource SectionTitle}" Margin="2,0,0,6" />
-                                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding ModsResultsTitle}" Style="{StaticResource SectionTitle}" Margin="2,0,0,0" VerticalAlignment="Center" />
+                                        <ListBox Grid.Column="1" Style="{StaticResource ChipList}" ItemsSource="{Binding ModSources}" SelectedItem="{Binding ModSourceOption}"
+                                                 VerticalAlignment="Center" Margin="0,5,8,0" ToolTip="Where to look for mods" />
+                                        <ComboBox Grid.Column="2" ItemsSource="{Binding ModSorts}" SelectedItem="{Binding ModSort}" DisplayMemberPath="Name"
+                                                  MinWidth="150" VerticalAlignment="Center" ToolTip="Sort" />
+                                    </Grid>
+                                    <StackPanel Grid.Row="1">
+                                        <ListBox Style="{StaticResource ChipList}" ItemsSource="{Binding ModCategories}" SelectedItem="{Binding ModCategory}" Margin="0,0,0,3" />
+                                        <TextBlock Text="{Binding ModsSourceNote}" Foreground="#E0B060" FontSize="12" Margin="2,0,0,6" TextWrapping="Wrap"
+                                                   Visibility="{Binding ModsSourceNote, Converter={StaticResource EmptyCollapsed}}" />
+                                    </StackPanel>
+                                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
                                         <StackPanel>
                                             <ItemsControl ItemsSource="{Binding ModHits}">
                                                 <ItemsControl.ItemTemplate>
@@ -515,15 +575,35 @@
                                                                 <StackPanel Grid.Column="1">
                                                                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                                                     <TextBlock Text="{Binding Description}" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" MaxHeight="34" TextTrimming="CharacterEllipsis" />
-                                                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                                                                        <TextBlock Text="{Binding Downloads}" Foreground="{DynamicResource FaintBrush}" FontSize="11" />
-                                                                        <TextBlock Text="{Binding Note}" Foreground="#E0B060" FontSize="11" Margin="8,0,0,0"
+                                                                    <WrapPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                                                        <TextBlock Text="{Binding Downloads}" Foreground="{DynamicResource FaintBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                                        <ItemsControl ItemsSource="{Binding Tags}" VerticalAlignment="Center">
+                                                                            <ItemsControl.ItemsPanel>
+                                                                                <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                                                                            </ItemsControl.ItemsPanel>
+                                                                            <ItemsControl.ItemTemplate>
+                                                                                <DataTemplate>
+                                                                                    <Border CornerRadius="8" Padding="6,0,6,1" Margin="0,0,4,0" Background="{DynamicResource TileBrush}">
+                                                                                        <TextBlock Text="{Binding}" FontSize="10.5" Foreground="{DynamicResource MutedBrush}" />
+                                                                                    </Border>
+                                                                                </DataTemplate>
+                                                                            </ItemsControl.ItemTemplate>
+                                                                        </ItemsControl>
+                                                                        <TextBlock Text="{Binding Note}" Foreground="#E0B060" FontSize="11" Margin="4,0,0,0" VerticalAlignment="Center"
                                                                                    Visibility="{Binding Note, Converter={StaticResource EmptyCollapsed}}" />
-                                                                    </StackPanel>
+                                                                    </WrapPanel>
                                                                 </StackPanel>
                                                                 <Grid Grid.Column="2" VerticalAlignment="Center" Margin="8,0,0,0">
+                                                                    <ui:Button Appearance="Secondary" Padding="10,6" ToolTip="The author only allows downloads on CurseForge's website"
+                                                                               Visibility="{Binding ShowOpen, Converter={StaticResource BoolVis}}"
+                                                                               Command="{Binding DataContext.OpenModPageCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                                        <StackPanel Orientation="Horizontal">
+                                                                            <ui:SymbolIcon Symbol="Open24" FontSize="14" />
+                                                                            <TextBlock Text="Open on CurseForge" Margin="5,0,0,0" />
+                                                                        </StackPanel>
+                                                                    </ui:Button>
                                                                     <ui:Button Appearance="Primary" Padding="12,6" IsEnabled="{Binding Busy, Converter={StaticResource Not}}"
-                                                                               Visibility="{Binding Added, Converter={StaticResource NotBoolVis}}"
+                                                                               Visibility="{Binding CanAdd, Converter={StaticResource BoolVis}}"
                                                                                Command="{Binding DataContext.AddModCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
                                                                         <StackPanel Orientation="Horizontal">
                                                                             <ui:SymbolIcon Symbol="Add24" FontSize="14" />

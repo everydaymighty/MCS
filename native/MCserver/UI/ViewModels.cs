@@ -154,16 +154,27 @@ public partial class ModItemVm : ObservableObject
 
 public partial class ModHitVm : ObservableObject
 {
-    public ModHit Hit { get; init; } = null!;
+    ModHit _hit = null!;
+    public ModHit Hit { get => _hit; init { _hit = value; Blocked = value.Blocked; } }
     public string Title => Hit.Title;
     public string Description => Hit.Description;
     public string? Icon => Hit.Icon;
     public string Note { get; init; } = "";
+    /// <summary>Its top categories, as names.</summary>
+    public List<string> Tags { get; init; } = new();
+    public bool HasTags => Tags.Count > 0;
     public string Downloads => Hit.Downloads >= 1_000_000 ? $"{Hit.Downloads / 1_000_000.0:0.#}M downloads"
         : Hit.Downloads >= 1000 ? $"{Hit.Downloads / 1000.0:0.#}K downloads" : $"{Hit.Downloads} downloads";
     [ObservableProperty] bool _busy;
-    [ObservableProperty] bool _added;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAdd), nameof(ShowOpen))] bool _added;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanAdd), nameof(ShowOpen))] bool _blocked;
+    public bool CanAdd => !Added && !Blocked;
+    /// <summary>Blocked CurseForge mods: open the website instead of Add.</summary>
+    public bool ShowOpen => !Added && Blocked && Hit.Url is not null;
 }
+
+public record ModSortOption(string Id, string Name);
+public record ModSourceOption(string Id, string Name);
 
 public record LogLine(string Text, Brush Brush);
 
@@ -944,12 +955,77 @@ public partial class MainViewModel : ObservableObject
 
     // ------------------------------------------------------------------ mods
 
+    // Browsing: source (Modrinth or CurseForge), category chip and sort.
+    public static readonly ModCategory AllCategory = new("", "All");
+    public ObservableCollection<ModCategory> ModCategories { get; } = new() { AllCategory };
+    public IReadOnlyList<ModSortOption> ModSorts { get; } = ModBrowser.Sorts.Select(s => new ModSortOption(s.Id, s.Name)).ToList();
+    public IReadOnlyList<ModSourceOption> ModSources { get; } = new[] { new ModSourceOption("modrinth", "Modrinth"), new ModSourceOption("curseforge", "CurseForge") };
+    [ObservableProperty] ModCategory? _modCategory = AllCategory;
+    [ObservableProperty] ModSortOption? _modSort;
+    [ObservableProperty] ModSourceOption? _modSourceOption;
+    [ObservableProperty] string _modsSourceNote = "";
+    [ObservableProperty] string _modsResultsTitle = "On Modrinth";
+    List<ModCategory> _modrinthCategories = ModBrowser.DefaultCategories.ToList();
+    Dictionary<string, int>? _cfCategories;
+    bool _sortTouched, _quietBrowse;
+    int _modsPage, _modsSearchSeq;
+    string ModSourceId => ModSourceOption?.Id ?? "modrinth";
+
+    partial void OnModCategoryChanged(ModCategory? value) { if (!_quietBrowse) _ = SearchMods(); }
+    partial void OnModSortChanged(ModSortOption? value) { if (_quietBrowse) return; _sortTouched = true; _ = SearchMods(); }
+    partial void OnModSourceOptionChanged(ModSourceOption? value)
+    {
+        if (_quietBrowse) return;
+        ModsResultsTitle = ModSourceId == "curseforge" ? "On CurseForge" : "On Modrinth";
+        _ = RefreshBrowseAsync();
+    }
+    partial void OnModSearchTextChanged(string value)
+    {
+        if (_sortTouched) return;
+        // Typed text sorts by best match; back to popular when the box is cleared.
+        var want = string.IsNullOrWhiteSpace(value) ? "downloads" : "relevance";
+        if (ModSort?.Id == want) return;
+        _quietBrowse = true;
+        ModSort = ModSorts.First(s => s.Id == want);
+        _quietBrowse = false;
+    }
+
+    /// <summary>The chips for the chosen source (CurseForge shows only the ones it has), then search again.</summary>
+    async Task RefreshBrowseAsync()
+    {
+        ModsSourceNote = "";
+        var chips = _modrinthCategories;
+        try { _modrinthCategories = chips = await ModBrowser.CategoriesAsync(); } catch { }
+        if (ModSourceId == "curseforge")
+        {
+            try { _cfCategories ??= await CurseForge.CategoriesAsync(); }
+            catch (CurseForgeUnavailableException e) { ModsSourceNote = e.Message; }
+            catch (Exception e) { ModsSourceNote = "Couldn't reach CurseForge: " + e.Message; }
+            chips = _cfCategories is { } map ? chips.Where(c => map.ContainsKey(c.Id)).ToList() : new();
+        }
+        var keep = ModCategory?.Id ?? "";
+        _quietBrowse = true;
+        ModCategories.Clear();
+        ModCategories.Add(AllCategory);
+        foreach (var c in chips) ModCategories.Add(c);
+        ModCategory = ModCategories.FirstOrDefault(c => c.Id == keep) ?? AllCategory;
+        _quietBrowse = false;
+        await SearchMods();
+    }
+
     async Task LoadModsAsync()
     {
         var pack = ModsPack?.Pack;
         _modsSlug = pack?.Slug;
         _allMods.Clear(); PackMods.Clear(); ModHits.Clear(); HasModHits = false; CanLoadMoreMods = false;
         if (pack?.Meta is null) { ModsHeader = ""; ModsLoaderNote = ""; return; }
+        if (ModSort is null || ModSourceOption is null)
+        {
+            _quietBrowse = true;
+            ModSort ??= ModSorts[0];
+            ModSourceOption ??= ModSources[0];
+            _quietBrowse = false;
+        }
         var loaders = ModBrowser.LoadersFor(pack);
         ModsLoaderNote = $"Showing mods for {string.Join(" and ", loaders.Select(Launchers.LoaderName))} on Minecraft {pack.Meta.McVersion}."
             + (loaders.Count > 1 && pack.Meta.Loader == "neoforge" ? " Fabric mods run through Sinytra Connector, so a few may not work." : "");
@@ -958,14 +1034,13 @@ public partial class MainViewModel : ObservableObject
         {
             var mods = await Task.Run(() => ModBrowser.ListMods(pack));
             _allMods = mods.Select(m => new ModItemVm { Entry = m }).ToList();
-            ModsHeader = $"In this pack · {mods.Count} {(mods.Count == 1 ? "mod" : "mods")}";
             ModsLastChange = ModBrowser.ReadChanges(pack.Dir).LastChange is { } lc ? $"Last change: {lc}. Anyone in the group can add or remove mods here; everyone gets it." : "Anyone in the group can add or remove mods here, and everyone gets the change.";
             ApplyModsFilter();
             try { await Task.Run(() => ModBrowser.DescribeAsync(pack, mods)); } catch { }
             if (_modsSlug != pack.Slug) return;
             _allMods = mods.OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).Select(m => new ModItemVm { Entry = m }).ToList();
             ApplyModsFilter();
-            await SearchModsCore(0);
+            await RefreshBrowseAsync();
         }
         finally { ModsLoading = false; }
     }
@@ -976,37 +1051,65 @@ public partial class MainViewModel : ObservableObject
         var f = ModsFilter.Trim();
         foreach (var m in _allMods.Where(m => f.Length == 0 || m.Title.Contains(f, StringComparison.OrdinalIgnoreCase) || m.Entry.FileName.Contains(f, StringComparison.OrdinalIgnoreCase)))
             PackMods.Add(m);
+        var n = _allMods.Count;
+        ModsHeader = f.Length > 0 && PackMods.Count != n
+            ? $"In this pack · {PackMods.Count} of {n} {(n == 1 ? "mod" : "mods")}"
+            : $"In this pack · {n} {(n == 1 ? "mod" : "mods")}";
     }
 
     [RelayCommand]
-    Task SearchMods() { ModHits.Clear(); return SearchModsCore(0); }
+    Task SearchMods() { ModHits.Clear(); HasModHits = false; CanLoadMoreMods = false; _modsPage = 0; return SearchModsCore(); }
 
     [RelayCommand]
-    Task MoreMods() => SearchModsCore(ModHits.Count);
+    Task MoreMods() => SearchModsCore();
 
-    async Task SearchModsCore(int offset)
+    async Task SearchModsCore()
     {
         var pack = ModsPack?.Pack;
         if (pack?.Meta is null) return;
+        var seq = ++_modsSearchSeq;
+        var (source, query, category, sort, offset) = (ModSourceId, ModSearchText.Trim(), ModCategory?.Id, ModSort?.Id, _modsPage * 30);
         ModsSearching = true;
         try
         {
-            var hits = await ModBrowser.SearchAsync(pack, ModSearchText.Trim(), offset);
+            List<ModHit> hits; bool more;
+            if (source == "curseforge")
+            {
+                (hits, more) = await Task.Run(() => CurseForge.SearchAsync(pack, query, offset, category, sort));
+                ModsSourceNote = "";
+            }
+            else
+            {
+                hits = await Task.Run(() => ModBrowser.SearchAsync(pack, query, offset, category, sort));
+                more = hits.Count == 30;
+            }
+            if (seq != _modsSearchSeq) return;   // a newer search took over
+            var names = ModBrowser.DefaultCategories.Concat(_modrinthCategories).GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First().Name);
             var have = _allMods.Select(m => m.Entry.ProjectId).OfType<string>().ToHashSet();
+            var haveCf = _allMods.Select(m => m.Entry.CurseForgeId).OfType<string>().ToHashSet();
             foreach (var h in hits)
             {
-                var note = h.ServerSide == "unsupported" ? "Only on players' PCs"
+                if (ModHits.Any(x => x.Hit.ProjectId == h.ProjectId)) continue;
+                var note = h.Blocked ? "Author blocks downloads from other apps"
+                    : h.ServerSide == "unsupported" ? "Only on players' PCs"
                     : h.ClientSide == "unsupported" ? "Server only"
                     : "";
                 if (!h.Loaders.Contains(pack.Meta.Loader!) && h.Loaders.Contains("fabric") && pack.Meta.Loader == "neoforge")
                     note = (note.Length > 0 ? note + " · " : "") + "Fabric mod, runs through Connector";
-                ModHits.Add(new ModHitVm { Hit = h, Note = note, Added = have.Contains(h.ProjectId) });
+                ModHits.Add(new ModHitVm
+                {
+                    Hit = h, Note = note,
+                    Tags = h.Categories.Where(names.ContainsKey).Take(3).Select(c => names[c]).ToList(),
+                    Added = h.Source == "curseforge" ? haveCf.Contains(h.ProjectId) : have.Contains(h.ProjectId),
+                });
             }
+            _modsPage++;
             HasModHits = ModHits.Count > 0;
-            CanLoadMoreMods = hits.Count == 30;
+            CanLoadMoreMods = more;
         }
-        catch (Exception e) { Toast?.Invoke("Mod search failed", e.Message, "bad"); }
-        finally { ModsSearching = false; }
+        catch (CurseForgeUnavailableException e) { if (seq == _modsSearchSeq) ModsSourceNote = e.Message; }
+        catch (Exception e) { if (seq == _modsSearchSeq) Toast?.Invoke("Mod search failed", e.Message, "bad"); }
+        finally { if (seq == _modsSearchSeq) ModsSearching = false; }
     }
 
     bool ModsLocked(InstalledPack pack)
@@ -1019,10 +1122,17 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     async Task AddMod(ModHitVm hit)
     {
-        if (ModsPack?.Pack is { } pack) await AddModAsync(pack, hit.Hit.ProjectId, hit.Title, hit);
+        if (ModsPack?.Pack is { } pack) await AddModAsync(pack, hit.Hit.ProjectId, hit.Title, hit, hit.Hit.Source);
     }
 
-    public async Task AddModAsync(InstalledPack pack, string projectId, string title, ModHitVm? hit = null)
+    [RelayCommand]
+    void OpenModPage(ModHitVm hit)
+    {
+        if (hit.Hit.Url is { } url && url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+    }
+
+    public async Task AddModAsync(InstalledPack pack, string projectId, string title, ModHitVm? hit = null, string source = "modrinth")
     {
         if (ModsLocked(pack)) return;
         await SnapshotAsync(pack, $"before adding {title}");
@@ -1030,11 +1140,20 @@ public partial class MainViewModel : ObservableObject
         ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Adding {title}…";
         try
         {
-            var added = await Task.Run(() => ModBrowser.AddAsync(pack, projectId, p => _ui(() => ProgressText = p.Detail is { } d ? char.ToUpper(d[0]) + d[1..] : ProgressText), MyName.Length > 0 ? MyName : null));
+            Action<Progress> progress = p => _ui(() => ProgressText = p.Detail is { } d ? char.ToUpper(d[0]) + d[1..] : ProgressText);
+            var who = MyName.Length > 0 ? MyName : null;
+            var added = source == "curseforge"
+                ? await Task.Run(() => CurseForge.AddAsync(pack, projectId, progress, who))
+                : await Task.Run(() => ModBrowser.AddAsync(pack, projectId, progress, who));
             if (hit is not null) hit.Added = true;
             Toast?.Invoke(added.Count > 1 ? $"Added {added.Count} mods" : "Mod added",
                 (added.Count > 1 ? string.Join(", ", added) + " (needed). " : "") + "Your friends get it automatically, and your game gets it next time you play.", "good");
             await AfterModsChanged(pack.Slug);
+        }
+        catch (CurseForgeBlockedException e)
+        {
+            if (hit is not null && hit.Hit.ProjectId == projectId) hit.Blocked = true;
+            Toast?.Invoke("Can't add that one here", e.Message, "bad");
         }
         catch (Exception e) { Toast?.Invoke("Couldn't add the mod", e.Message, "bad"); }
         finally { if (hit is not null) hit.Busy = false; ShowProgress = false; }
