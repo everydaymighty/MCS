@@ -1,4 +1,4 @@
-package com.mcserver.link;
+package com.mono;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
@@ -47,7 +47,7 @@ public final class LinkClient {
 
     public synchronized void start() {
         if (poller != null) return;
-        poller = new Thread(this::pollLoop, "MCserver Link poller");
+        poller = new Thread(this::pollLoop, "Mono poller");
         poller.setDaemon(true);
         poller.start();
     }
@@ -80,7 +80,7 @@ public final class LinkClient {
             reachable = false;
         }
         lastChange = System.currentTimeMillis();
-        try { onUpdate.accept(reachable ? status : null); } catch (Exception e) { LinkMod.LOG.warn("Link update failed", e); }
+        try { onUpdate.accept(reachable ? status : null); } catch (Exception e) { MonoClient.LOG.warn("Link update failed", e); }
     }
 
     private static HttpRequest.Builder base(String path) {

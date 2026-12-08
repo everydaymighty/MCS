@@ -1,11 +1,18 @@
-# MCserver Link (game mod)
+# Mono (game mod)
 
-A client-side mod that brings MCserver into the game. It talks to the MCserver
+The mod for the Mono pack. It runs on the server and on every player's game (it adds a block, so everyone needs the same jar). It also brings MCserver into the game. It talks to the MCserver
 app on the same PC over `http://127.0.0.1:25583` (see `native/MCserver/Core/LocalLink.cs`).
 
-**What it does**
+**Start room (server side)**
 
-- **Friends screen**: press **G** (rebindable under Controls > MCserver Link), or use the
+- The first time a player joins a world, they arrive in a white room (the `mono:lobby` dimension).
+- Walking into the portal on the north wall takes them to the world's normal spawn.
+- `/mono lobby` goes back to the room; `/mono spawn` (from the room) goes to the world spawn.
+- Only creative players can break or use blocks in the room.
+
+**Friends (client side)**
+
+- **Friends screen**: press **G** (rebindable under Controls > Mono), or use the
   **Friends** button in the top-left of the title and pause menus. Shows everyone on your
   Tailscale network, whether their MCserver is open and what they're doing.
 - **Join** whoever is hosting, straight from the screen.
@@ -29,7 +36,9 @@ $env:JAVA_HOME = "$env:APPDATA\PrismLauncher\java\java-runtime-delta"
 .\gradlew.bat build
 ```
 
-Jars land in `neoforge/build/libs/` and `fabric/build/libs/` (`mcserverlink-<loader>-1.21.1-<version>.jar`).
+Jars land in `neoforge/build/libs/` and `fabric/build/libs/` (`mono-<loader>-1.21.1-<version>.jar`); copy them to `dist/` as `mono-<loader>-1.21.1.jar` (stable names MCserver uses).
+
+Scripted in-game checks: `.\gradlew.bat :neoforge:runClient -Pselftest=lobby` (new world, start room, portal) or `-Pselftest=friends` (needs something answering on 127.0.0.1:25583). Screenshots go to `neoforge/run/screenshots/`.
 The Fabric jar also runs on Quilt, and needs Fabric API.
 
 ## Adding another Minecraft version or Forge

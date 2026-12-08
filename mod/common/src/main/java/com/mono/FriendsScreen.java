@@ -1,4 +1,4 @@
-package com.mcserver.link;
+package com.mono;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -29,7 +29,7 @@ public class FriendsScreen extends Screen {
     private int listTop, listBottom, left, right;
 
     public FriendsScreen(Screen parent) {
-        super(Component.translatable("mcserverlink.title"));
+        super(Component.translatable("mono.title"));
         this.parent = parent;
         LinkClient.get().refreshSoon();
     }
@@ -65,13 +65,13 @@ public class FriendsScreen extends Screen {
         // --- host bar
         LinkStatus.Host h = s.host;
         if (h != null) {
-            Component who = h.you ? Component.translatable("mcserverlink.host.you", nz(h.packTitle))
-                    : Component.translatable("mcserverlink.host.friend", h.name, nz(h.packTitle));
-            Component sub = !h.ready ? Component.translatable("mcserverlink.host.starting")
-                    : Component.translatable("mcserverlink.host.players", h.players.size());
+            Component who = h.you ? Component.translatable("mono.host.you", nz(h.packTitle))
+                    : Component.translatable("mono.host.friend", h.name, nz(h.packTitle));
+            Component sub = !h.ready ? Component.translatable("mono.host.starting")
+                    : Component.translatable("mono.host.players", h.players.size());
             addRow(y, 0xFF55FF55, who, sub, placers, ry -> {
                 boolean on = Joiner.isOn(h.address);
-                Button b = Button.builder(Component.translatable(on ? "mcserverlink.button.playing" : "mcserverlink.button.join"),
+                Button b = Button.builder(Component.translatable(on ? "mono.button.playing" : "mono.button.join"),
                         x -> Joiner.join(h.address, h.packTitle)).bounds(right - 62, ry + 2, 60, 20).build();
                 b.active = h.ready && !on && h.address != null;
                 addRenderableWidget(b);
@@ -79,25 +79,25 @@ public class FriendsScreen extends Screen {
         } else {
             String slug = LinkClient.packSlugOf(Minecraft.getInstance().gameDirectory.toPath());
             boolean known = slug != null && s.packs.stream().anyMatch(p -> slug.equals(p.slug));
-            Component sub = known ? Component.translatable("mcserverlink.host.can_host", nz(s.packTitle(slug)))
-                    : Component.translatable("mcserverlink.host.unknown_pack");
-            addRow(y, 0xFF888888, Component.translatable("mcserverlink.host.nobody"), sub, placers, ry -> {
+            Component sub = known ? Component.translatable("mono.host.can_host", nz(s.packTitle(slug)))
+                    : Component.translatable("mono.host.unknown_pack");
+            addRow(y, 0xFF888888, Component.translatable("mono.host.nobody"), sub, placers, ry -> {
                 if (!known) return;
-                Button b = Button.builder(Component.translatable(LinkMod.joinOwnServerWhenReady ? "mcserverlink.button.starting" : "mcserverlink.button.host"),
+                Button b = Button.builder(Component.translatable(MonoClient.joinOwnServerWhenReady ? "mono.button.starting" : "mono.button.host"),
                         x -> act(link.host(slug), ok -> {
-                            LinkMod.joinOwnServerWhenReady = true;
-                            say(Component.translatable("mcserverlink.msg.hosting"), 0xFF55FF55);
+                            MonoClient.joinOwnServerWhenReady = true;
+                            say(Component.translatable("mono.msg.hosting"), 0xFF55FF55);
                         })).bounds(right - 62, ry + 2, 60, 20).build();
-                b.active = !LinkMod.joinOwnServerWhenReady;
+                b.active = !MonoClient.joinOwnServerWhenReady;
                 addRenderableWidget(b);
             });
         }
 
         // --- invites
         for (LinkStatus.Invite inv : s.invites) {
-            addRow(y, 0xFFFFAA00, Component.translatable("mcserverlink.invite.title", inv.from),
+            addRow(y, 0xFFFFAA00, Component.translatable("mono.invite.title", inv.from),
                     Component.literal(nz(inv.packTitle)), placers, ry -> {
-                        addRenderableWidget(Button.builder(Component.translatable("mcserverlink.button.join"), x -> {
+                        addRenderableWidget(Button.builder(Component.translatable("mono.button.join"), x -> {
                             link.dismissInvite(inv.id);
                             Joiner.join(inv.address, inv.packTitle);
                         }).bounds(right - 86, ry + 2, 60, 20).build());
@@ -108,8 +108,8 @@ public class FriendsScreen extends Screen {
 
         // --- friends
         if (s.friends.isEmpty()) {
-            addRow(y, 0xFF888888, Component.translatable("mcserverlink.friends.none"),
-                    Component.translatable("mcserverlink.friends.none_sub"), placers, ry -> {});
+            addRow(y, 0xFF888888, Component.translatable("mono.friends.none"),
+                    Component.translatable("mono.friends.none_sub"), placers, ry -> {});
         }
         for (LinkStatus.Friend f : s.friends) {
             Component sub = Component.literal(nz(f.activity));
@@ -118,13 +118,13 @@ public class FriendsScreen extends Screen {
                 boolean canInvite = h != null && f.hasApp && f.ip != null && !f.isHost
                         && (f.mcName == null || h.players.stream().noneMatch(p -> p.equalsIgnoreCase(f.mcName)));
                 if (canInvite) {
-                    addRenderableWidget(Button.builder(Component.translatable("mcserverlink.button.invite"),
-                            x -> act(link.invite(f.ip), ok -> say(Component.translatable("mcserverlink.msg.invited", f.label()), 0xFF55FF55)))
+                    addRenderableWidget(Button.builder(Component.translatable("mono.button.invite"),
+                            x -> act(link.invite(f.ip), ok -> say(Component.translatable("mono.msg.invited", f.label()), 0xFF55FF55)))
                             .bounds(bx, ry + 2, 60, 20).build());
                     bx -= 64;
                 }
                 if (h != null && h.you && f.hasApp && f.ip != null) {
-                    addRenderableWidget(Button.builder(Component.translatable("mcserverlink.button.pass_host"), x -> confirmHandOff(f))
+                    addRenderableWidget(Button.builder(Component.translatable("mono.button.pass_host"), x -> confirmHandOff(f))
                             .bounds(bx, ry + 2, 60, 20).build());
                 }
             });
@@ -153,13 +153,13 @@ public class FriendsScreen extends Screen {
         Minecraft mc = Minecraft.getInstance();
         mc.setScreen(new ConfirmScreen(yes -> {
             mc.setScreen(this);
-            if (yes) act(LinkClient.get().handOff(f.ip), ok -> say(Component.translatable("mcserverlink.msg.passed", f.label()), 0xFF55FF55));
-        }, Component.translatable("mcserverlink.confirm.pass_title", f.label()),
-                Component.translatable("mcserverlink.confirm.pass_body", f.label())));
+            if (yes) act(LinkClient.get().handOff(f.ip), ok -> say(Component.translatable("mono.msg.passed", f.label()), 0xFF55FF55));
+        }, Component.translatable("mono.confirm.pass_title", f.label()),
+                Component.translatable("mono.confirm.pass_body", f.label())));
     }
 
     private void act(CompletableFuture<LinkClient.Result> f, java.util.function.Consumer<LinkClient.Result> onOk) {
-        say(Component.translatable("mcserverlink.msg.working"), 0xFFAAAAAA);
+        say(Component.translatable("mono.msg.working"), 0xFFAAAAAA);
         f.thenAccept(r -> Minecraft.getInstance().execute(() -> {
             if (r.ok()) {
                 message = null;
@@ -204,13 +204,13 @@ public class FriendsScreen extends Screen {
         LinkClient link = LinkClient.get();
         LinkStatus s = link.status();
         if (!link.reachable() || s == null) {
-            g.drawCenteredString(font, Component.translatable("mcserverlink.offline.title"), width / 2, height / 2 - 16, 0xFFFF5555);
-            g.drawCenteredString(font, Component.translatable("mcserverlink.offline.body"), width / 2, height / 2, 0xFFAAAAAA);
+            g.drawCenteredString(font, Component.translatable("mono.offline.title"), width / 2, height / 2 - 16, 0xFFFF5555);
+            g.drawCenteredString(font, Component.translatable("mono.offline.body"), width / 2, height / 2, 0xFFAAAAAA);
             return;
         }
         Component me = s.me != null && s.me.mcName != null
-                ? Component.translatable(s.me.tailscale ? "mcserverlink.me" : "mcserverlink.me_no_tailscale", s.me.mcName)
-                : Component.translatable("mcserverlink.me_unknown");
+                ? Component.translatable(s.me.tailscale ? "mono.me" : "mono.me_no_tailscale", s.me.mcName)
+                : Component.translatable("mono.me_unknown");
         g.drawCenteredString(font, me, width / 2, 24, s.me != null && s.me.tailscale ? 0xFFAAAAAA : 0xFFFFAA00);
 
         for (Row r : rows) {

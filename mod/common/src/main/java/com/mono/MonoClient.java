@@ -1,4 +1,4 @@
-package com.mcserver.link;
+package com.mono;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
@@ -12,7 +12,6 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -24,12 +23,12 @@ import java.util.function.Consumer;
  * Everything the mod does, independent of the mod loader. Each loader's entry
  * point registers {@link #FRIENDS_KEY} and forwards client ticks and screen inits here.
  */
-public final class LinkMod {
-    public static final String MOD_ID = "mcserverlink";
-    public static final Logger LOG = LoggerFactory.getLogger("MCserver Link");
+public final class MonoClient {
+    public static final String MOD_ID = Mono.MOD_ID;
+    public static final Logger LOG = Mono.LOG;
 
     public static final KeyMapping FRIENDS_KEY = new KeyMapping(
-            "key.mcserverlink.friends", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G, "key.categories.mcserverlink");
+            "key.mono.friends", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G, "key.categories.mono");
 
     // Separate toast slots so an invite doesn't replace a "came online" pop-up.
     static final SystemToast.SystemToastId TOAST_FRIEND = new SystemToast.SystemToastId(5000L);
@@ -45,7 +44,7 @@ public final class LinkMod {
     private static boolean started;
     private static LinkStatus previous;
 
-    private LinkMod() {}
+    private MonoClient() {}
 
     /** Call once from the loader's client setup. */
     public static void init() {
@@ -55,12 +54,8 @@ public final class LinkMod {
         LinkClient.get().start();
     }
 
-    // Dev-only self test (-Dmcserverlink.selftest=1): opens the Friends screen, saves a screenshot, quits.
-    private static final boolean SELF_TEST = System.getProperty("mcserverlink.selftest") != null;
-    private static int selfTestTicks;
-
     public static void onClientTick(Minecraft mc) {
-        if (SELF_TEST) selfTest(mc);
+        SelfTest.tick(mc);
         while (FRIENDS_KEY.consumeClick()) {
             if (mc.screen == null) mc.setScreen(new FriendsScreen(null));
         }
@@ -71,22 +66,11 @@ public final class LinkMod {
         }
     }
 
-    private static void selfTest(Minecraft mc) {
-        if (mc.screen instanceof TitleScreen && selfTestTicks == 0) { selfTestTicks = 1; return; }
-        if (selfTestTicks == 0) return;
-        selfTestTicks++;
-        if (selfTestTicks == 40) mc.setScreen(new FriendsScreen(mc.screen));
-        if (selfTestTicks == 140) {
-            net.minecraft.client.Screenshot.grab(mc.gameDirectory, "mcserverlink-selftest.png", mc.getMainRenderTarget(), m -> LOG.info("Self test: {}", m.getString()));
-        }
-        if (selfTestTicks == 160) mc.stop();
-    }
-
     /** Adds a Friends button to the title and pause menus. */
     public static void onScreenInit(Screen screen, Consumer<AbstractWidget> add) {
         if (!(screen instanceof TitleScreen) && !(screen instanceof PauseScreen)) return;
         if (screen instanceof PauseScreen p && !p.showsPauseMenu()) return;
-        add.accept(Button.builder(Component.translatable("mcserverlink.button.friends"),
+        add.accept(Button.builder(Component.translatable("mono.button.friends"),
                         b -> Minecraft.getInstance().setScreen(new FriendsScreen(screen)))
                 .bounds(6, 6, 70, 20)
                 .build());
@@ -112,19 +96,19 @@ public final class LinkMod {
             LinkStatus.Friend b = before.get(f.ip);
             if (b == null) continue;
             if (!b.hasApp && f.hasApp) {
-                toast(mc, TOAST_FRIEND, Component.translatable("mcserverlink.toast.online", f.label()), Component.literal(f.activity == null ? "" : f.activity));
+                toast(mc, TOAST_FRIEND, Component.translatable("mono.toast.online", f.label()), Component.literal(f.activity == null ? "" : f.activity));
             }
             if (!"Hosting".equals(b.kind) && "Hosting".equals(f.kind)) {
-                toast(mc, TOAST_HOST, Component.translatable("mcserverlink.toast.hosting", f.label()),
-                        Component.translatable("mcserverlink.toast.press_key", FRIENDS_KEY.getTranslatedKeyMessage()));
+                toast(mc, TOAST_HOST, Component.translatable("mono.toast.hosting", f.label()),
+                        Component.translatable("mono.toast.press_key", FRIENDS_KEY.getTranslatedKeyMessage()));
             }
         }
         Set<String> seen = new HashSet<>();
         for (LinkStatus.Invite i : old.invites) seen.add(i.id);
         for (LinkStatus.Invite i : s.invites) {
             if (seen.contains(i.id)) continue;
-            toast(mc, TOAST_INVITE, Component.translatable("mcserverlink.toast.invite", i.from, i.packTitle == null ? "" : i.packTitle),
-                    Component.translatable("mcserverlink.toast.press_key", FRIENDS_KEY.getTranslatedKeyMessage()));
+            toast(mc, TOAST_INVITE, Component.translatable("mono.toast.invite", i.from, i.packTitle == null ? "" : i.packTitle),
+                    Component.translatable("mono.toast.press_key", FRIENDS_KEY.getTranslatedKeyMessage()));
         }
     }
 
@@ -134,7 +118,7 @@ public final class LinkMod {
         if (joinOwnServerWhenReady && h != null && h.you && h.ready) {
             joinOwnServerWhenReady = false;
             if (mc.level == null || !Joiner.isOn(h.address)) {
-                toast(mc, TOAST_HOST, Component.translatable("mcserverlink.toast.ready"), Component.literal(h.packTitle == null ? "" : h.packTitle));
+                toast(mc, TOAST_HOST, Component.translatable("mono.toast.ready"), Component.literal(h.packTitle == null ? "" : h.packTitle));
                 Joiner.join(h.address, h.packTitle);
             }
             return;
@@ -146,12 +130,12 @@ public final class LinkMod {
         if (wasOnOld && (h == null || !sameHost(oh, h))) {
             followHostIp = oh.ip != null ? oh.ip : "?";   // remember where we came from
             followUntil = System.currentTimeMillis() + 15 * 60_000L;
-            toast(mc, TOAST_HOST, Component.translatable("mcserverlink.toast.host_moving"), Component.translatable("mcserverlink.toast.host_moving_body"));
+            toast(mc, TOAST_HOST, Component.translatable("mono.toast.host_moving"), Component.translatable("mono.toast.host_moving_body"));
         }
         if (followHostIp != null && System.currentTimeMillis() > followUntil) followHostIp = null;
         if (followHostIp != null && h != null && h.ready && !followHostIp.equals(h.ip) && mc.level == null) {
             followHostIp = null;
-            toast(mc, TOAST_HOST, Component.translatable("mcserverlink.toast.rejoining", h.you ? Component.translatable("mcserverlink.you") : Component.literal(h.name)),
+            toast(mc, TOAST_HOST, Component.translatable("mono.toast.rejoining", h.you ? Component.translatable("mono.you") : Component.literal(h.name)),
                     Component.literal(h.packTitle == null ? "" : h.packTitle));
             Joiner.join(h.address, h.packTitle);
         }

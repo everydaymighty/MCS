@@ -20,8 +20,8 @@ neoForge {
         }
         client {
             client()
-            // ./gradlew :neoforge:runClient -Pselftest  opens the Friends screen, screenshots it and quits
-            if (project.hasProperty('selftest')) systemProperty('mcserverlink.selftest', '1')
+            // ./gradlew :neoforge:runClient -Pselftest=lobby (or =friends): scripted check with screenshots, then quits
+            if (project.hasProperty('selftest')) systemProperty('mono.selftest', project.property('selftest'))
         }
     }
     mods {

@@ -1,4 +1,4 @@
-package com.mcserver.link;
+package com.mono;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConnectScreen;

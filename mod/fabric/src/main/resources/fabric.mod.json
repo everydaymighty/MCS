@@ -6,9 +6,10 @@
     "description": "${description}",
     "authors": ["${mod_author}"],
     "license": "${license}",
-    "environment": "client",
+    "environment": "*",
     "entrypoints": {
-        "client": ["com.mcserver.link.fabric.McserverLinkFabric"]
+        "main": ["com.mono.fabric.MonoFabric"],
+        "client": ["com.mono.fabric.MonoFabricClient"]
     },
     "depends": {
         "fabricloader": ">=0.15.0",

@@ -22,7 +22,7 @@ public class AppCore
     public MinecraftServer Server { get; } = new();
     public Settings Settings { get; } = Settings.Load();
     public PackSync PackSync { get; } = new();
-    /// <summary>Local API for the MCserver Link game mod (127.0.0.1:25583).</summary>
+    /// <summary>Local API for the Mono game mod (127.0.0.1:25583).</summary>
     public LocalLink? Link { get; private set; }
     public List<PackOffer> PackOffers { get; private set; } = new();
     public event Action? PacksChanged;
@@ -70,7 +70,7 @@ public class AppCore
         Link = new LocalLink(this, Note);
         Handoff.ExtraMessage = Link.HandlePeerMessage;
         try { Link.Start(); }
-        catch { Note("Game link unavailable", $"Port {LocalLink.Port} is in use by another program, so the MCserver Link mod can't reach this app.", "bad"); }
+        catch { Note("Game link unavailable", $"Port {LocalLink.Port} is in use by another program, so the Mono mod can't reach this app.", "bad"); }
 
         WorldSync.Received += slug => _ = OnWorldReceivedAsync(slug);
         WorldSync.ProgressChanged += (s, p, d) => WorldProgress?.Invoke(s, p, d);

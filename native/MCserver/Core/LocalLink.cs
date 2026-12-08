@@ -8,7 +8,7 @@ namespace MCserver.Core;
 public record GameInvite(string Id, string From, string FromIp, string? PackSlug, string? PackTitle, string Address, DateTimeOffset At);
 
 /// <summary>
-/// The link between MCserver and the MCserver Link game mod: a tiny JSON-over-HTTP
+/// The link between MCserver and the Mono game mod: a tiny JSON-over-HTTP
 /// API on 127.0.0.1:25583, reachable only from this PC.
 ///
 ///   GET  /v1/status          me, host, friends, invites, packs
