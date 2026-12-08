@@ -30,6 +30,12 @@ public class Settings
     public bool AutoPassHost { get; set; } = true;
     /// <summary>Tailscale API key for making invites, encrypted for this Windows user (see TailscaleInvites).</summary>
     public string? TailscaleKey { get; set; }
+    /// <summary>Friends added by hand (a Tailscale IP or name), for PCs that don't show up by themselves, like a shared machine.</summary>
+    public List<string> ManualFriends { get; set; } = new();
+    /// <summary>Approve friends waiting on Tailscale by themselves (needs the owner's key).</summary>
+    public bool AutoApproveFriends { get; set; } = true;
+    /// <summary>Join codes already used or made here (short hashes, never the codes), so the clipboard prompt asks once.</summary>
+    public List<string> SeenJoinCodes { get; set; } = new();
     [System.Text.Json.Serialization.JsonIgnore]
     public int? MemoryMb => MemoryGb is int g && g > 0 ? g * 1024 : null;
 

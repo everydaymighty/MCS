@@ -679,21 +679,33 @@ public class FmApi
         return _vm.SaveInviteKey(key) ? Ok() : Fail("That isn't a Tailscale access key (it starts with tskey-api-).");
     }
 
-    /// <summary>{ "email"?: "..." } â†’ { link, message }. With an email, Tailscale emails the invite too.</summary>
+    /// <summary>
+    /// { "email"?: "..." } → { code?, link?, message }. No email: a join code (one PC, 7 days) and the
+    /// message to paste to the friend. With an email: the old Tailscale user invite, emailed by Tailscale.
+    /// </summary>
     async Task<JsonObject> FriendsInviteAsync(JsonObject b)
     {
         if (!_vm.HasInviteKey) return Fail("Paste a Tailscale access key once first (friends/key).");
-        _vm.InviteEmail = ((string?)b["email"] ?? "").Trim();
-        var link = await _vm.MakeInvite();
-        return link is null ? Fail(_lastError?.message ?? "Couldn't make an invite.")
-            : new JsonObject { ["ok"] = true, ["link"] = link, ["message"] = MainViewModel.InviteMessage(link) };
+        var email = ((string?)b["email"] ?? "").Trim();
+        if (email.Length > 0)
+        {
+            _vm.InviteEmail = email;
+            var link = await _vm.SendEmailInvite();
+            return link is null ? Fail(_lastError?.message ?? "Couldn't make an invite.")
+                : new JsonObject { ["ok"] = true, ["link"] = link, ["message"] = MainViewModel.InviteMessage(link) };
+        }
+        var message = await _vm.MakeInvite();
+        return message is null ? Fail(_lastError?.message ?? "Couldn't make an invite.")
+            : new JsonObject { ["ok"] = true, ["code"] = TailscaleInvites.JoinPrefix + TailscaleInvites.ParseJoinCode(message), ["message"] = message };
     }
 
+    /// <summary>{ "link": "..." } or { "code": "..." }: a friend's join code (or whole message), or an old invite link.</summary>
     async Task<JsonObject> FriendsJoinAsync(JsonObject b)
     {
-        var link = (string?)b["link"];
-        if (!TailscaleInvites.IsInviteLink(link)) return Fail("That isn't a Tailscale invite link.");
-        _vm.JoinLink = link!;
+        var text = (string?)b["code"] ?? (string?)b["link"];
+        if (TailscaleInvites.ParseJoinCode(text) is null && !TailscaleInvites.IsInviteLink(text))
+            return Fail("That isn't an MCserver join code or a Tailscale invite link.");
+        _vm.JoinLink = text!;
         await _vm.JoinInvite();
         return Ok();
     }

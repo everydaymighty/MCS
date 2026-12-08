@@ -53,7 +53,7 @@ public class AppCore
             Settings.Save();
         }
 
-        Handoff.PeerProvider = async () => (await Core.Tailscale.QueryAsync()).peers;
+        Handoff.PeerProvider = async () => await WithManualAsync((await Core.Tailscale.QueryAsync()).peers);
         Handoff.IncomingHandoff = OnIncomingHandoffAsync;
         Handoff.PresenceProvider = BuildPresence;
         Handoff.HostChanged += () => NetworkChanged?.Invoke();
@@ -104,10 +104,10 @@ public class AppCore
 
     public async Task PollAsync()
     {
-        var (status, peers) = await Core.Tailscale.QueryAsync();
+        var (status, tsPeers) = await Core.Tailscale.QueryAsync();
         Tailscale = status;
         Handoff.SelfIp = status.Ip;
-        _peers = peers;
+        var peers = await WithManualAsync(tsPeers);
         GameTitle = MinecraftClient.RunningGameTitle();
 
         var online = peers.Where(p => p.Online && p.Ip is not null).ToList();
@@ -118,6 +118,9 @@ public class AppCore
             return (peer: p, who: await who, pres: await pres);
         }));
 
+        // A hand-added friend counts as online when their MCserver answered.
+        peers = peers.Select(p => p.Manual ? p with { Online = results.Any(r => r.peer.Ip == p.Ip && (r.pres is not null || r.who is not null)) } : p).ToList();
+        _peers = peers;
         lock (_presence)
         {
             _presence.Clear();
@@ -128,6 +131,68 @@ public class AppCore
         RebuildPackOffers();
         NetworkChanged?.Invoke();
         _ = AutoUpdatePacksAsync();
+    }
+
+    /// <summary>
+    /// Tailscale's peers plus the friends added by hand that Tailscale doesn't list
+    /// (a shared machine, say). Hand-added ones start as online so they get asked for presence.
+    /// </summary>
+    async Task<List<Peer>> WithManualAsync(List<Peer> peers)
+    {
+        var list = new List<Peer>(peers);
+        foreach (var entry in Settings.ManualFriends.ToList())
+        {
+            if (Core.Tailscale.MatchPeer(entry, peers) is not null) continue;   // listed anyway
+            var ip = await ResolveFriendAsync(entry);
+            if (ip is null || ip == Tailscale.Ip || list.Any(p => p.Ip == ip)) continue;
+            list.Add(new Peer(entry, ip, true, null, null, Manual: true));
+        }
+        return list;
+    }
+
+    /// <summary>A Tailscale address for what was typed: the IP itself, or a name MagicDNS knows. Only 100.64/10 and Tailscale's IPv6 count.</summary>
+    public static async Task<string?> ResolveFriendAsync(string typed)
+    {
+        typed = typed.Trim().TrimEnd('.');
+        if (typed.Length is 0 or > 253) return null;
+        if (System.Net.IPAddress.TryParse(typed, out var a))
+            return SafePath.IsTrustedPeer(typed) && !System.Net.IPAddress.IsLoopback(a) ? a.ToString() : null;
+        if (!System.Text.RegularExpressions.Regex.IsMatch(typed, @"^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$")) return null;
+        try
+        {
+            using var cts = new CancellationTokenSource(3000);
+            var addrs = await System.Net.Dns.GetHostAddressesAsync(typed, cts.Token);
+            return addrs.Select(x => x.IsIPv4MappedToIPv6 ? x.MapToIPv4() : x)
+                .FirstOrDefault(x => !System.Net.IPAddress.IsLoopback(x) && SafePath.IsTrustedPeer(x.ToString()))?.ToString();
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Add a friend by Tailscale IP or name. Returns null when added, else why not.</summary>
+    public async Task<string?> AddManualFriendAsync(string typed)
+    {
+        typed = typed.Trim().TrimEnd('.');
+        if (typed.Length == 0) return "Type their Tailscale IP (100.x.y.z) or PC name.";
+        if (Core.Tailscale.MatchPeer(typed, _peers.Where(p => !p.Manual)) is { } known)
+            return $"{known.Name} is already on your network, so they're in your list already.";
+        var ip = await ResolveFriendAsync(typed);
+        if (ip is null)
+            return "That isn't a Tailscale address MCserver can reach. Ask them for the 100.x.y.z address shown at the bottom of Add a friend in their MCserver.";
+        if (ip == Tailscale.Ip) return "That's this PC.";
+        if (Settings.ManualFriends.Any(f => string.Equals(f, typed, StringComparison.OrdinalIgnoreCase)))
+            return "They're in your list already.";
+        Settings.ManualFriends.Add(typed);
+        Settings.Save();
+        await PollAsync();
+        return null;
+    }
+
+    public void RemoveManualFriend(string entry)
+    {
+        Settings.ManualFriends.RemoveAll(f => string.Equals(f, entry, StringComparison.OrdinalIgnoreCase));
+        Settings.Save();
+        _peers = _peers.Where(p => !(p.Manual && string.Equals(p.Name, entry, StringComparison.OrdinalIgnoreCase))).ToList();
+        RebuildFriends(); NetworkChanged?.Invoke();
     }
 
     void RebuildFriends()

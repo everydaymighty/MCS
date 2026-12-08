@@ -221,6 +221,40 @@ Check("loopback trusted", SafePath.IsTrustedPeer("127.0.0.1"));
 Check("LAN ip refused", !SafePath.IsTrustedPeer("192.168.1.5"));
 Check("100.128 refused", !SafePath.IsTrustedPeer("100.128.0.1"));
 
+// Joining a friend's network
+Check("owner: personal tailnet", Tailscale.LooksLikeOwner(new TailscaleStatus(true, true, "100.1.1.1", "pc", "bob@gmail.com", "bob@gmail.com")));
+Check("friend on someone else's tailnet", !Tailscale.LooksLikeOwner(new TailscaleStatus(true, true, "100.1.1.2", "pc", "logan@gmail.com", "bob@gmail.com")));
+Check("company tailnet counts as owner", Tailscale.LooksLikeOwner(new TailscaleStatus(true, true, null, null, "a@example.com", "example.com")));
+Check("unknown tailnet counts as owner", Tailscale.LooksLikeOwner(new TailscaleStatus(true, true, null, null, "a@example.com", null)));
+{
+    var peers = new List<Peer> { new("logan-pc", "100.90.1.2", true, "windows", "logan-pc.tail1234.ts.net") };
+    Check("match peer by ip", Tailscale.MatchPeer("100.90.1.2", peers) is not null);
+    Check("match peer by name", Tailscale.MatchPeer("LOGAN-PC", peers) is not null);
+    Check("match peer by magicdns", Tailscale.MatchPeer("logan-pc.tail1234.ts.net.", peers) is not null);
+    Check("no match for stranger", Tailscale.MatchPeer("other", peers) is null);
+    Check("add by tailscale ip", AppCore.ResolveFriendAsync(" 100.90.1.3 ").Result == "100.90.1.3");
+    Check("add by LAN ip refused", AppCore.ResolveFriendAsync("192.168.1.5").Result is null);
+    Check("add by loopback refused", AppCore.ResolveFriendAsync("127.0.0.1").Result is null);
+    Check("add by odd name refused", AppCore.ResolveFriendAsync("a b/../c").Result is null);
+}
+
+// Join codes
+{
+    const string k = "tskey-auth-kAbCdEf1234CNTRL-0123456789abcdefABCDEF";
+    var msg = TailscaleInvites.JoinMessage(k, "https://praeco.site/download/MCserver-0.9.4.exe");
+    Check("join code found in the whole message", TailscaleInvites.ParseJoinCode(msg) == k);
+    Check("join code with prefix", TailscaleInvites.ParseJoinCode("hey mcserver-join:" + k + " thanks") == k);
+    Check("bare join code", TailscaleInvites.ParseJoinCode(k) == k);
+    Check("no code in junk", TailscaleInvites.ParseJoinCode("join my server at 100.1.2.3!") is null);
+    Check("no code in empty", TailscaleInvites.ParseJoinCode("") is null && TailscaleInvites.ParseJoinCode(null) is null);
+    Check("api key is not a join code", TailscaleInvites.ParseJoinCode("tskey-api-kAbCdEf1234CNTRL-0123456789") is null);
+    Check("too short refused", TailscaleInvites.ParseJoinCode("tskey-auth-abc") is null);
+    Check("glued to other text refused", TailscaleInvites.ParseJoinCode("xtskey-auth-kAbCdEf1234CNTRL-0123") is null);
+    Check("odd characters end the code", TailscaleInvites.ParseJoinCode("tskey-auth-kAbCdEf1234CNTRL;rm -rf") == "tskey-auth-kAbCdEf1234CNTRL");
+    Check("key regex", TailscaleInvites.IsAuthKey(k) && !TailscaleInvites.IsAuthKey(k + " ") && !TailscaleInvites.IsAuthKey("tskey-auth-" + new string('a', 201)));
+    Check("code id is a short hash, not the key", TailscaleInvites.CodeId(k).Length == 16 && !k.Contains(TailscaleInvites.CodeId(k)));
+}
+
 // Packs
 Check("neoforge 21.1.77 → 1.21.1", Packs.McVersionFromNeoForge("21.1.77") == "1.21.1");
 Check("neoforge 21.0.1 → 1.21", Packs.McVersionFromNeoForge("21.0.1") == "1.21");
@@ -320,39 +354,46 @@ Check("zip-slip left nothing", !File.Exists(Path.Combine(tmp, "evil.txt")));
 Check("0.7.0 newer than 0.6.0", AppCore.IsNewer("v0.7.0", "0.6.0"));
 Check("0.6.0 not newer than 0.7.0", !AppCore.IsNewer("v0.6.0", "0.7.0"));
 
-// Handoff + world sync, C# to C#, over loopback
-var h1 = new Handoff();
-var ws1 = new WorldSync();
-var receivedSlug = "";
-ws1.Received += s => receivedSlug = s;
-h1.IncomingHandoff = msg =>
+// Handoff + world sync, C# to C#, over loopback.
+// Skipped (and said so) when a real MCserver on this PC already holds the coordination port.
+static bool PortFree(int port) { try { var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.IPv6Any, port); l.Server.DualMode = true; l.Start(); l.Stop(); return true; } catch { return false; } }
+if (!PortFree(Handoff.CoordPort) || !PortFree(WorldSync.Port))
+    Console.WriteLine($"SKIP handoff/world sync over loopback: port {Handoff.CoordPort} or {WorldSync.Port} is in use (MCserver running?)");
+else
 {
-    ws1.ExpectWorld((string)msg["remoteIp"]!, (string)msg["packSlug"]!);
-    return Task.FromResult((true, new System.Text.Json.Nodes.JsonObject { ["worldSyncPort"] = WorldSync.Port }));
-};
-h1.PresenceProvider = () => new() { ["mcName"] = "Steve" };
-h1.Start();
-ws1.StartReceiver();
+    var h1 = new Handoff();
+    var ws1 = new WorldSync();
+    var receivedSlug = "";
+    ws1.Received += s => receivedSlug = s;
+    h1.IncomingHandoff = msg =>
+    {
+        ws1.ExpectWorld((string)msg["remoteIp"]!, (string)msg["packSlug"]!);
+        return Task.FromResult((true, new System.Text.Json.Nodes.JsonObject { ["worldSyncPort"] = WorldSync.Port }));
+    };
+    h1.PresenceProvider = () => new() { ["mcName"] = "Steve" };
+    h1.Start();
+    ws1.StartReceiver();
 
-var pres = await Handoff.SendAsync("127.0.0.1", new() { ["type"] = "PRESENCE" });
-Check("presence answers", (string?)pres?["mcName"] == "Steve");
-var who = await Handoff.SendAsync("127.0.0.1", new() { ["type"] = "WHO_IS_HOST" });
-Check("who is host: nobody", (bool?)who?["isHost"] == false);
+    var pres = await Handoff.SendAsync("127.0.0.1", new() { ["type"] = "PRESENCE" });
+    Check("presence answers", (string?)pres?["mcName"] == "Steve");
+    var who = await Handoff.SendAsync("127.0.0.1", new() { ["type"] = "WHO_IS_HOST" });
+    Check("who is host: nobody", (bool?)who?["isHost"] == false);
 
-var packWorld = Path.Combine(Paths.Packs, "loop", "world");
-Directory.CreateDirectory(packWorld);
-File.WriteAllText(Path.Combine(packWorld, "level.dat"), "v1");
-var refusedUnasked = Throws(() => ws1.SendToAsync("127.0.0.1", "loop").GetAwaiter().GetResult());
-Check("unrequested world refused", refusedUnasked);
-var ack = await h1.RequestHandoffAsync("127.0.0.1", "loop", "me", "100.64.9.9");
-Check("handoff accepted", (bool?)ack?["accepted"] == true);
-File.WriteAllText(Path.Combine(packWorld, "level.dat"), "v2");
-await ws1.SendToAsync("127.0.0.1", "loop");
-await Task.Delay(300);
-Check("world received", receivedSlug == "loop");
-Check("world contents arrived", File.ReadAllText(Path.Combine(packWorld, "level.dat")) == "v2");
-Check("old world kept", Directory.Exists(Path.Combine(Paths.Packs, "loop", "world.previous")));
-h1.Stop(); ws1.StopReceiver();
+    var packWorld = Path.Combine(Paths.Packs, "loop", "world");
+    Directory.CreateDirectory(packWorld);
+    File.WriteAllText(Path.Combine(packWorld, "level.dat"), "v1");
+    var refusedUnasked = Throws(() => ws1.SendToAsync("127.0.0.1", "loop").GetAwaiter().GetResult());
+    Check("unrequested world refused", refusedUnasked);
+    var ack = await h1.RequestHandoffAsync("127.0.0.1", "loop", "me", "100.64.9.9");
+    Check("handoff accepted", (bool?)ack?["accepted"] == true);
+    File.WriteAllText(Path.Combine(packWorld, "level.dat"), "v2");
+    await ws1.SendToAsync("127.0.0.1", "loop");
+    await Task.Delay(300);
+    Check("world received", receivedSlug == "loop");
+    Check("world contents arrived", File.ReadAllText(Path.Combine(packWorld, "level.dat")) == "v2");
+    Check("old world kept", Directory.Exists(Path.Combine(Paths.Packs, "loop", "world.previous")));
+    h1.Stop(); ws1.StopReceiver();
+}
 
 // Join/leave tracking
 var srv = new MinecraftServer();
@@ -366,6 +407,10 @@ Check("players tracked", string.Join(",", srv.Players) == "Bob");
 Check("describe game", MinecraftClient.DescribeGame("Minecraft* 1.21.1 - Multiplayer (3rd-party Server)") == "Minecraft 1.21.1 · Multiplayer");
 
 // LocalLink v2 (FM): routed to the hook with the query parsed, same safety rules as v1.
+static bool LoopbackFree(int port) { try { var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port); l.Start(); l.Stop(); return true; } catch { return false; } }
+if (!LoopbackFree(LocalLink.Port))
+    Console.WriteLine($"SKIP LocalLink over loopback: port {LocalLink.Port} is in use (MCserver running?)");
+else
 {
     var core = new AppCore();
     var link = new LocalLink(core, (_, _, _) => { });
@@ -500,17 +545,17 @@ Check("describe game", MinecraftClient.DescribeGame("Minecraft* 1.21.1 - Multipl
 {
     System.Text.Json.Nodes.JsonNode M(string v, string url, string sha = "179a42060a06a3d72860c4991ee52006310d82e66ae0683f365b8bdd1f08d094", long size = 74677960) =>
         new System.Text.Json.Nodes.JsonObject { ["version"] = v, ["url"] = url, ["sha256"] = sha, ["size"] = size };
-    var good = AppUpdate.ParseManifest(M("9.9.9", "https://praeco.site/download/MCserver-9.9.9.exe"), "0.9.3");
+    var good = AppUpdate.ParseManifest(M("9.9.9", "https://praeco.site/download/MCserver-9.9.9.exe"), "0.9.4");
     Check("manifest: newer version offered", good is { Version: "9.9.9", Size: 74677960 });
-    Check("manifest: same or older ignored", AppUpdate.ParseManifest(M("0.9.1", "https://praeco.site/download/MCserver-0.9.1.exe"), "0.9.3") is null);
-    Check("manifest: other hosts refused", AppUpdate.ParseManifest(M("9.9.9", "https://evil.example/download/MCserver.exe"), "0.9.3") is null
-        && AppUpdate.ParseManifest(M("9.9.9", "https://praeco.site.evil.example/download/MCserver.exe"), "0.9.3") is null
-        && AppUpdate.ParseManifest(M("9.9.9", "http://praeco.site/download/MCserver.exe"), "0.9.3") is null);
-    Check("manifest: only files straight under /download/", AppUpdate.ParseManifest(M("9.9.9", "https://praeco.site/download/../x/MCserver.exe"), "0.9.3") is null
-        && AppUpdate.ParseManifest(M("9.9.9", "https://praeco.site/other/MCserver.exe"), "0.9.3") is null);
-    Check("manifest: needs a real sha256 and size", AppUpdate.ParseManifest(M("9.9.9", "https://praeco.site/download/MCserver.exe", sha: "abc"), "0.9.3") is null
-        && AppUpdate.ParseManifest(M("9.9.9", "https://praeco.site/download/MCserver.exe", size: 0), "0.9.3") is null);
-    Check("manifest: odd versions ignored", AppUpdate.ParseManifest(M("10", "https://praeco.site/download/MCserver.exe"), "0.9.3") is null);
+    Check("manifest: same or older ignored", AppUpdate.ParseManifest(M("0.9.1", "https://praeco.site/download/MCserver-0.9.1.exe"), "0.9.4") is null);
+    Check("manifest: other hosts refused", AppUpdate.ParseManifest(M("9.9.9", "https://evil.example/download/MCserver.exe"), "0.9.4") is null
+        && AppUpdate.ParseManifest(M("9.9.9", "https://praeco.site.evil.example/download/MCserver.exe"), "0.9.4") is null
+        && AppUpdate.ParseManifest(M("9.9.9", "http://praeco.site/download/MCserver.exe"), "0.9.4") is null);
+    Check("manifest: only files straight under /download/", AppUpdate.ParseManifest(M("9.9.9", "https://praeco.site/download/../x/MCserver.exe"), "0.9.4") is null
+        && AppUpdate.ParseManifest(M("9.9.9", "https://praeco.site/other/MCserver.exe"), "0.9.4") is null);
+    Check("manifest: needs a real sha256 and size", AppUpdate.ParseManifest(M("9.9.9", "https://praeco.site/download/MCserver.exe", sha: "abc"), "0.9.4") is null
+        && AppUpdate.ParseManifest(M("9.9.9", "https://praeco.site/download/MCserver.exe", size: 0), "0.9.4") is null);
+    Check("manifest: odd versions ignored", AppUpdate.ParseManifest(M("10", "https://praeco.site/download/MCserver.exe"), "0.9.4") is null);
 }
 
 try { Directory.Delete(tmp, true); } catch { }

@@ -250,6 +250,65 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] bool _tailscaleInstalled;
     [ObservableProperty] bool _tailscaleOnline;
     [ObservableProperty] string _tailscaleAccount = "";
+    /// <summary>Which Tailscale network this PC is on, e.g. "On bob@gmail.com's network".</summary>
+    [ObservableProperty] string _networkLine = "";
+    /// <summary>False when this account only joined someone else's network: then it can't make invite keys.</summary>
+    [ObservableProperty] bool _isNetworkOwner = true;
+    [ObservableProperty] string _manualFriendText = "";
+    public ObservableCollection<string> ManualFriends { get; } = new();
+    /// <summary>Friends (users or their PCs) waiting for the owner to approve them on Tailscale.</summary>
+    public ObservableCollection<TailscaleInvites.Pending> PendingFriends { get; } = new();
+    public bool HasPendingFriends => PendingFriends.Count > 0;
+    DateTime _pendingChecked = DateTime.MinValue;
+    readonly HashSet<string> _pendingSeen = new();
+
+    /// <summary>With the owner's key saved, look for people waiting for approval (every 30 s, or now).</summary>
+    public async Task CheckPendingAsync(bool now = false)
+    {
+        if (!now && DateTime.UtcNow - _pendingChecked < TimeSpan.FromSeconds(30)) return;
+        _pendingChecked = DateTime.UtcNow;
+        if (TailscaleInvites.Unprotect(Core.Settings.TailscaleKey) is not { } key) { if (PendingFriends.Count > 0) { PendingFriends.Clear(); OnPropertyChanged(nameof(HasPendingFriends)); } return; }
+        List<TailscaleInvites.Pending> list;
+        try { list = await TailscaleInvites.ListPendingAsync(key); } catch { return; }
+        if (Core.Settings.AutoApproveFriends && list.Count > 0)
+        {
+            // The owner said yes to approving people they invite: approve everyone waiting.
+            var left = new List<TailscaleInvites.Pending>();
+            foreach (var p in list)
+            {
+                try
+                {
+                    await TailscaleInvites.ApproveAsync(key, p);
+                    _ui(() => Toast?.Invoke("Approved " + p.Label, "They show up in Friends once they connect.", "good"));
+                }
+                catch { left.Add(p); }
+            }
+            list = left;
+        }
+        _ui(() =>
+        {
+            PendingFriends.Clear();
+            foreach (var p in list) PendingFriends.Add(p);
+            OnPropertyChanged(nameof(HasPendingFriends));
+            foreach (var p in list.Where(p => _pendingSeen.Add(p.Kind + p.Id)))
+                Toast?.Invoke("A friend is waiting", $"{p.Label} wants to join. Approve them in Friends → Add a friend.", "info");
+        });
+    }
+
+    [RelayCommand]
+    async Task ApproveFriend(TailscaleInvites.Pending? p)
+    {
+        if (p is null || TailscaleInvites.Unprotect(Core.Settings.TailscaleKey) is not { } key) return;
+        try
+        {
+            await TailscaleInvites.ApproveAsync(key, p);
+            PendingFriends.Remove(p);
+            OnPropertyChanged(nameof(HasPendingFriends));
+            Toast?.Invoke("Approved", $"{p.Label} is in. They show up in Friends once they connect.", "good");
+            await CheckPendingAsync(now: true);
+        }
+        catch (Exception e) { Toast?.Invoke("Couldn't approve", e.Message, "bad"); }
+    }
     [ObservableProperty] string _myIp = "";
     [ObservableProperty] string _friendsSummary = "";
     public string DataFolder => Paths.Data;
@@ -267,11 +326,13 @@ public partial class MainViewModel : ObservableObject
     public void NotifyThemeChanged() { OnPropertyChanged(nameof(HasFmTheme)); OnPropertyChanged(nameof(FmThemeName)); MatchFm = Core.Settings.MatchFm; }
 
     [ObservableProperty] bool _autoPassHost = true;
+    [ObservableProperty] bool _autoApproveFriends = true;
 
     public void LoadSettingsForm()
     {
         MatchFm = Core.Settings.MatchFm;
         AutoPassHost = Core.Settings.AutoPassHost;
+        AutoApproveFriends = Core.Settings.AutoApproveFriends;
         OnPropertyChanged(nameof(HasFmTheme)); OnPropertyChanged(nameof(FmThemeName));
         SettingsName = MyName;
         MemoryGb = Core.Settings.MemoryGb ?? 0;
@@ -292,6 +353,7 @@ public partial class MainViewModel : ObservableObject
         var themeChanged = Core.Settings.MatchFm != MatchFm;
         Core.Settings.MatchFm = MatchFm;
         Core.Settings.AutoPassHost = AutoPassHost;
+        Core.Settings.AutoApproveFriends = AutoApproveFriends;
         var nameChanged = !string.Equals(n, MyName, StringComparison.Ordinal);
         Core.Settings.MinecraftName = n.Length > 0 ? n : null;
         Core.Settings.Save();
@@ -368,6 +430,16 @@ public partial class MainViewModel : ObservableObject
         TailscaleAccount = !ts.Installed ? "Not installed" : !ts.LoggedIn ? "Not signed in"
             : ts.Account is { } acc ? $"Signed in as {acc}" : "Signed in";
         MyIp = ts.Ip ?? "";
+        IsNetworkOwner = global::MCserver.Core.Tailscale.LooksLikeOwner(ts);
+        if (IsNetworkOwner && ts.LoggedIn) _ = CheckPendingAsync();
+        NetworkLine = !ts.LoggedIn || ts.Tailnet is null ? ""
+            : IsNetworkOwner ? $"On your network ({ts.Tailnet})"
+            : $"On {ts.Tailnet}'s network";
+        if (!ManualFriends.SequenceEqual(Core.Settings.ManualFriends))
+        {
+            ManualFriends.Clear();
+            foreach (var f in Core.Settings.ManualFriends) ManualFriends.Add(f);
+        }
         var fc = Core.Friends.Count;
         FriendsSummary = fc == 0 ? "Nobody else is on your network yet."
             : $"{fc} {(fc == 1 ? "device" : "devices")} on your network, {Core.Friends.Count(f => f.HasApp)} with MCserver open.";
@@ -1276,11 +1348,41 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] string _inviteLink = "";
     [ObservableProperty] string _inviteEmail = "";
     [ObservableProperty] string _joinLink = "";
-    public string InviteButtonText => InviteEmail.Trim().Length > 0 ? "Send invite" : "Make link";
-    partial void OnInviteEmailChanged(string value) => OnPropertyChanged(nameof(InviteButtonText));
+    [ObservableProperty] bool _showEmailInvite;
 
     [RelayCommand]
     static void OpenKeysPage() => Deps.OpenUrl(TailscaleInvites.KeysPage);
+
+    /// <summary>Sign in to (or switch to) a friend's Tailscale network.</summary>
+    [RelayCommand]
+    async Task SwitchNetwork()
+    {
+        if (!Core.Tailscale.Installed) { await GetTailscale(); return; }
+        var ok = await global::MCserver.Core.Tailscale.SwitchNetworkAsync(Deps.OpenUrl);
+        Toast?.Invoke(ok ? "Pick your friend's network" : "Use the Tailscale tray icon",
+            ok ? "Sign in on the page that opened and choose your friend's network. This screen updates by itself."
+               : "Click the Tailscale icon by the clock, then Switch account and pick your friend's network.", ok ? "info" : "bad");
+    }
+
+    /// <summary>Add a friend by Tailscale IP or PC name, for one who doesn't show up by themselves.</summary>
+    [RelayCommand]
+    async Task AddManualFriend()
+    {
+        var typed = ManualFriendText.Trim();
+        var why = await Core.AddManualFriendAsync(typed);
+        if (why is not null) { Toast?.Invoke("Couldn't add them", why, "bad"); return; }
+        ManualFriendText = "";
+        Refresh();
+        Toast?.Invoke("Friend added", $"{typed} is in your Friends list now. They show as online while their MCserver is open.", "good");
+    }
+
+    [RelayCommand]
+    void RemoveManualFriend(string? entry)
+    {
+        if (string.IsNullOrEmpty(entry)) return;
+        Core.RemoveManualFriend(entry);
+        Refresh();
+    }
 
     /// <summary>Save the Tailscale key the owner pastes once (encrypted for this Windows user).</summary>
     public bool SaveInviteKey(string key)
@@ -1294,7 +1396,8 @@ public partial class MainViewModel : ObservableObject
         Core.Settings.TailscaleKey = TailscaleInvites.Protect(key);
         Core.Settings.Save();
         OnPropertyChanged(nameof(HasInviteKey));
-        Toast?.Invoke("Key saved", "Now type a friend's email (or leave it empty for a link) and click the button.", "good");
+        _ = CheckPendingAsync(now: true);
+        Toast?.Invoke("Key saved", "Now click Invite and paste the message to your friend.", "good");
         return true;
     }
 
@@ -1314,7 +1417,7 @@ public partial class MainViewModel : ObservableObject
         "2. Open MCserver.exe (I'll send it), click Add a friend, paste this same link under \"Got an invite\" and click Join. It sets up Tailscale for you.\n" +
         "3. Sign in to Tailscale with the same account. Then we show up in each other's friends list.";
 
-    /// <summary>Invite one friend: by email when one is typed (Tailscale sends it), else a link copied as a message.</summary>
+    /// <summary>Invite one friend: make a join code and copy the message to paste to them.</summary>
     [RelayCommand]
     public async Task<string?> MakeInvite()
     {
@@ -1323,37 +1426,111 @@ public partial class MainViewModel : ObservableObject
             Toast?.Invoke("Paste a Tailscale key first", "In Add a friend, click Get a key, then paste it once.", "bad");
             return null;
         }
+        try
+        {
+            var code = await TailscaleInvites.CreateJoinKeyAsync(key);
+            // Our own clipboard is about to hold it: don't offer to join it here.
+            RememberJoinCode(code);
+            var msg = TailscaleInvites.JoinMessage(code, await AppUpdate.DownloadUrlAsync());
+            InviteLink = msg;
+            try { Clipboard.SetText(msg); } catch { }
+            Toast?.Invoke("Invite copied", "Paste it to your friend (Discord, a text). It works for one PC, for 7 days.", "good");
+            return msg;
+        }
+        catch (Exception e) { Toast?.Invoke("Couldn't make an invite", e.Message, "bad"); return null; }
+    }
+
+    /// <summary>The old way: a Tailscale user invite, emailed by Tailscale.</summary>
+    [RelayCommand]
+    public async Task<string?> SendEmailInvite()
+    {
+        if (TailscaleInvites.Unprotect(Core.Settings.TailscaleKey) is not { } key) return null;
         var email = InviteEmail.Trim();
-        if (email.Length > 0 && !TailscaleInvites.LooksLikeEmail(email))
+        if (!TailscaleInvites.LooksLikeEmail(email))
         {
             Toast?.Invoke("Check the email", "That doesn't look like an email address.", "bad");
             return null;
         }
         try
         {
-            var link = await TailscaleInvites.CreateInviteAsync(key, email.Length > 0 ? email : null);
-            InviteLink = link;
+            var link = await TailscaleInvites.CreateInviteAsync(key, email);
+            InviteLink = InviteMessage(link);
             try { Clipboard.SetText(InviteMessage(link)); } catch { }
-            if (email.Length > 0)
-            {
-                Toast?.Invoke("Invite sent", $"Tailscale emailed {email}. The message with the link is copied too, in case it lands in spam.", "good");
-                InviteEmail = "";
-            }
-            else Toast?.Invoke("Invite copied", "Paste it to your friend. The link works for one person.", "good");
+            Toast?.Invoke("Invite sent", $"Tailscale emailed {email}. The message with the link is copied too, in case it lands in spam.", "good");
+            InviteEmail = "";
             return link;
         }
         catch (Exception e) { Toast?.Invoke("Couldn't make an invite", e.Message, "bad"); return null; }
     }
 
+    public bool JoinCodeSeen(string code) => Core.Settings.SeenJoinCodes.Contains(TailscaleInvites.CodeId(code));
+
+    public void RememberJoinCode(string code)
+    {
+        var id = TailscaleInvites.CodeId(code);
+        if (Core.Settings.SeenJoinCodes.Contains(id)) return;
+        Core.Settings.SeenJoinCodes.Add(id);
+        if (Core.Settings.SeenJoinCodes.Count > 200) Core.Settings.SeenJoinCodes.RemoveAt(0);
+        Core.Settings.Save();
+    }
+
+    bool _joining;
+
+    /// <summary>Join a friend's network with their code: get Tailscale if needed, then sign in with the code.</summary>
+    public async Task JoinWithCodeAsync(string code)
+    {
+        if (_joining) return;
+        _joining = true;
+        RememberJoinCode(code);
+        try
+        {
+            if (!Core.Tailscale.Installed)
+            {
+                await GetTailscale();
+                Toast?.Invoke("Install Tailscale", "Click through its installer. MCserver joins your friend's network as soon as it's done.", "info");
+                Busy = true; ShowProgress = true; ProgressIndeterminate = true; ProgressText = "Waiting for Tailscale to install…";
+                try
+                {
+                    for (var i = 0; i < 300 && !(await global::MCserver.Core.Tailscale.QueryAsync()).status.Installed; i++)
+                        await Task.Delay(2000);
+                }
+                finally { Busy = false; ShowProgress = false; ProgressIndeterminate = false; }
+                if (!(await global::MCserver.Core.Tailscale.QueryAsync()).status.Installed)
+                {
+                    Toast?.Invoke("Tailscale isn't installed yet", "Install it, then copy your friend's message again and come back to MCserver.", "bad");
+                    Core.Settings.SeenJoinCodes.Remove(TailscaleInvites.CodeId(code)); Core.Settings.Save();
+                    return;
+                }
+            }
+            Busy = true; ShowProgress = true; ProgressIndeterminate = true; ProgressText = "Joining your friend's network…";
+            (bool ok, string? error) r;
+            try { r = await global::MCserver.Core.Tailscale.JoinWithKeyAsync(code); }
+            finally { Busy = false; ShowProgress = false; ProgressIndeterminate = false; }
+            if (!r.ok) { Toast?.Invoke("Couldn't join", r.error ?? "", "bad"); return; }
+            await Core.PollAsync();
+            Refresh();
+            var net = Core.Tailscale.Tailnet;
+            Toast?.Invoke(net is null ? "You're on your friend's network" : $"You're on {net}'s network", "Your friends show up in Friends while their MCserver is open.", "good");
+        }
+        finally { _joining = false; }
+    }
+
     [RelayCommand]
     public async Task JoinInvite()
     {
-        var link = JoinLink.Trim();
+        var text = JoinLink.Trim();
+        if (TailscaleInvites.ParseJoinCode(text) is { } code)
+        {
+            JoinLink = "";
+            await JoinWithCodeAsync(code);
+            return;
+        }
+        var link = text;
         var m = System.Text.RegularExpressions.Regex.Match(link, @"https://\S+");
         if (m.Success) link = m.Value.TrimEnd('.', ',', ')');
         if (!TailscaleInvites.IsInviteLink(link))
         {
-            Toast?.Invoke("That isn't a Tailscale invite", "Paste the link your friend sent. It starts with https://login.tailscale.com/", "bad");
+            Toast?.Invoke("That isn't an invite", "Paste the whole message your friend sent (it has a Code: mcserver-join:… line).", "bad");
             return;
         }
         Deps.OpenUrl(link);

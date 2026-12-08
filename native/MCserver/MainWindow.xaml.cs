@@ -80,6 +80,11 @@ public partial class MainWindow : FluentWindow
             _vm.QuitForUpdate += () => QuitApp(true);
             if (Array.IndexOf(args, "--updated") >= 0) ShowToast("Updated", $"You're on the newest MCserver ({_vm.Version}).", "good");
             await _vm.InitAsync();
+            if (_snapshotPath is null)
+            {
+                await OfferClipboardJoinAsync();
+                Activated += async (_, _) => await OfferClipboardJoinAsync();
+            }
             var show = Array.IndexOf(args, "--show");
             if (show >= 0 && show + 1 < args.Length)
             {
@@ -187,6 +192,30 @@ public partial class MainWindow : FluentWindow
     void SettingsClose_Click(object sender, RoutedEventArgs e) => SettingsOverlay.Visibility = Visibility.Collapsed;
     void AddFriend_Click(object sender, RoutedEventArgs e) => FriendOverlay.Visibility = Visibility.Visible;
     void FriendClose_Click(object sender, RoutedEventArgs e) => FriendOverlay.Visibility = Visibility.Collapsed;
+
+    bool _askingJoin;
+
+    /// <summary>
+    /// A friend's invite message on the clipboard? Ask once whether to join their network.
+    /// Never joins without the Yes click.
+    /// </summary>
+    async Task OfferClipboardJoinAsync()
+    {
+        if (_askingJoin) return;
+        string? text = null;
+        try { if (Clipboard.ContainsText()) text = Clipboard.GetText(); } catch { }
+        if (MCserver.Core.TailscaleInvites.ParseJoinCode(text) is not { } code || _vm.JoinCodeSeen(code)) return;
+        _askingJoin = true;
+        try
+        {
+            _vm.RememberJoinCode(code);
+            var answer = System.Windows.MessageBox.Show(this,
+                "You copied a friend's MCserver invite.\n\nJoin your friend's Minecraft network? MCserver gets Tailscale for you if you don't have it.",
+                "Join your friend's Minecraft network?", System.Windows.MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (answer == System.Windows.MessageBoxResult.Yes) await _vm.JoinWithCodeAsync(code);
+        }
+        finally { _askingJoin = false; }
+    }
 
     void SaveInviteKey_Click(object sender, RoutedEventArgs e)
     {

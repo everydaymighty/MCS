@@ -49,6 +49,13 @@ public static class AppUpdate
         return AppCore.IsNewer(ver, current) ? new OnlineOffer(ver, url!, size, sha) : null;
     }
 
+    /// <summary>Where friends download MCserver: the newest exe on praeco.site, else its download page.</summary>
+    public static async Task<string> DownloadUrlAsync()
+    {
+        try { if (ParseManifest(await Http.GetJsonAsync(Manifest), "0.0.0") is { } o) return o.Url; } catch { }
+        return "https://praeco.site/download/";
+    }
+
     public static async Task<OnlineOffer?> FindOnlineAsync() =>
         ParseManifest(await Http.GetJsonAsync(Manifest), AppInfo.Version);
     /// <summary>Download a published MCserver, check it, swap it in and start it (like a friend's update).</summary>
