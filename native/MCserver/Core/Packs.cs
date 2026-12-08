@@ -203,6 +203,59 @@ public static partial class Packs
     }
 
     /// <summary>Latest Modrinth version (id, number) for a pack installed from Modrinth, or null.</summary>
+    /// <summary>Loader versions that work with the pack's Minecraft version, newest first.</summary>
+    public static async Task<List<string>> LoaderVersionsAsync(PackMeta meta)
+    {
+        var mc = meta.McVersion ?? throw new InvalidOperationException("Unknown Minecraft version.");
+        switch (meta.Loader)
+        {
+            case "neoforge":
+            {
+                // NeoForge 21.1.x is for Minecraft 1.21.1, 21.0.x for 1.21, 20.4.x for 1.20.4…
+                var parts = mc.Split('.');
+                var prefix = parts.Length >= 2 ? $"{parts[1]}.{(parts.Length >= 3 ? parts[2] : "0")}." : mc;
+                var all = (await Http.GetJsonAsync("https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge"))["versions"]!.AsArray()
+                    .Select(v => (string)v!).Where(v => v.StartsWith(prefix) && !v.Contains("beta")).ToList();
+                return all.OrderByDescending(v => int.TryParse(v[prefix.Length..].Split('-')[0], out var n) ? n : 0).ToList();
+            }
+            case "forge":
+            {
+                var j = await Http.GetJsonAsync("https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json");
+                return (j[mc]?.AsArray() ?? new JsonArray()).Select(v => ((string)v!)[(mc.Length + 1)..]).Reverse().ToList();
+            }
+            case "fabric":
+                return (await Http.GetJsonAsync($"https://meta.fabricmc.net/v2/versions/loader/{mc}")).AsArray()
+                    .Select(v => (string)v!["loader"]!["version"]!).ToList();
+            case "quilt":
+                return (await Http.GetJsonAsync($"https://meta.quiltmc.org/v3/versions/loader/{mc}")).AsArray()
+                    .Select(v => (string)v!["loader"]!["version"]!).Where(v => !v.Contains("beta")).ToList();
+            default:
+                return new();
+        }
+    }
+
+    /// <summary>Switch the pack's server to another loader version. Mods, configs and the world stay.</summary>
+    public static async Task<PackMeta> ChangeLoaderVersionAsync(InstalledPack pack, string version, Action<Progress> onProgress)
+    {
+        var meta = pack.Meta ?? throw new InvalidOperationException("That pack isn't fully installed.");
+        var mc = meta.McVersion!;
+        LaunchInfo launch = meta.Loader switch
+        {
+            "neoforge" => new LaunchInfo { Kind = "args", Base = await InstallNeoForgeAsync(mc, version, pack.Dir, onProgress, null) },
+            "forge" => new LaunchInfo { Kind = "args", Base = await InstallForgeAsync(mc, version, pack.Dir, onProgress, null) },
+            "fabric" => new LaunchInfo { Kind = "jar", Jar = Path.GetFileName(await DownloadFabricServerJarAsync(mc, version, pack.Dir)) },
+            "quilt" => new LaunchInfo { Kind = "jar", Jar = await InstallQuiltServerAsync(mc, version, pack.Dir, onProgress) },
+            _ => throw new InvalidOperationException("This pack's loader can't be changed here."),
+        };
+        meta.LoaderVersion = version;
+        meta.Launch = launch;
+        meta.ServerJar = launch.Kind == "jar" ? launch.Jar : null;
+        meta.InstalledAt = DateTime.UtcNow.ToString("o");    // friends and linked instances pick it up
+        WriteMeta(pack.Dir, meta);
+        onProgress(new("done"));
+        return meta;
+    }
+
     public static async Task<(string id, string number)?> LatestModrinthVersionAsync(PackMeta meta)
     {
         if (meta.ModrinthProject is null) return null;

@@ -51,6 +51,7 @@ public partial class MainWindow : FluentWindow
                 _vm.Core.Settings.Save();
             }
             _vm.ShowModsTab += () => Tabs.SelectedIndex = 1;
+            _vm.ShowVersionDialog += () => VersionOverlay.Visibility = Visibility.Visible;
             _vm.QuitForUpdate += Close;
             if (Array.IndexOf(args, "--updated") >= 0) ShowToast("Updated", $"You're on the newest MCserver ({_vm.Version}).", "good");
             await _vm.InitAsync();
@@ -128,6 +129,8 @@ public partial class MainWindow : FluentWindow
     {
         if (e.Key == Key.Enter) _vm.SearchModsCommand.Execute(null);
     }
+
+    void VersionClose_Click(object sender, RoutedEventArgs e) => VersionOverlay.Visibility = Visibility.Collapsed;
 
     void FindPack_Click(object sender, RoutedEventArgs e)
     {

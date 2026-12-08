@@ -533,6 +533,52 @@ public partial class MainViewModel : ObservableObject
         catch (Exception e) { Toast?.Invoke("Update failed", e.Message, "bad"); ShowProgress = false; }
     }
 
+    // ------------------------------------------------------------------ pack version
+
+    public ObservableCollection<string> LoaderVersions { get; } = new();
+    PackVm? _versionPack;
+    [ObservableProperty] string _versionTitle = "";
+    [ObservableProperty] string _versionMc = "";
+    [ObservableProperty] string _versionLoaderLabel = "";
+    [ObservableProperty] string? _selectedLoaderVersion;
+    [ObservableProperty] bool _loadingVersions;
+    public event Action? ShowVersionDialog;
+
+    [RelayCommand]
+    async Task OpenVersion(PackVm pack)
+    {
+        var m = pack.Pack.Meta;
+        if (m is null) return;
+        _versionPack = pack;
+        VersionTitle = $"{pack.Title} version";
+        VersionMc = $"{m.McVersion}. " + (m.Loader == "neoforge" && m.McVersion == "1.21.1"
+            ? "This stays at 1.21.1: Mono and Sinytra Connector only exist for 1.21.1. For another Minecraft version, make a new pack."
+            : "A pack's mods are built for one Minecraft version, so it can't change here. For another version, make a new pack.");
+        VersionLoaderLabel = $"{Launchers.LoaderName(m.Loader)} version (now {m.LoaderVersion})";
+        LoaderVersions.Clear();
+        SelectedLoaderVersion = null;
+        ShowVersionDialog?.Invoke();
+        LoadingVersions = true;
+        try
+        {
+            foreach (var v in await MCserver.Core.Packs.LoaderVersionsAsync(m)) LoaderVersions.Add(v);
+            if (m.LoaderVersion is { } cur && !LoaderVersions.Contains(cur)) LoaderVersions.Insert(0, cur);
+            SelectedLoaderVersion = m.LoaderVersion;
+        }
+        catch (Exception e) { Toast?.Invoke("Couldn't list versions", e.Message, "bad"); }
+        finally { LoadingVersions = false; }
+    }
+
+    [RelayCommand]
+    async Task ApplyLoaderVersion()
+    {
+        var pack = _versionPack?.Pack;
+        var v = SelectedLoaderVersion;
+        if (pack?.Meta is null || v is null || v == pack.Meta.LoaderVersion) return;
+        if (Core.Server.CurrentSlug == pack.Slug) { Toast?.Invoke("Stop the server first", "You can't change a pack's version while you're hosting it.", "bad"); return; }
+        await RunInstall($"{Launchers.LoaderName(pack.Meta.Loader)} {v}", p => MCserver.Core.Packs.ChangeLoaderVersionAsync(pack, v, p));
+    }
+
     // ------------------------------------------------------------------ mods
 
     async Task LoadModsAsync()

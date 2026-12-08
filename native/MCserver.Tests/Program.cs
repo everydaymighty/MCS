@@ -119,6 +119,16 @@ if (args.Length >= 2 && args[0] == "makemono")
     return ok ? 0 : 1;
 }
 
+if (args.Length >= 1 && args[0] == "versions")
+{
+    foreach (var (l, mc) in new[] { ("neoforge", "1.21.1"), ("fabric", "1.21.1"), ("forge", "1.20.1"), ("quilt", "1.20.1") })
+    {
+        var vs = await Packs.LoaderVersionsAsync(new PackMeta { Loader = l, McVersion = mc });
+        Console.WriteLine($"{l} {mc}: {vs.Count} versions, newest {string.Join(", ", vs.Take(3))}");
+    }
+    return 0;
+}
+
 if (args.Length >= 1 && args[0] == "appinfo")
 {
     // Ask the running app (on this PC) for its build, then download its exe like a friend would.

@@ -93,6 +93,9 @@ public static class ClientPack
         // Our own mod (built in MC2\mod\dist), so the game can talk to MCserver.
         PlaceOwnMod(mods, pack.Meta);
 
+        // Prism/MultiMC instances: keep the instance's loader version the same as the pack's.
+        SyncMmcLoader(gameDir, pack.Meta);
+
         File.WriteAllText(marker, JsonSerializer.Serialize(new { slug = pack.Slug, title = pack.Title, installedAt = pack.Meta?.InstalledAt }, Http.JsonOpts));
         onProgress(new("done"));
     }
@@ -136,6 +139,29 @@ public static class ClientPack
         var dest = Path.Combine(modsDir, jar.name);
         if (!File.Exists(dest) || new FileInfo(dest).Length != jar.bytes.Length) File.WriteAllBytes(dest, jar.bytes);
     }
+    static readonly Dictionary<string, string> LoaderUids = new()
+    {
+        ["neoforge"] = "net.neoforged", ["forge"] = "net.minecraftforge",
+        ["fabric"] = "net.fabricmc.fabric-loader", ["quilt"] = "org.quiltmc.quilt-loader",
+    };
+
+    static void SyncMmcLoader(string gameDir, PackMeta? meta)
+    {
+        try
+        {
+            if (meta?.Loader is null || meta.LoaderVersion is null or "bundled" || !LoaderUids.TryGetValue(meta.Loader, out var uid)) return;
+            var file = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(gameDir).TrimEnd('\\', '/'))!, "mmc-pack.json");
+            if (!File.Exists(file)) return;
+            var j = JsonNode.Parse(File.ReadAllText(file))!;
+            var comp = j["components"]?.AsArray().FirstOrDefault(c => (string?)c?["uid"] == uid);
+            if (comp is null || (string?)comp["version"] == meta.LoaderVersion) return;
+            comp["version"] = meta.LoaderVersion;
+            comp.AsObject().Remove("cachedVersion");
+            File.WriteAllText(file, j.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch { }
+    }
+
     /// <summary>Which pack (and which copy of it) a game folder was set up with, if any.</summary>
     public static (string slug, string? installedAt)? ReadMarker(string gameDir)
     {

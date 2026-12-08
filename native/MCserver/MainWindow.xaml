@@ -366,6 +366,13 @@
                                                                    Command="{Binding DataContext.OpenPackFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
                                                             <ui:SymbolIcon Symbol="Folder24" FontSize="16" />
                                                         </ui:Button>
+                                                        <ui:Button Padding="12,7" Margin="6,0,0,0" ToolTip="See or change the Minecraft and loader version"
+                                                                   Command="{Binding DataContext.OpenVersionCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <ui:SymbolIcon Symbol="Tag24" FontSize="14" />
+                                                                <TextBlock Text="Version" Margin="6,0,0,0" />
+                                                            </StackPanel>
+                                                        </ui:Button>
                                                         <ui:Button Padding="12,7" Margin="6,0,0,0" ToolTip="See, add or remove this pack's mods"
                                                                    Command="{Binding DataContext.OpenModsCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
                                                             <StackPanel Orientation="Horizontal">
@@ -1041,6 +1048,29 @@
         </Grid>
 
         <!-- Add a friend overlay -->
+        <!-- Pack version -->
+        <Grid x:Name="VersionOverlay" Grid.RowSpan="2" Background="#B0000000" Visibility="Collapsed" MouseDown="Overlay_MouseDown">
+            <Border Style="{StaticResource Card}" Width="560" Padding="28,24" VerticalAlignment="Center" HorizontalAlignment="Center" Background="#1D1F25" MouseDown="HelpCard_MouseDown">
+                <StackPanel>
+                    <TextBlock Text="{Binding VersionTitle}" FontSize="22" FontWeight="SemiBold" />
+                    <TextBlock Margin="0,14,0,4" Text="Minecraft" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding VersionMc}" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                    <TextBlock Margin="0,16,0,6" Text="{Binding VersionLoaderLabel}" FontWeight="SemiBold" />
+                    <Grid>
+                        <ComboBox ItemsSource="{Binding LoaderVersions}" SelectedItem="{Binding SelectedLoaderVersion}" />
+                        <ui:ProgressRing IsIndeterminate="True" Width="22" Height="22" HorizontalAlignment="Right" Margin="0,0,36,0"
+                                         Visibility="{Binding LoadingVersions, Converter={StaticResource BoolVis}}" />
+                    </Grid>
+                    <TextBlock Margin="0,8,0,0" Foreground="{StaticResource FaintBrush}" FontSize="12" TextWrapping="Wrap"
+                               Text="The newest version is at the top. Mods and the world stay. Friends and your Prism instance switch over by themselves." />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
+                        <ui:Button Content="Cancel" Padding="16,8" Click="VersionClose_Click" Margin="0,0,8,0" />
+                        <ui:Button Appearance="Primary" Content="Switch version" Padding="20,8" Command="{Binding ApplyLoaderVersionCommand}" Click="VersionClose_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+
         <Grid x:Name="FriendOverlay" Grid.RowSpan="2" Background="#B0000000" Visibility="Collapsed" MouseDown="Overlay_MouseDown">
             <Border Style="{StaticResource Card}" Width="600" Padding="28,24" VerticalAlignment="Center" HorizontalAlignment="Center" Background="#1D1F25" MouseDown="HelpCard_MouseDown">
                 <StackPanel>
