@@ -32,6 +32,8 @@ public class Handoff
     public Func<JsonObject, Task<(bool accepted, JsonObject extra)>>? IncomingHandoff { get; set; }
     /// <summary>Builds our answer to PRESENCE.</summary>
     public Func<JsonObject>? PresenceProvider { get; set; }
+    /// <summary>Handles message types this class doesn't know (e.g. INVITE). Return null to answer ERROR.</summary>
+    public Func<JsonObject, JsonObject?>? ExtraMessage { get; set; }
 
     public event Action? HostChanged;
 
@@ -213,6 +215,7 @@ public class Handoff
                 return p;
 
             default:
+                if (ExtraMessage?.Invoke(msg) is { } extraReply) return extraReply;
                 return new JsonObject { ["type"] = "ERROR", ["reason"] = "unknown message type" };
         }
 

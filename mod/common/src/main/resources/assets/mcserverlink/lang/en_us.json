@@ -1,0 +1,48 @@
+{
+  "key.categories.mcserverlink": "MCserver Link",
+  "key.mcserverlink.friends": "Open Friends",
+
+  "mcserverlink.title": "Friends",
+  "mcserverlink.button.friends": "Friends",
+  "mcserverlink.button.join": "Join",
+  "mcserverlink.button.playing": "Playing",
+  "mcserverlink.button.host": "Host",
+  "mcserverlink.button.starting": "Starting…",
+  "mcserverlink.button.invite": "Invite",
+  "mcserverlink.button.pass_host": "Pass host",
+  "mcserverlink.you": "you",
+
+  "mcserverlink.me": "You are %s",
+  "mcserverlink.me_no_tailscale": "You are %s · Tailscale is off, so friends can't see you",
+  "mcserverlink.me_unknown": "Set your Minecraft name in MCserver",
+  "mcserverlink.offline.title": "MCserver isn't open",
+  "mcserverlink.offline.body": "Open MCserver on this PC and your friends will show up here.",
+
+  "mcserverlink.host.you": "You're hosting %s",
+  "mcserverlink.host.friend": "%s is hosting %s",
+  "mcserverlink.host.starting": "Starting up…",
+  "mcserverlink.host.players": "%s playing",
+  "mcserverlink.host.nobody": "Nobody is hosting",
+  "mcserverlink.host.can_host": "Host %s from this PC",
+  "mcserverlink.host.unknown_pack": "This game wasn't set up by MCserver. Host from the MCserver app.",
+
+  "mcserverlink.invite.title": "%s invited you",
+  "mcserverlink.friends.none": "No friends yet",
+  "mcserverlink.friends.none_sub": "Friends are the people on your Tailscale network.",
+
+  "mcserverlink.msg.working": "Asking MCserver…",
+  "mcserverlink.msg.hosting": "Starting the server. You'll join when it's ready.",
+  "mcserverlink.msg.invited": "Invite sent to %s",
+  "mcserverlink.msg.passed": "%s is the host now. Everyone will be moved over.",
+  "mcserverlink.confirm.pass_title": "Pass the host to %s?",
+  "mcserverlink.confirm.pass_body": "Your server saves and stops, the world goes to %s, and everyone rejoins on their PC. It takes a minute or more.",
+
+  "mcserverlink.toast.online": "%s is online",
+  "mcserverlink.toast.hosting": "%s started hosting",
+  "mcserverlink.toast.invite": "%s invited you to %s",
+  "mcserverlink.toast.press_key": "Press %s to join",
+  "mcserverlink.toast.ready": "Your server is ready",
+  "mcserverlink.toast.host_moving": "The server stopped",
+  "mcserverlink.toast.host_moving_body": "If someone takes over hosting, you'll rejoin automatically.",
+  "mcserverlink.toast.rejoining": "Rejoining, %s is the host now"
+}

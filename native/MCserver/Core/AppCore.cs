@@ -22,6 +22,8 @@ public class AppCore
     public MinecraftServer Server { get; } = new();
     public Settings Settings { get; } = Settings.Load();
     public PackSync PackSync { get; } = new();
+    /// <summary>Local API for the MCserver Link game mod (127.0.0.1:25583).</summary>
+    public LocalLink? Link { get; private set; }
     public List<PackOffer> PackOffers { get; private set; } = new();
     public event Action? PacksChanged;
     public event Action<string, int?, string?>? PackProgress;
@@ -64,6 +66,11 @@ public class AppCore
         PackSync.ProgressChanged += (s, p, d) => PackProgress?.Invoke(s, p, d);
         try { PackSync.Start(); }
         catch (Exception e) { Note("Pack sharing unavailable", $"Port {PackSync.Port} is in use by another program. Close any other copy of MCserver (or the old MCS app) and reopen this one.", "bad"); }
+
+        Link = new LocalLink(this, Note);
+        Handoff.ExtraMessage = Link.HandlePeerMessage;
+        try { Link.Start(); }
+        catch { Note("Game link unavailable", $"Port {LocalLink.Port} is in use by another program, so the MCserver Link mod can't reach this app.", "bad"); }
 
         WorldSync.Received += slug => _ = OnWorldReceivedAsync(slug);
         WorldSync.ProgressChanged += (s, p, d) => WorldProgress?.Invoke(s, p, d);
@@ -169,6 +176,12 @@ public class AppCore
         Friends = list
             .OrderByDescending(f => f.Kind)
             .ThenBy(f => f.McName ?? f.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>The last PRESENCE answer from a peer, or null.</summary>
+    public JsonNode? PresenceOf(string ip)
+    {
+        lock (_presence) return _presence.TryGetValue(ip, out var p) ? p : null;
     }
 
     string FriendlyName(string ip, string fallback)
