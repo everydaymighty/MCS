@@ -82,6 +82,7 @@ public partial class MainWindow : FluentWindow
             await _vm.InitAsync();
             if (_snapshotPath is null)
             {
+                if (MCserver.Core.TailscaleInvites.ParseJoinCode(string.Join(" ", args)) is { } argCode) await OfferJoinCodeAsync(argCode, fromArgs: true);
                 await OfferClipboardJoinAsync();
                 Activated += async (_, _) => await OfferClipboardJoinAsync();
             }
@@ -204,13 +205,19 @@ public partial class MainWindow : FluentWindow
         if (_askingJoin) return;
         string? text = null;
         try { if (Clipboard.ContainsText()) text = Clipboard.GetText(); } catch { }
-        if (MCserver.Core.TailscaleInvites.ParseJoinCode(text) is not { } code || _vm.JoinCodeSeen(code)) return;
+        if (MCserver.Core.TailscaleInvites.ParseJoinCode(text) is { } code) await OfferJoinCodeAsync(code);
+    }
+
+    /// <summary>Ask once whether to join with this code; join only on Yes.</summary>
+    public async Task OfferJoinCodeAsync(string code, bool fromArgs = false)
+    {
+        if (_askingJoin || _vm.JoinCodeSeen(code)) return;
         _askingJoin = true;
         try
         {
             _vm.RememberJoinCode(code);
             var answer = System.Windows.MessageBox.Show(this,
-                "You copied a friend's MCserver invite.\n\nJoin your friend's Minecraft network? MCserver gets Tailscale for you if you don't have it.",
+                (fromArgs ? "You opened a friend's MCserver invite." : "You copied a friend's MCserver invite.") + "\n\nJoin your friend's Minecraft network? MCserver gets Tailscale for you if you don't have it.",
                 "Join your friend's Minecraft network?", System.Windows.MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (answer == System.Windows.MessageBoxResult.Yes) await _vm.JoinWithCodeAsync(code);
         }

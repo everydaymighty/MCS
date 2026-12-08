@@ -26,6 +26,18 @@ public record GameInvite(string Id, string From, string FromIp, string? PackSlug
 public class LocalLink
 {
     public const int Port = 25583;
+
+    /// <summary>Does another MCserver already answer on this PC's link port? (A second copy, or one in another Windows session.)</summary>
+    public static bool OtherMCserverRunning()
+    {
+        try
+        {
+            using var c = new HttpClient { Timeout = TimeSpan.FromSeconds(2) };
+            var text = c.GetStringAsync($"http://127.0.0.1:{Port}/v1/status").GetAwaiter().GetResult();
+            return (string?)System.Text.Json.Nodes.JsonNode.Parse(text)?["app"] == "MCserver";
+        }
+        catch { return false; }
+    }
     const int MaxRequest = 32 * 1024;
     static readonly TimeSpan InviteLifetime = TimeSpan.FromMinutes(15);
 

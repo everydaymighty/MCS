@@ -20,6 +20,7 @@ public partial class App : Application
         // --fm: FM (Praeco's app) started us. Run hidden in the tray; FM is the main window.
         UI.FmApi.FmMode = Array.IndexOf(e.Args, "--fm") >= 0;
 
+        Core.AppCore.NoListeners = Array.IndexOf(e.Args, "--snapshot") >= 0;
         if (Array.IndexOf(e.Args, "--snapshot") < 0)
         {
             _single = new Mutex(true, @"Local\MCserver-single-instance", out var first);
@@ -32,8 +33,17 @@ public partial class App : Application
             }
             if (!first)
             {
+                // Hand a join code in our arguments to the copy that's running (it asks before joining).
+                if (Core.TailscaleInvites.ParseJoinCode(string.Join(" ", e.Args)) is { } code)
+                    try { File.WriteAllText(HandoverFile, code); } catch { }
                 // A second start from FM just makes sure we run; it doesn't pop the window up.
                 if (!UI.FmApi.FmMode) _showSignal.Set();
+                Shutdown();
+                return;
+            }
+            // An MCserver in another Windows session holds the ports: that one does the work, so quietly stop.
+            if (Array.IndexOf(e.Args, "--updated") < 0 && Core.LocalLink.OtherMCserverRunning())
+            {
                 Shutdown();
                 return;
             }
@@ -48,6 +58,9 @@ public partial class App : Application
                         w.Show();
                         w.Activate();
                         w.Topmost = true; w.Topmost = false;
+                        string? handed = null;
+                        try { if (File.Exists(HandoverFile)) { handed = File.ReadAllText(HandoverFile); File.Delete(HandoverFile); } } catch { }
+                        if (w is MainWindow mw && Core.TailscaleInvites.ParseJoinCode(handed) is { } c) _ = mw.OfferJoinCodeAsync(c, fromArgs: true);
                     });
             }) { IsBackground = true }.Start();
         }
@@ -68,6 +81,8 @@ public partial class App : Application
         }
         win.Show();
     }
+
+    static string HandoverFile => Path.Combine(Path.GetTempPath(), "MCserver-join-handover.txt");
 
     protected override void OnExit(ExitEventArgs e)
     {

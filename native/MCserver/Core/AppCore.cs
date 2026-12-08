@@ -57,20 +57,28 @@ public class AppCore
         Handoff.IncomingHandoff = OnIncomingHandoffAsync;
         Handoff.PresenceProvider = BuildPresence;
         Handoff.HostChanged += () => NetworkChanged?.Invoke();
-        try { Handoff.Start(); }
-        catch (Exception e) { Note("Handoff unavailable", $"Port {Handoff.CoordPort} is in use by another program. Close any other copy of MCserver (or the old MCS app) and reopen this one.", "bad"); }
-        try { WorldSync.StartReceiver(); }
-        catch (Exception e) { Note("World sync unavailable", $"Port {WorldSync.Port} is in use by another program. Close any other copy of MCserver (or the old MCS app) and reopen this one.", "bad"); }
+        // A window snapshot (--snapshot) only renders; it never takes the network ports.
+        var listen = !NoListeners;
+        // Ports held by another MCserver aren't worth a warning: that copy does the work.
+        bool OtherIsUs() => LocalLink.OtherMCserverRunning();
+        try { if (listen) Handoff.Start(); }
+        catch (Exception e) when (!OtherIsUs()) { Note("Handoff unavailable", $"Port {Handoff.CoordPort} is in use by another program. Close any other copy of MCserver (or the old MCS app) and reopen this one.", "bad"); }
+        catch { }
+        try { if (listen) WorldSync.StartReceiver(); }
+        catch (Exception e) when (!OtherIsUs()) { Note("World sync unavailable", $"Port {WorldSync.Port} is in use by another program. Close any other copy of MCserver (or the old MCS app) and reopen this one.", "bad"); }
+        catch { }
 
         PackSync.CanReplace = slug => Server.CurrentSlug != slug;
         PackSync.ProgressChanged += (s, p, d) => PackProgress?.Invoke(s, p, d);
-        try { PackSync.Start(); }
-        catch (Exception e) { Note("Pack sharing unavailable", $"Port {PackSync.Port} is in use by another program. Close any other copy of MCserver (or the old MCS app) and reopen this one.", "bad"); }
+        try { if (listen) PackSync.Start(); }
+        catch (Exception e) when (!OtherIsUs()) { Note("Pack sharing unavailable", $"Port {PackSync.Port} is in use by another program. Close any other copy of MCserver (or the old MCS app) and reopen this one.", "bad"); }
+        catch { }
 
         Link = new LocalLink(this, Note);
         Handoff.ExtraMessage = Link.HandlePeerMessage;
-        try { Link.Start(); }
-        catch { Note("Game link unavailable", $"Port {LocalLink.Port} is in use by another program, so the Mono mod can't reach this app.", "bad"); }
+        try { if (listen) Link.Start(); }
+        catch when (!OtherIsUs()) { Note("Game link unavailable", $"Port {LocalLink.Port} is in use by another program, so the Mono mod can't reach this app.", "bad"); }
+        catch { }
 
         WorldSync.Received += slug => _ = OnWorldReceivedAsync(slug);
         WorldSync.ProgressChanged += (s, p, d) => WorldProgress?.Invoke(s, p, d);
@@ -88,6 +96,9 @@ public class AppCore
         await PollAsync();
         _ = PollLoop();
     }
+
+    /// <summary>Set for --snapshot: don't open any network port.</summary>
+    public static bool NoListeners;
 
     void Note(string title, string body, string kind = "info") => Notice?.Invoke($"{title}|{body}|{kind}");
 
