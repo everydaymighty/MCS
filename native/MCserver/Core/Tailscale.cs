@@ -21,6 +21,26 @@ public static class Tailscale
         }
     }
 
+    /// <summary>Tailscale's files are on this PC (the usual install, or a 32-bit one).</summary>
+    public static bool IsInstalledOnDisk()
+    {
+        foreach (var root in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                                     Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                                     Environment.GetEnvironmentVariable("ProgramW6432") ?? "" })
+        {
+            if (root.Length == 0) continue;
+            if (File.Exists(Path.Combine(root, "Tailscale", "tailscale.exe")) || File.Exists(Path.Combine(root, "Tailscale", "tailscale-ipn.exe"))) return true;
+        }
+        // Its Windows service is registered (any install path).
+        try
+        {
+            using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\Tailscale");
+            if (k is not null) return true;
+        }
+        catch { }
+        return false;
+    }
+
     static async Task<JsonNode?> StatusJsonAsync()
     {
         try
@@ -34,7 +54,9 @@ public static class Tailscale
             var text = await p.StandardOutput.ReadToEndAsync();
             using var cts = new CancellationTokenSource(10000);
             await p.WaitForExitAsync(cts.Token);
-            return JsonNode.Parse(text);
+            // Some versions print a warning line before the JSON.
+            var start = text.IndexOf('{');
+            return start < 0 ? null : JsonNode.Parse(text[start..]);
         }
         catch { return null; }
     }
@@ -42,7 +64,9 @@ public static class Tailscale
     public static async Task<(TailscaleStatus status, List<Peer> peers)> QueryAsync()
     {
         var data = await StatusJsonAsync();
-        if (data is null) return (new TailscaleStatus(false, false, null, null), new());
+        // The CLI can fail (service still starting, stopped, or mid-update) while Tailscale is
+        // installed. Treat it as installed but not connected, so nobody gets sent to download it again.
+        if (data is null) return (new TailscaleStatus(IsInstalledOnDisk(), false, null, null), new());
         var self = data["Self"];
         var userId = self?["UserID"]?.ToString();
         var account = userId is not null ? (string?)data["User"]?[userId]?["LoginName"] : null;
