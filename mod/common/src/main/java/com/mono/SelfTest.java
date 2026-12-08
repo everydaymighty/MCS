@@ -84,7 +84,7 @@ final class SelfTest {
     private static void next(String p) { phase = p; phaseTicks = 0; }
 
     private static void shot(Minecraft mc, String file) {
-        if (mc.level != null) { mc.setScreen(null); mc.options.hideGui = true; }
+        if (mc.level != null) mc.setScreen(null);
         Screenshot.grab(mc.gameDirectory, file, mc.getMainRenderTarget(), m -> Mono.LOG.info("Self test: {}", m.getString()));
     }
 }

@@ -56,6 +56,7 @@ public final class MonoClient {
 
     public static void onClientTick(Minecraft mc) {
         SelfTest.tick(mc);
+        HostHud.tick(mc);
         while (FRIENDS_KEY.consumeClick()) {
             if (mc.screen == null) mc.setScreen(new FriendsScreen(null));
         }

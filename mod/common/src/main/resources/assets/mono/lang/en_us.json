@@ -39,5 +39,12 @@
   "mono.toast.host_moving": "The server stopped",
   "mono.toast.host_moving_body": "If someone takes over hosting, you'll rejoin automatically.",
   "mono.toast.rejoining": "Rejoining, %s is the host now",
-  "block.mono.portal": "Portal"
+  "block.mono.portal": "Portal",
+  "key.mono.hud": "Show or hide the host overlay",
+  "mono.hud.host": "Host: %s",
+  "mono.hud.host_you": "you",
+  "mono.hud.starting": " · starting…",
+  "mono.hud.more": "+%s more online",
+  "mono.hud.on": "Host overlay on (%s to hide)",
+  "mono.hud.off": "Host overlay off (%s to show)"
 }

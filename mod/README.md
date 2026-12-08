@@ -15,6 +15,7 @@ app on the same PC over `http://127.0.0.1:25583` (see `native/MCserver/Core/Loca
 - **Friends screen**: press **G** (rebindable under Controls > Mono), or use the
   **Friends** button in the top-left of the title and pause menus. Shows everyone on your
   Tailscale network, whether their MCserver is open and what they're doing.
+- **Host overlay**: top-left while playing, a green dot with the host's name (yellow while their server starts) and the friends online. **H** shows or hides it (remembered in `config/mono-client.txt`).
 - **Join** whoever is hosting, straight from the screen.
 - **Host** this pack from your PC when nobody is hosting. Works when the game folder was set
   up by MCserver (it reads `mcserver-pack.json`). You join automatically once the server is up.
