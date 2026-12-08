@@ -15,6 +15,20 @@ public static partial class MinecraftClient
     /// <summary>Read the signed-in profile name from the official launcher's account file, if there is one.</summary>
     public static string? DetectLauncherName()
     {
+        // Prism / PolyMC / MultiMC keep accounts.json; only the profile name is read, never the tokens.
+        foreach (var dir in new[] { "PrismLauncher", "PolyMC" })
+        {
+            try
+            {
+                var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), dir, "accounts.json");
+                if (!File.Exists(path)) continue;
+                var accts = JsonNode.Parse(File.ReadAllText(path))?["accounts"]?.AsArray();
+                var pick = accts?.FirstOrDefault(a => (bool?)a?["active"] == true) ?? accts?.FirstOrDefault();
+                var name = (string?)pick?["profile"]?["name"];
+                if (name is not null && ValidName().IsMatch(name)) return name;
+            }
+            catch { }
+        }
         var mc = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft");
         foreach (var file in new[] { "launcher_accounts_microsoft_store.json", "launcher_accounts.json" })
         {

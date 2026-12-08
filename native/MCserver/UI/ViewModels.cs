@@ -132,6 +132,9 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] string _heroSub = "";
     [ObservableProperty] string _address = "";
     [ObservableProperty] bool _showAddress;
+    [ObservableProperty] bool _canPlay;
+    [ObservableProperty] string _playLabel = "Play";
+    [ObservableProperty] bool _launching;
     [ObservableProperty] PackVm? _selectedPack;
     [ObservableProperty] bool _busy;
     [ObservableProperty] string _onlineCount = "";
@@ -295,6 +298,8 @@ public partial class MainViewModel : ObservableObject
             HeroSub = Packs.Any(p => p.Ready) ? "Pick a pack and start hosting. Friends can take over any time." : "Install a modpack first. Every friend needs the same pack.";
             ShowAddress = false;
         }
+        CanPlay = Hero != HeroState.NeedTailscale && Packs.Any(p => p.Ready);
+        PlayLabel = Hero is HeroState.Hosting or HeroState.FriendHosting ? "Play and join" : "Play";
         PlayersLine = Core.HostPlayers.Count > 0 ? "On the server: " + string.Join(", ", Core.HostPlayers) : "";
 
         // me
@@ -584,6 +589,72 @@ public partial class MainViewModel : ObservableObject
             else Toast?.Invoke("Handoff didn't work", reason ?? "", "bad");
         }
         finally { friend.Busy = false; Busy = false; ShowProgress = false; Refresh(); }
+    }
+
+    /// <summary>
+    /// One click to play: pick the pack being hosted (or the selected one), make sure a launcher
+    /// instance has its mods (creating a Prism instance if needed), then start the game and join.
+    /// Sign-in stays with the launcher.
+    /// </summary>
+    [RelayCommand]
+    async Task Play()
+    {
+        var slug = Core.Handoff.LocalHost?.PackSlug ?? Core.Handoff.RemoteHost?.PackSlug ?? SelectedPack?.Pack.Slug;
+        var pack = MCserver.Core.Packs.ListInstalled().FirstOrDefault(p => p.Slug == slug && p.Ready);
+        if (pack?.Meta is null)
+        {
+            Toast?.Invoke("Get the pack first", "You need the same pack as the host. Look under From your friends on the My packs tab.", "bad");
+            return;
+        }
+        string? server = Core.Handoff.LocalHost is not null ? "localhost:25565"
+            : Core.Handoff.RemoteHost is { } rh ? $"{rh.Ip}:25565" : null;
+        Launching = true; ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Getting {pack.Title} ready to play…";
+        try
+        {
+            var linked = await Task.Run(() => Launchers.LinkedTo(pack.Slug).ToList());
+            var inst = linked.FirstOrDefault(Launchers.CanLaunchDirectly) ?? linked.FirstOrDefault();
+            if (inst is null)
+            {
+                var all = Launchers.Detect();
+                var mmc = all.FirstOrDefault(l => l.Kind == LauncherKind.Prism) ?? all.FirstOrDefault(l => l.Kind == LauncherKind.MultiMC);
+                if (mmc is not null)
+                {
+                    ProgressText = $"Setting up {pack.Title} in {mmc.Name}…";
+                    inst = await Task.Run(() => Launchers.CreateMmcInstanceAsync(mmc, pack, p => _ui(() => OnInstallProgress(p))));
+                    inst = Launchers.LinkedTo(pack.Slug).FirstOrDefault(Launchers.CanLaunchDirectly) ?? inst;
+                }
+                else if (all.Any(l => l.Kind == LauncherKind.Official))
+                {
+                    ProgressText = $"Adding {pack.Title} to the Minecraft Launcher…";
+                    var note = await Task.Run(() => Launchers.AddToOfficialAsync(pack, p => _ui(() => OnInstallProgress(p))));
+                    if (server is not null) try { Clipboard.SetText(server); } catch { }
+                    Launchers.Launch(new LauncherInstance(LauncherKind.Official, pack.Title, "", null, null, null), null);
+                    Toast?.Invoke("Almost there", note + (server is not null ? " The server address is copied, so paste it in Multiplayer → Direct Connection." : ""), "info");
+                    return;
+                }
+                else
+                {
+                    Toast?.Invoke("No launcher found", "Install Prism Launcher (free) and sign in with your Minecraft account once. Then MCserver can start the game for you.", "bad");
+                    return;
+                }
+            }
+            else if (inst.Linked?.installedAt != pack.Meta.InstalledAt)
+            {
+                ProgressText = "Updating the mods first…";
+                await Task.Run(() => ClientPack.InstallIntoAsync(pack, inst.GameDir, p => _ui(() => OnInstallProgress(p))));
+            }
+
+            var direct = Launchers.Launch(inst, server);
+            if (direct)
+                Toast?.Invoke("Starting Minecraft", $"{Launchers.DisplayName(inst.Launcher)} is starting {pack.Title}" + (server is not null ? " and will join the server when it loads." : ". Big packs take a few minutes."), "good");
+            else
+            {
+                if (server is not null) try { Clipboard.SetText(server); } catch { }
+                Toast?.Invoke($"Opened {Launchers.DisplayName(inst.Launcher)}", $"Play \"{inst.Name}\"." + (server is not null ? " The server address is copied for Direct Connection." : ""), "info");
+            }
+        }
+        catch (Exception e) { Toast?.Invoke("Couldn't start the game", e.Message, "bad"); }
+        finally { Launching = false; ShowProgress = false; RefreshLaunchers(); }
     }
 
     [RelayCommand]

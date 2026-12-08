@@ -56,6 +56,19 @@ if (args.Length >= 3 && args[0] == "fetch")
     return 0;
 }
 
+if (args.Length >= 2 && args[0] == "play")
+{
+    // Real end-to-end check: install a Modrinth pack, set it up in Prism, start the game.
+    var meta = await Packs.InstallPackAsync(args[1], p => { if (p.Pct is null or 100) Console.WriteLine($"  {p.Stage} {p.Detail}"); });
+    var pack = Packs.ListInstalled().First(p => p.Slug == meta.Slug);
+    var prism = Launchers.Detect().First(l => l.Kind == LauncherKind.Prism);
+    var inst = await Launchers.CreateMmcInstanceAsync(prism, pack, p => { if (p.Stage == "done") Console.WriteLine("  client files done"); });
+    Console.WriteLine($"instance: {inst.GameDir}, mods: {Directory.GetFiles(Path.Combine(inst.GameDir, "mods")).Length}");
+    var linked = Launchers.LinkedTo(pack.Slug).First(Launchers.CanLaunchDirectly);
+    Console.WriteLine("launched directly: " + Launchers.Launch(linked, args.Length >= 3 ? args[2] : null));
+    return 0;
+}
+
 // Pack sharing never sends or replaces personal files
 Check("personal: world", PackSync.IsPersonal("world/level.dat"));
 Check("personal: world.previous", PackSync.IsPersonal("world.previous"));

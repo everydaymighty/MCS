@@ -16,6 +16,7 @@
             <local:InverseBoolConverter x:Key="Not" />
             <local:EmptyToCollapsedConverter x:Key="EmptyCollapsed" />
             <local:EqualsVisConverter x:Key="EqVis" />
+            <local:PlayAppearanceConverter x:Key="PlayAppearance" />
 
             <FontFamily x:Key="Mono">Cascadia Mono, Consolas</FontFamily>
             <SolidColorBrush x:Key="PanelBrush" Color="#141519" />

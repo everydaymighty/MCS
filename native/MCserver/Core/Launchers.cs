@@ -401,6 +401,52 @@ public static partial class Launchers
         File.WriteAllText(path, j.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
 
+    // ------------------------------------------------------------------ playing
+
+    static string? FindExe(LauncherInfo l) => l.Kind switch
+    {
+        LauncherKind.Prism => new[]
+        {
+            Path.Combine(l.Root, "prismlauncher.exe"),
+            Path.Combine(LocalAppData, "Programs", "PrismLauncher", "prismlauncher.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PrismLauncher", "prismlauncher.exe"),
+        }.FirstOrDefault(File.Exists),
+        LauncherKind.MultiMC => new[] { Path.Combine(l.Root, "MultiMC.exe"), Path.Combine(l.Root, "polymc.exe"), Path.Combine(LocalAppData, "Programs", "PolyMC", "polymc.exe") }.FirstOrDefault(File.Exists),
+        LauncherKind.Official => new[]
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Minecraft Launcher", "MinecraftLauncher.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Minecraft Launcher", "MinecraftLauncher.exe"),
+        }.FirstOrDefault(File.Exists),
+        LauncherKind.ModrinthApp => new[] { Path.Combine(LocalAppData, "Modrinth App", "Modrinth App.exe"), Path.Combine(LocalAppData, "Programs", "Modrinth App", "Modrinth App.exe") }.FirstOrDefault(File.Exists),
+        LauncherKind.CurseForge => new[] { Path.Combine(LocalAppData, "Programs", "CurseForge Windows", "CurseForge.exe") }.FirstOrDefault(File.Exists),
+        _ => null,
+    };
+
+    /// <summary>Can MCserver start this instance straight into the game (and a server)?</summary>
+    public static bool CanLaunchDirectly(LauncherInstance inst) => inst.Launcher is LauncherKind.Prism or LauncherKind.MultiMC;
+
+    /// <summary>
+    /// Start the game. Prism/MultiMC launch the instance with the player's signed-in account
+    /// and join <paramref name="server"/> straight away. Other launchers are just opened.
+    /// Returns true when the game itself was started.
+    /// </summary>
+    public static bool Launch(LauncherInstance inst, string? server)
+    {
+        var info = Detect().FirstOrDefault(l => l.Kind == inst.Launcher);
+        var exe = info is null ? null : FindExe(info);
+        if (CanLaunchDirectly(inst) && exe is not null)
+        {
+            var instDir = Path.GetDirectoryName(Path.GetFullPath(inst.GameDir).TrimEnd('\\', '/'))!;
+            // Shell-start so the launcher doesn't inherit our handles and lives on its own.
+            var args = $"--launch \"{Path.GetFileName(instDir)}\"" + (server is not null ? $" --server \"{server}\"" : "");
+            Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! });
+            return true;
+        }
+        if (exe is not null) Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
+        else if (inst.Launcher == LauncherKind.Official) Process.Start(new ProcessStartInfo("minecraft:") { UseShellExecute = true });
+        else throw new InvalidOperationException($"Couldn't find {DisplayName(inst.Launcher)} to open. Open it yourself and play \"{inst.Name}\".");
+        return false;
+    }
     /// <summary>Does this instance run the same game + loader as the pack? Null when we can't tell.</summary>
     public static bool? Matches(LauncherInstance inst, PackMeta meta)
     {

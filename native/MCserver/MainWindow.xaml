@@ -159,6 +159,17 @@
                                     <TextBlock Text="Stop hosting" Margin="8,0,0,0" FontSize="15" />
                                 </StackPanel>
                             </ui:Button>
+
+                            <ui:Button Padding="18,10" Margin="0,8,0,0" HorizontalAlignment="Stretch" Command="{Binding PlayCommand}"
+                                       Appearance="{Binding Hero, Converter={StaticResource PlayAppearance}}"
+                                       IsEnabled="{Binding Launching, Converter={StaticResource Not}}"
+                                       Visibility="{Binding CanPlay, Converter={StaticResource BoolVis}}"
+                                       ToolTip="Starts Minecraft with this pack's mods through your launcher (you stay signed in there) and joins the server">
+                                <StackPanel Orientation="Horizontal">
+                                    <ui:SymbolIcon Symbol="Games24" FontSize="18" />
+                                    <TextBlock Text="{Binding PlayLabel}" Margin="8,0,0,0" FontSize="15" />
+                                </StackPanel>
+                            </ui:Button>
                         </StackPanel>
                     </Grid>
                 </Border>
