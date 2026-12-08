@@ -26,6 +26,62 @@ public static class AppUpdate
 
     public record Offer(string Ip, string From, DateTimeOffset Build, string Version, long Size);
 
+    /// <summary>A newer MCserver published on praeco.site (the same file FM installs).</summary>
+    public record OnlineOffer(string Version, string Url, long Size, string? Sha256);
+
+    const string Manifest = "https://praeco.site/download/mcserver-windows.json";
+
+    /// <summary>Only plain .exe files straight under https://praeco.site/download/.</summary>
+    public static bool IsTrustedDownload(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == "https" && u.Host == "praeco.site" && u.IsDefaultPort
+        && u.UserInfo.Length == 0 && u.Query.Length == 0 && u.Fragment.Length == 0
+        && System.Text.RegularExpressions.Regex.IsMatch(u.AbsolutePath, @"^/download/[A-Za-z0-9._-]+\.exe$");
+
+    /// <summary>Read praeco.site's manifest; the offer when it's newer than us (x.y.z), else null.</summary>
+    public static OnlineOffer? ParseManifest(JsonNode? m, string current)
+    {
+        var ver = (string?)m?["version"];
+        var url = (string?)m?["url"];
+        var sha = ((string?)m?["sha256"])?.ToLowerInvariant();
+        var size = m?["size"] is JsonValue v && v.TryGetValue<long>(out var s) ? s : 0;
+        if (ver is null || !System.Text.RegularExpressions.Regex.IsMatch(ver, @"^\d+\.\d+\.\d+$")) return null;
+        if (!IsTrustedDownload(url) || sha is null || !System.Text.RegularExpressions.Regex.IsMatch(sha, "^[0-9a-f]{64}$") || size <= 0) return null;
+        return AppCore.IsNewer(ver, current) ? new OnlineOffer(ver, url!, size, sha) : null;
+    }
+
+    public static async Task<OnlineOffer?> FindOnlineAsync() =>
+        ParseManifest(await Http.GetJsonAsync(Manifest), AppInfo.Version);
+    /// <summary>Download a published MCserver, check it, swap it in and start it (like a friend's update).</summary>
+    public static async Task InstallOnlineAsync(OnlineOffer offer, Action<int>? onPct = null, bool fmMode = false)
+    {
+        var exe = OwnExe ?? throw new InvalidOperationException("Updating only works in the MCserver.exe app.");
+        var dir = Path.GetDirectoryName(exe)!;
+        var incoming = Path.Combine(dir, "MCserver.new.exe");
+        await Http.DownloadToAsync(offer.Url, incoming, p => onPct?.Invoke(p), null);
+        if (!IsTrustedDownload(offer.Url) || offer.Sha256 is null) throw new InvalidDataException("That update isn't from praeco.site.");
+        var ok = new FileInfo(incoming).Length == offer.Size;
+        if (ok && offer.Sha256 is { } want)
+        {
+            using var f = File.OpenRead(incoming);
+            ok = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(f)).ToLowerInvariant() == want;
+        }
+        using (var check = File.OpenRead(incoming))
+            ok = ok && check.ReadByte() == 'M' && check.ReadByte() == 'Z';
+        if (!ok) { File.Delete(incoming); throw new InvalidDataException("The download didn't match the published file. Try again later."); }
+        SwapAndStart(exe, incoming, fmMode);
+    }
+
+    static void SwapAndStart(string exe, string incoming, bool fmMode)
+    {
+        var dir = Path.GetDirectoryName(exe)!;
+        var old = Path.Combine(dir, "MCserver.old.exe");
+        if (File.Exists(old)) File.Delete(old);
+        File.Move(exe, old);
+        try { File.Move(incoming, exe); }
+        catch { File.Move(old, exe); throw; }
+        Process.Start(new ProcessStartInfo(exe, fmMode ? "--updated --fm" : "--updated") { UseShellExecute = true, WorkingDirectory = dir });
+    }
+
     // ------------------------------------------------------------------ serving (called by PackSync)
 
     internal static async Task ServeInfoAsync(Stream s)

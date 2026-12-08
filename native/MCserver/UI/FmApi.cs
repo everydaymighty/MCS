@@ -229,6 +229,7 @@ public class FmApi
         s["lastError"] = _lastError is { } e ? new JsonObject { ["job"] = e.job, ["message"] = e.message } : null;
         s["update"] = _vm.UpdateOffer is { } o
             ? new JsonObject { ["ready"] = true, ["newer"] = o.Version, ["message"] = $"A newer MCserver is on {o.From}'s PC." }
+            : _vm.OnlineOffer is { } oo ? new JsonObject { ["ready"] = true, ["newer"] = oo.Version, ["message"] = $"MCserver {oo.Version} is out." }
             : null;
         s["settings"] = new JsonObject
         {
@@ -701,13 +702,17 @@ public class FmApi
     {
         if (_vm.UpdateOffer is { } o)
             return new JsonObject { ["ok"] = true, ["newer"] = o.Version, ["fromFriend"] = o.From, ["message"] = $"A newer MCserver is on {o.From}'s PC. Apply it to update." };
-        var (newer, message, url) = await _vm.Core.CheckForUpdateAsync();
-        return new JsonObject { ["ok"] = true, ["newer"] = newer ? message : null, ["message"] = message, ["url"] = url };
+        await _vm.CheckUpdateNowAsync();
+        if (_vm.OnlineOffer is { } oo)
+            return new JsonObject { ["ok"] = true, ["newer"] = oo.Version, ["message"] = $"MCserver {oo.Version} is out. Apply it to update." };
+        if (_vm.UpdateOffer is { } po)
+            return new JsonObject { ["ok"] = true, ["newer"] = po.Version, ["fromFriend"] = po.From, ["message"] = $"A newer MCserver is on {po.From}'s PC. Apply it to update." };
+        return new JsonObject { ["ok"] = true, ["newer"] = null, ["message"] = $"You're on the newest MCserver ({AppInfo.Version})." };
     }
 
     JsonObject UpdateApply()
     {
-        if (_vm.UpdateOffer is null) return Fail("No friend has a newer MCserver right now.");
+        if (_vm.UpdateOffer is null && _vm.OnlineOffer is null) return Fail("No newer MCserver found. Check first (update/check).");
         if (_vm.Core.Server.Running) return Fail("Stop hosting first. The app restarts to update, which would stop the server.");
         return Job("Updating MCserver", () => _vm.ApplyUpdateCommand.ExecuteAsync(null));
     }

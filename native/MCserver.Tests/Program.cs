@@ -496,6 +496,23 @@ Check("describe game", MinecraftClient.DescribeGame("Minecraft* 1.21.1 - Multipl
     Check("email check", TailscaleInvites.LooksLikeEmail("ben@example.com") && !TailscaleInvites.LooksLikeEmail("ben") && !TailscaleInvites.LooksLikeEmail("a b@c.d"));
 }
 
+// Online updates come only from praeco.site's manifest, checked before use.
+{
+    System.Text.Json.Nodes.JsonNode M(string v, string url, string sha = "179a42060a06a3d72860c4991ee52006310d82e66ae0683f365b8bdd1f08d094", long size = 74677960) =>
+        new System.Text.Json.Nodes.JsonObject { ["version"] = v, ["url"] = url, ["sha256"] = sha, ["size"] = size };
+    var good = AppUpdate.ParseManifest(M("9.9.9", "https://praeco.site/download/MCserver-9.9.9.exe"), "0.9.3");
+    Check("manifest: newer version offered", good is { Version: "9.9.9", Size: 74677960 });
+    Check("manifest: same or older ignored", AppUpdate.ParseManifest(M("0.9.1", "https://praeco.site/download/MCserver-0.9.1.exe"), "0.9.3") is null);
+    Check("manifest: other hosts refused", AppUpdate.ParseManifest(M("9.9.9", "https://evil.example/download/MCserver.exe"), "0.9.3") is null
+        && AppUpdate.ParseManifest(M("9.9.9", "https://praeco.site.evil.example/download/MCserver.exe"), "0.9.3") is null
+        && AppUpdate.ParseManifest(M("9.9.9", "http://praeco.site/download/MCserver.exe"), "0.9.3") is null);
+    Check("manifest: only files straight under /download/", AppUpdate.ParseManifest(M("9.9.9", "https://praeco.site/download/../x/MCserver.exe"), "0.9.3") is null
+        && AppUpdate.ParseManifest(M("9.9.9", "https://praeco.site/other/MCserver.exe"), "0.9.3") is null);
+    Check("manifest: needs a real sha256 and size", AppUpdate.ParseManifest(M("9.9.9", "https://praeco.site/download/MCserver.exe", sha: "abc"), "0.9.3") is null
+        && AppUpdate.ParseManifest(M("9.9.9", "https://praeco.site/download/MCserver.exe", size: 0), "0.9.3") is null);
+    Check("manifest: odd versions ignored", AppUpdate.ParseManifest(M("10", "https://praeco.site/download/MCserver.exe"), "0.9.3") is null);
+}
+
 try { Directory.Delete(tmp, true); } catch { }
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

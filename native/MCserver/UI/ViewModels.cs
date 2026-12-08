@@ -581,22 +581,33 @@ public partial class MainViewModel : ObservableObject
 
     AppUpdate.Offer? _updateOffer;
     public AppUpdate.Offer? UpdateOffer => _updateOffer;
+    static bool OwnExeMissing => AppUpdate.OwnExe is null;
     /// <summary>Set while FM (Praeco) drives an action: FM asked the person already, so skip our own confirm boxes.</summary>
     internal bool FromFm;
     [ObservableProperty] bool _updateReady;
     [ObservableProperty] string _updateText = "";
     public event Action? QuitForUpdate;
 
-    async Task CheckPeerUpdateAsync()
+    public Task CheckUpdateNowAsync() => CheckPeerUpdateAsync(forceOnline: true);
+    AppUpdate.OnlineOffer? _onlineOffer;
+    public AppUpdate.OnlineOffer? OnlineOffer => _onlineOffer;
+    DateTimeOffset _lastOnlineCheck = DateTimeOffset.MinValue;
+
+    async Task CheckPeerUpdateAsync(bool forceOnline = false)
     {
         var peers = Core.Friends.Where(f => f.Online && f.HasApp && f.Ip is not null).Select(f => (f.Ip!, f.McName ?? f.Name)).ToList();
-        if (peers.Count == 0) return;
-        var offer = await AppUpdate.FindNewerAsync(peers);
+        var offer = peers.Count == 0 ? null : await AppUpdate.FindNewerAsync(peers);
+        // Also the published copy (the one FM installs); GitHub allows few checks, so every 30 minutes.
+        if (forceOnline || DateTimeOffset.UtcNow - _lastOnlineCheck > TimeSpan.FromMinutes(30))
+        {
+            _lastOnlineCheck = DateTimeOffset.UtcNow;
+            try { _onlineOffer = await AppUpdate.FindOnlineAsync(); } catch { }
+        }
         await _ui(() =>
         {
             _updateOffer = offer;
-            UpdateReady = offer is not null;
-            UpdateText = offer is null ? "" : $"Update from {offer.From}";
+            UpdateReady = offer is not null || _onlineOffer is not null;
+            UpdateText = offer is not null ? $"Update from {offer.From}" : _onlineOffer is { } o ? $"Update to {o.Version}" : "";
         });
     }
 
@@ -614,12 +625,24 @@ public partial class MainViewModel : ObservableObject
     async Task ApplyUpdate()
     {
         var offer = _updateOffer;
-        if (offer is null) return;
+        if (offer is null && _onlineOffer is null) return;
         if (Core.Server.Running)
         {
             Toast?.Invoke("Stop hosting first", "The app restarts to update, which would stop the server.", "bad");
             return;
         }
+        if (offer is null && _onlineOffer is { } online)
+        {
+            ShowProgress = true; ProgressIndeterminate = false; ProgressText = $"Downloading MCserver {online.Version}â€¦";
+            try
+            {
+                await AppUpdate.InstallOnlineAsync(online, pct => _ui(() => { ProgressValue = pct; ProgressText = $"Downloading MCserver {online.Version} Â· {pct}%"; }), FmApi.FmMode);
+                QuitForUpdate?.Invoke();
+            }
+            catch (Exception e) { Toast?.Invoke("Update failed", e.Message, "bad"); ShowProgress = false; }
+            return;
+        }
+        if (offer is null) return;
         ShowProgress = true; ProgressIndeterminate = false; ProgressText = $"Getting the new MCserver from {offer.From}…";
         try
         {
@@ -1344,11 +1367,11 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     async Task CheckUpdate()
     {
-        await CheckPeerUpdateAsync();
-        if (_updateOffer is not null) { await ApplyUpdate(); return; }
-        var (newer, message, url) = await Core.CheckForUpdateAsync();
-        Toast?.Invoke(newer ? "Update available" : "Updates", message, newer ? "good" : "info");
-        if (newer && url is not null) Deps.OpenUrl(url);
+        Toast?.Invoke("Checking for updatesâ€¦", "", "info");
+        await CheckPeerUpdateAsync(forceOnline: true);
+        if (_updateOffer is not null || _onlineOffer is not null) { await ApplyUpdate(); return; }
+        if (OwnExeMissing) { Toast?.Invoke("Updates", "Updating only works in MCserver.exe.", "info"); return; }
+        Toast?.Invoke("You're up to date", $"MCserver {AppInfo.Version} is the newest.", "good");
     }
 
     // ------------------------------------------------------------------ packs
