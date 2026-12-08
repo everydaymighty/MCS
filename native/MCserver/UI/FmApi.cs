@@ -74,6 +74,9 @@ public class FmApi
                 "/v2/mods" => (200, await ModsAsync(q.GetValueOrDefault("pack"))),
                 "/v2/versions" => (200, await VersionsAsync(q.GetValueOrDefault("pack"))),
                 "/v2/launchers" => (200, await LaunchersAsync(q.GetValueOrDefault("pack"))),
+                "/v2/skin" => (200, _vm.SkinPng is { } png
+                    ? new JsonObject { ["ok"] = true, ["png"] = "data:image/png;base64," + Convert.ToBase64String(png), ["slim"] = _vm.SkinSlim, ["name"] = _vm.Core.Settings.MinecraftName }
+                    : Fail("No skin loaded yet.")),
                 "/v2/history" => (200, HistoryOf(q.GetValueOrDefault("pack"))),
                 "/v2/log" => (200, Log(long.TryParse(q.GetValueOrDefault("after"), out var a) ? a : 0)),
                 _ => (404, Fail("not found")),

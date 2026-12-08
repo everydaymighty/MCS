@@ -186,6 +186,9 @@ public partial class MainViewModel : ObservableObject
     public event Action<string, string, string>? Toast;   // title, body, kind
     public event Action? LogAppended;
     public event Action<byte[]?, bool>? SkinLoaded;
+    /// <summary>The skin texture shown in the window (FM's 3D character uses it too).</summary>
+    public byte[]? SkinPng { get; private set; }
+    public bool SkinSlim { get; private set; }
 
     // --- me
     [ObservableProperty] string _myName = "";
@@ -1053,6 +1056,7 @@ public partial class MainViewModel : ObservableObject
         var skin = await MinecraftClient.FetchSkinAsync(name);
         await _ui(() =>
         {
+            SkinPng = skin?.Png; SkinSlim = skin?.Slim ?? false;
             SkinLoaded?.Invoke(skin?.Png, skin?.Slim ?? false);
             SkinMissing = skin is null;
             if (skin is null) SkinHint = "Couldn't load that skin. Check the name, or your internet.";
