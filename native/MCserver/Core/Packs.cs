@@ -221,7 +221,7 @@ public static partial class Packs
         catch { return null; }
     }
 
-    static void WriteMeta(string packDir, PackMeta meta) =>
+    internal static void WriteMeta(string packDir, PackMeta meta) =>
         File.WriteAllText(Path.Combine(packDir, "pack-meta.json"), JsonSerializer.Serialize(meta, Http.JsonOpts));
 
     // ------------------------------------------------------------------ helpers

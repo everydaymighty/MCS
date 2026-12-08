@@ -69,6 +69,65 @@ if (args.Length >= 2 && args[0] == "play")
     return 0;
 }
 
+if (args.Length >= 1 && args[0] == "appinfo")
+{
+    // Ask the running app (on this PC) for its build, then download its exe like a friend would.
+    using (var c = new System.Net.Sockets.TcpClient())
+    {
+        await c.ConnectAsync("127.0.0.1", PackSync.Port);
+        var s = c.GetStream();
+        await s.WriteAsync(System.Text.Encoding.UTF8.GetBytes("{\"type\":\"APP_INFO\"}\n"));
+        Console.WriteLine("info: " + await Handoff.ReadLineAsync(s, 4096, TimeSpan.FromSeconds(5)));
+    }
+    using (var c = new System.Net.Sockets.TcpClient())
+    {
+        await c.ConnectAsync("127.0.0.1", PackSync.Port);
+        var s = c.GetStream();
+        await s.WriteAsync(System.Text.Encoding.UTF8.GetBytes("{\"type\":\"GET_APP\"}\n"));
+        var (line, rest) = (await PackSync.ReadHeaderAsync(s, TimeSpan.FromSeconds(10), CancellationToken.None))!.Value;
+        var size = System.Text.Json.Nodes.JsonNode.Parse(line)!["sizeBytes"]!.GetValue<long>();
+        var ms = new MemoryStream(); ms.Write(rest);
+        await s.CopyToAsync(ms);
+        var b = ms.ToArray();
+        Console.WriteLine($"exe: header says {size}, got {b.Length}, starts MZ: {b.Length > 1 && b[0] == 'M' && b[1] == 'Z'}");
+    }
+    return 0;
+}
+
+if (args.Length >= 1 && args[0] == "mods")
+{
+    // Real Modrinth check: list, add and remove mods in a NeoForge 1.21.1 pack with Connector.
+    var dir = Path.Combine(Paths.Packs, "modtest");
+    Directory.CreateDirectory(Path.Combine(dir, "mods"));
+    var meta = new PackMeta { Slug = "modtest", Title = "Mod test", McVersion = "1.21.1", Loader = "neoforge", LoaderVersion = "21.1.77", InstalledAt = "2026-01-01T00:00:00Z" };
+    File.WriteAllText(Path.Combine(dir, "pack-meta.json"), System.Text.Json.JsonSerializer.Serialize(meta, Http.JsonOpts));
+    File.WriteAllText(Path.Combine(dir, "mods", "connector-2.0.0-beta.jar"), "x");
+    var pack = Packs.ListInstalled().First(p => p.Slug == "modtest");
+    Console.WriteLine("loaders: " + string.Join(",", ModBrowser.LoadersFor(pack)));
+    var popular = await ModBrowser.SearchAsync(pack, "");
+    Console.WriteLine($"popular: {popular.Count} e.g. {string.Join(", ", popular.Take(5).Select(h => h.Title))}");
+    var hits = await ModBrowser.SearchAsync(pack, "xaero's minimap");
+    var mm = hits.First();
+    Console.WriteLine($"search: {mm.Title} client={mm.ClientSide} server={mm.ServerSide}");
+    var added = await ModBrowser.AddAsync(pack, mm.ProjectId);
+    Console.WriteLine("added: " + string.Join(", ", added));
+    var jei = (await ModBrowser.SearchAsync(pack, "jei")).First();
+    Console.WriteLine("added: " + string.Join(", ", await ModBrowser.AddAsync(pack, jei.ProjectId)));
+    var list = ModBrowser.ListMods(pack);
+    await ModBrowser.DescribeAsync(pack, list);
+    foreach (var m in list) Console.WriteLine($"  {m.Path} -> {m.Title} {(m.ClientOnly ? "(client only)" : "")}");
+    var newMeta = Packs.ReadMeta(dir)!;
+    Console.WriteLine($"revision bumped: {newMeta.InstalledAt != "2026-01-01T00:00:00Z"}");
+    pack = Packs.ListInstalled().First(p => p.Slug == "modtest");
+    var game = Path.Combine(tmp, "modgame");
+    await ClientPack.InstallIntoAsync(pack, game);
+    Console.WriteLine("client mods: " + string.Join(", ", Directory.GetFiles(Path.Combine(game, "mods")).Select(Path.GetFileName)));
+    ModBrowser.Remove(pack, list.First(m => m.Title.StartsWith("Just Enough")));
+    await ClientPack.InstallIntoAsync(Packs.ListInstalled().First(p => p.Slug == "modtest"), game);
+    Console.WriteLine("after remove: " + string.Join(", ", Directory.GetFiles(Path.Combine(game, "mods")).Select(Path.GetFileName)));
+    return 0;
+}
+
 // Pack sharing never sends or replaces personal files
 Check("personal: world", PackSync.IsPersonal("world/level.dat"));
 Check("personal: world.previous", PackSync.IsPersonal("world.previous"));

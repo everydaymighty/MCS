@@ -50,6 +50,9 @@ public partial class MainWindow : FluentWindow
                 _vm.Core.Settings.SeenWelcome = true;
                 _vm.Core.Settings.Save();
             }
+            _vm.ShowModsTab += () => Tabs.SelectedIndex = 1;
+            _vm.QuitForUpdate += Close;
+            if (Array.IndexOf(args, "--updated") >= 0) ShowToast("Updated", $"You're on the newest MCserver ({_vm.Version}).", "good");
             await _vm.InitAsync();
             var show = Array.IndexOf(args, "--show");
             if (show >= 0 && show + 1 < args.Length)
@@ -58,6 +61,7 @@ public partial class MainWindow : FluentWindow
                 if (args[show + 1] == "settings") Settings_Click(this, new RoutedEventArgs());
                 if (args[show + 1] == "friend") AddFriend_Click(this, new RoutedEventArgs());
                 if (args[show + 1] == "launchers") Tabs.SelectedIndex = 2;
+                if (args[show + 1] == "mods") Tabs.SelectedIndex = 1;
             }
             if (_snapshotPath is not null) await SnapshotAndExit(_snapshotPath);
         };
@@ -119,6 +123,28 @@ public partial class MainWindow : FluentWindow
     void HelpClose_Click(object sender, RoutedEventArgs e) => HelpOverlay.Visibility = Visibility.Collapsed;
     void HelpOverlay_MouseDown(object sender, MouseButtonEventArgs e) => HelpOverlay.Visibility = Visibility.Collapsed;
     void HelpCard_MouseDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
+
+    void ModSearch_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) _vm.SearchModsCommand.Execute(null);
+    }
+
+    void FindPack_Click(object sender, RoutedEventArgs e)
+    {
+        Tabs.SelectedIndex = 0;
+        SearchBox.Focus();
+    }
+
+    void AddFromFile_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement b && b.ContextMenu is { } m)
+        {
+            m.PlacementTarget = b;
+            m.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+            m.DataContext = DataContext;
+            m.IsOpen = true;
+        }
+    }
 
     void SearchBox_KeyDown(object sender, KeyEventArgs e)
     {

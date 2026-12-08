@@ -28,9 +28,13 @@
 
   <ItemGroup>
     <Resource Include="Assets\app.ico" />
+    <!-- Our own mod (built in MC2\mod\dist), put into every instance MCserver sets up and into the hosted server. -->
+    <EmbeddedResource Include="..\..\mod\dist\*.jar" LogicalName="ownmod/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Friends' copies compare this to update from whoever has the newest build. -->
+    <AssemblyMetadata Include="BuildTime" Value="$([System.DateTime]::UtcNow.ToString('o'))" />
     <InternalsVisibleTo Include="MCserver.Tests" />
   </ItemGroup>
 

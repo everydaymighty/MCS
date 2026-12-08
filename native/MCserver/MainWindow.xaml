@@ -24,6 +24,13 @@
             <ui:TitleBar.TrailingContent>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
                     <TextBlock Text="{Binding TailscaleLine}" Foreground="{StaticResource FaintBrush}" VerticalAlignment="Center" FontSize="12" Margin="0,0,14,0" />
+                    <ui:Button Appearance="Primary" Padding="10,4" Margin="0,0,6,0" Command="{Binding ApplyUpdateCommand}"
+                               Visibility="{Binding UpdateReady, Converter={StaticResource BoolVis}}" ToolTip="A friend has a newer MCserver. Click to get it; the app restarts.">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Symbol="ArrowDownload24" FontSize="14" />
+                            <TextBlock Text="{Binding UpdateText}" Margin="6,0,0,0" FontSize="12" />
+                        </StackPanel>
+                    </ui:Button>
                     <ui:Button Appearance="Transparent" Padding="8,4" Command="{Binding CheckUpdateCommand}" ToolTip="Check for updates">
                         <ui:SymbolIcon Symbol="ArrowSync24" FontSize="16" />
                     </ui:Button>
@@ -142,7 +149,15 @@
                             <StackPanel Visibility="{Binding Hero, Converter={StaticResource EqVis}, ConverterParameter=Idle}" MinWidth="240">
                                 <ComboBox ItemsSource="{Binding Packs}" SelectedItem="{Binding SelectedPack}" DisplayMemberPath="Title"
                                           Visibility="{Binding HasPacks, Converter={StaticResource BoolVis}}" Margin="0,0,0,8" />
+                                <ui:Button Appearance="Primary" Padding="18,10" HorizontalAlignment="Stretch" Click="FindPack_Click"
+                                           Visibility="{Binding HasPacks, Converter={StaticResource NotBoolVis}}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <ui:SymbolIcon Symbol="Search24" FontSize="18" />
+                                        <TextBlock Text="Find a pack" Margin="8,0,0,0" FontSize="15" />
+                                    </StackPanel>
+                                </ui:Button>
                                 <ui:Button Appearance="Primary" Padding="18,10" HorizontalAlignment="Stretch"
+                                           Visibility="{Binding HasPacks, Converter={StaticResource BoolVis}}"
                                            Command="{Binding StartHostingCommand}" IsEnabled="{Binding Busy, Converter={StaticResource Not}}">
                                     <StackPanel Orientation="Horizontal">
                                         <ui:SymbolIcon Symbol="Play24" FontSize="18" />
@@ -174,13 +189,13 @@
                     </Grid>
                 </Border>
 
-                <!-- Tabs: packs / find / console -->
+                <!-- Tabs: packs / launchers / server log -->
                 <TabControl Grid.Row="2" x:Name="Tabs" Background="Transparent">
                     <TabItem>
                         <TabItem.Header>
                             <StackPanel Orientation="Horizontal">
                                 <ui:SymbolIcon Symbol="Cube24" FontSize="16" Margin="0,0,6,0" />
-                                <TextBlock Text="My packs" />
+                                <TextBlock Text="Packs" />
                             </StackPanel>
                         </TabItem.Header>
                         <Grid Margin="0,12,0,0">
@@ -188,25 +203,103 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                <ui:Button Command="{Binding InstallMrpackCommand}" Padding="12,7" Margin="0,0,8,0">
+                            <!-- One search bar: find a pack on Modrinth, or add one from a file -->
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:TextBox x:Name="SearchBox" PlaceholderText="Find a modpack, e.g. create or cobblemon" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                            KeyDown="SearchBox_KeyDown" Icon="{ui:SymbolIcon Search24}" />
+                                <ui:Button Grid.Column="1" Appearance="Primary" Content="Search" Margin="8,0,0,0" Padding="16,8" Command="{Binding SearchCommand}" />
+                                <ui:Button Grid.Column="2" Margin="8,0,0,0" Padding="12,8" ToolTip="Add a pack from a file on your PC" Click="AddFromFile_Click">
                                     <StackPanel Orientation="Horizontal">
                                         <ui:SymbolIcon Symbol="FolderOpen24" FontSize="16" />
-                                        <TextBlock Text="Install .mrpack file" Margin="6,0,0,0" />
+                                        <TextBlock Text="From file" Margin="6,0,0,0" />
                                     </StackPanel>
+                                    <ui:Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Modrinth pack (.mrpack)" Command="{Binding InstallMrpackCommand}" />
+                                            <MenuItem Header="Server pack (.zip), e.g. from CurseForge" Command="{Binding ImportServerPackCommand}" />
+                                        </ContextMenu>
+                                    </ui:Button.ContextMenu>
                                 </ui:Button>
-                                <ui:Button Command="{Binding ImportServerPackCommand}" Padding="12,7" ToolTip="CurseForge server packs such as All the Mods 10">
-                                    <StackPanel Orientation="Horizontal">
-                                        <ui:SymbolIcon Symbol="Box24" FontSize="16" />
-                                        <TextBlock Text="Import server pack (.zip)" Margin="6,0,0,0" />
-                                    </StackPanel>
-                                </ui:Button>
-                            </StackPanel>
-                            <TextBlock Grid.Row="1" Text="No packs yet. Find one in the Find packs tab, or import a file above. Every friend needs the same pack."
-                                       Foreground="{StaticResource FaintBrush}" TextWrapping="Wrap" Margin="2,8"
-                                       Visibility="{Binding HasPacks, Converter={StaticResource NotBoolVis}}" />
+                            </Grid>
                             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                               <StackPanel>
+                                <!-- Getting started -->
+                                <Border Style="{StaticResource Card}" Margin="0,0,0,12" Visibility="{Binding ShowGettingStarted, Converter={StaticResource BoolVis}}">
+                                    <StackPanel>
+                                        <TextBlock Text="Getting started" FontWeight="SemiBold" FontSize="15" Margin="0,0,0,10" />
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <ui:SymbolIcon Symbol="{Binding Step1Icon}" FontSize="20" Foreground="{StaticResource GrassBrush}" Margin="0,0,10,0" />
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock Text="1. Add your friends" FontWeight="SemiBold" />
+                                                <TextBlock Text="Send them an invite. They show up on the right once they're in." Foreground="{StaticResource MutedBrush}" FontSize="12" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <ui:Button Grid.Column="2" Appearance="Primary" Padding="12,6" Click="AddFriend_Click" Content="Add a friend" VerticalAlignment="Center" />
+                                        </Grid>
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <ui:SymbolIcon Symbol="{Binding Step2Icon}" FontSize="20" Foreground="{StaticResource GrassBrush}" Margin="0,0,10,0" />
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock Text="2. Get a pack" FontWeight="SemiBold" />
+                                                <TextBlock Text="Search above, or take one a friend already has. Everyone gets the same mods." Foreground="{StaticResource MutedBrush}" FontSize="12" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </Grid>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                            <ui:SymbolIcon Symbol="Circle24" FontSize="20" Foreground="{StaticResource GrassBrush}" Margin="0,0,10,0" />
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock Text="3. Host or Play" FontWeight="SemiBold" />
+                                                <TextBlock Text="Start hosting at the top, or click Play to join a friend. Your game opens through Prism with the mods already in." Foreground="{StaticResource MutedBrush}" FontSize="12" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Search results -->
+                                <ui:ProgressRing IsIndeterminate="True" Width="32" Height="32" Margin="0,10"
+                                                 Visibility="{Binding Searching, Converter={StaticResource BoolVis}}" />
+                                <TextBlock Text="{Binding SearchEmpty}" Foreground="{StaticResource FaintBrush}" Margin="2,0,2,10" TextWrapping="Wrap"
+                                           Visibility="{Binding SearchEmpty, Converter={StaticResource EmptyCollapsed}}" />
+                                <Grid Margin="2,0,2,6" Visibility="{Binding HasSearchResults, Converter={StaticResource BoolVis}}">
+                                    <TextBlock Text="Search results" Style="{StaticResource SectionTitle}" />
+                                    <ui:Button Appearance="Transparent" Padding="8,2" HorizontalAlignment="Right" Content="Clear" Command="{Binding ClearSearchCommand}" />
+                                </Grid>
+                                <ItemsControl ItemsSource="{Binding SearchResults}" Margin="0,0,0,8">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type local:HitVm}">
+                                            <Border Style="{StaticResource Card}" Margin="0,0,0,8">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Border Width="48" Height="48" CornerRadius="8" Background="#2A2D35" Margin="0,0,12,0" ClipToBounds="True">
+                                                        <Image Source="{Binding Icon, TargetNullValue={x:Null}}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                    </Border>
+                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="15" />
+                                                        <TextBlock Text="{Binding Description}" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                                                        <TextBlock Text="{Binding Downloads}" Foreground="{StaticResource FaintBrush}" FontSize="12" Margin="0,3,0,0" />
+                                                    </StackPanel>
+                                                    <ui:Button Grid.Column="2" Appearance="Primary" Padding="14,7" Margin="12,0,0,0" VerticalAlignment="Center"
+                                                               IsEnabled="{Binding Installing, Converter={StaticResource Not}}"
+                                                               Command="{Binding DataContext.InstallCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <ui:SymbolIcon Symbol="ArrowDownload24" FontSize="14" />
+                                                            <TextBlock Text="Get" Margin="6,0,0,0" />
+                                                        </StackPanel>
+                                                    </ui:Button>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                                 <Border Style="{StaticResource Card}" Margin="0,0,0,12" BorderBrush="#2E5A78" Background="#17222B"
                                         Visibility="{Binding HasOffers, Converter={StaticResource BoolVis}}">
                                     <StackPanel>
@@ -239,6 +332,8 @@
                                         </ItemsControl>
                                     </StackPanel>
                                 </Border>
+                                <TextBlock Text="Your packs" Style="{StaticResource SectionTitle}" Margin="2,4,2,8"
+                                           Visibility="{Binding HasPacks, Converter={StaticResource BoolVis}}" />
                                 <ItemsControl ItemsSource="{Binding Packs}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type local:PackVm}">
@@ -271,6 +366,13 @@
                                                                    Command="{Binding DataContext.OpenPackFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
                                                             <ui:SymbolIcon Symbol="Folder24" FontSize="16" />
                                                         </ui:Button>
+                                                        <ui:Button Padding="12,7" Margin="6,0,0,0" ToolTip="See, add or remove this pack's mods"
+                                                                   Command="{Binding DataContext.OpenModsCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <ui:SymbolIcon Symbol="PuzzlePiece24" FontSize="14" />
+                                                                <TextBlock Text="Mods" Margin="6,0,0,0" />
+                                                            </StackPanel>
+                                                        </ui:Button>
                                                         <ui:Button Padding="12,7" Margin="6,0,0,0" ToolTip="Get the newest version from Modrinth. Friends get it automatically."
                                                                    Visibility="{Binding FromModrinth, Converter={StaticResource BoolVis}}" IsEnabled="{Binding Updating, Converter={StaticResource Not}}"
                                                                    Command="{Binding DataContext.UpdatePackCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
@@ -297,12 +399,11 @@
                             </ScrollViewer>
                         </Grid>
                     </TabItem>
-
                     <TabItem>
                         <TabItem.Header>
                             <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon Symbol="Search24" FontSize="16" Margin="0,0,6,0" />
-                                <TextBlock Text="Find packs" />
+                                <ui:SymbolIcon Symbol="PuzzlePiece24" FontSize="16" Margin="0,0,6,0" />
+                                <TextBlock Text="Mods" />
                             </StackPanel>
                         </TabItem.Header>
                         <Grid Margin="0,12,0,0">
@@ -310,51 +411,143 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
-                            <Grid Margin="0,0,0,10">
+                            <StackPanel Margin="0,0,0,10">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="220" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Pack:" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="SemiBold" />
+                                    <ComboBox Grid.Column="1" ItemsSource="{Binding Packs}" SelectedItem="{Binding ModsPack}" DisplayMemberPath="Title" />
+                                    <ui:TextBox Grid.Column="2" Margin="8,0,0,0" PlaceholderText="Search every mod on Modrinth" Icon="{ui:SymbolIcon Search24}"
+                                                Text="{Binding ModSearchText, UpdateSourceTrigger=PropertyChanged}" KeyDown="ModSearch_KeyDown" />
+                                    <ui:Button Grid.Column="3" Appearance="Primary" Content="Search" Margin="8,0,0,0" Padding="16,8" Command="{Binding SearchModsCommand}" />
+                                </Grid>
+                                <TextBlock Text="{Binding ModsLoaderNote}" Foreground="{StaticResource FaintBrush}" FontSize="12" Margin="2,6,0,0" TextWrapping="Wrap"
+                                           Visibility="{Binding ModsLoaderNote, Converter={StaticResource EmptyCollapsed}}" />
+                                <TextBlock Text="Get a pack on the Packs tab first. Then you can see and change every mod in it here."
+                                           Foreground="{StaticResource FaintBrush}" Margin="2,8,0,0" TextWrapping="Wrap"
+                                           Visibility="{Binding HasPacks, Converter={StaticResource NotBoolVis}}" />
+                            </StackPanel>
+                            <Grid Grid.Row="1" Visibility="{Binding HasPacks, Converter={StaticResource BoolVis}}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <ui:TextBox x:Name="SearchBox" PlaceholderText="Search Modrinth modpacks…" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                                            KeyDown="SearchBox_KeyDown" Icon="{ui:SymbolIcon Search24}" />
-                                <ui:Button Grid.Column="1" Appearance="Primary" Content="Search" Margin="8,0,0,0" Padding="16,8" Command="{Binding SearchCommand}" />
-                            </Grid>
-                            <ui:ProgressRing Grid.Row="1" IsIndeterminate="True" Width="36" Height="36" VerticalAlignment="Top" Margin="0,30,0,0"
-                                             Visibility="{Binding Searching, Converter={StaticResource BoolVis}}" />
-                            <TextBlock Grid.Row="1" Text="{Binding SearchEmpty}" Foreground="{StaticResource FaintBrush}" Margin="2,8" TextWrapping="Wrap" />
-                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                                <ItemsControl ItemsSource="{Binding SearchResults}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate DataType="{x:Type local:HitVm}">
-                                            <Border Style="{StaticResource Card}" Margin="0,0,0,8">
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <Border Width="48" Height="48" CornerRadius="8" Background="#2A2D35" Margin="0,0,12,0" ClipToBounds="True">
-                                                        <Image Source="{Binding Icon, TargetNullValue={x:Null}}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
-                                                    </Border>
-                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="15" />
-                                                        <TextBlock Text="{Binding Description}" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
-                                                        <TextBlock Text="{Binding Downloads}" Foreground="{StaticResource FaintBrush}" FontSize="12" Margin="0,3,0,0" />
-                                                    </StackPanel>
-                                                    <ui:Button Grid.Column="2" Appearance="Secondary" Padding="14,7" Margin="12,0,0,0" VerticalAlignment="Center"
-                                                               IsEnabled="{Binding Installing, Converter={StaticResource Not}}"
-                                                               Command="{Binding DataContext.InstallCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <ui:SymbolIcon Symbol="ArrowDownload24" FontSize="14" />
-                                                            <TextBlock Text="Install" Margin="6,0,0,0" />
+                                <!-- Modrinth -->
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Text="On Modrinth" Style="{StaticResource SectionTitle}" Margin="2,0,0,6" />
+                                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                        <StackPanel>
+                                            <ItemsControl ItemsSource="{Binding ModHits}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type local:ModHitVm}">
+                                                        <Border Style="{StaticResource Card}" Margin="0,0,0,6" Padding="10">
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <Border Width="40" Height="40" CornerRadius="8" Background="#2A2D35" Margin="0,0,10,0" ClipToBounds="True" VerticalAlignment="Top">
+                                                                    <Image Source="{Binding Icon, TargetNullValue={x:Null}}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                                </Border>
+                                                                <StackPanel Grid.Column="1">
+                                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                                    <TextBlock Text="{Binding Description}" Foreground="{StaticResource MutedBrush}" FontSize="12" TextWrapping="Wrap" MaxHeight="34" TextTrimming="CharacterEllipsis" />
+                                                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                                        <TextBlock Text="{Binding Downloads}" Foreground="{StaticResource FaintBrush}" FontSize="11" />
+                                                                        <TextBlock Text="{Binding Note}" Foreground="#E0B060" FontSize="11" Margin="8,0,0,0"
+                                                                                   Visibility="{Binding Note, Converter={StaticResource EmptyCollapsed}}" />
+                                                                    </StackPanel>
+                                                                </StackPanel>
+                                                                <Grid Grid.Column="2" VerticalAlignment="Center" Margin="8,0,0,0">
+                                                                    <ui:Button Appearance="Primary" Padding="12,6" IsEnabled="{Binding Busy, Converter={StaticResource Not}}"
+                                                                               Visibility="{Binding Added, Converter={StaticResource NotBoolVis}}"
+                                                                               Command="{Binding DataContext.AddModCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                                        <StackPanel Orientation="Horizontal">
+                                                                            <ui:SymbolIcon Symbol="Add24" FontSize="14" />
+                                                                            <TextBlock Text="Add" Margin="5,0,0,0" />
+                                                                        </StackPanel>
+                                                                    </ui:Button>
+                                                                    <TextBlock Text="In pack" Foreground="{StaticResource GrassBrush}" VerticalAlignment="Center"
+                                                                               Visibility="{Binding Added, Converter={StaticResource BoolVis}}" />
+                                                                </Grid>
+                                                            </Grid>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <ui:ProgressRing IsIndeterminate="True" Width="28" Height="28" Margin="0,8"
+                                                             Visibility="{Binding ModsSearching, Converter={StaticResource BoolVis}}" />
+                                            <ui:Button Content="Show more" HorizontalAlignment="Center" Margin="0,4,0,8" Command="{Binding MoreModsCommand}"
+                                                       Visibility="{Binding CanLoadMoreMods, Converter={StaticResource BoolVis}}" />
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </Grid>
+                                <!-- In this pack -->
+                                <Grid Grid.Column="2">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Text="{Binding ModsHeader}" Style="{StaticResource SectionTitle}" Margin="2,0,0,6" />
+                                    <ui:TextBox Grid.Row="1" PlaceholderText="Filter this pack's mods" Text="{Binding ModsFilter, UpdateSourceTrigger=PropertyChanged}"
+                                                Icon="{ui:SymbolIcon Filter24}" Margin="0,0,0,8" />
+                                    <ui:ProgressRing Grid.Row="2" IsIndeterminate="True" Width="28" Height="28" VerticalAlignment="Top" Margin="0,8"
+                                                     Visibility="{Binding ModsLoading, Converter={StaticResource BoolVis}}" />
+                                    <ListBox Grid.Row="2" ItemsSource="{Binding PackMods}" Background="Transparent" BorderThickness="0"
+                                             VirtualizingPanel.IsVirtualizing="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                        <ListBox.ItemContainerStyle>
+                                            <Style TargetType="ListBoxItem">
+                                                <Setter Property="Template">
+                                                    <Setter.Value>
+                                                        <ControlTemplate TargetType="ListBoxItem"><ContentPresenter /></ControlTemplate>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </Style>
+                                        </ListBox.ItemContainerStyle>
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type local:ModItemVm}">
+                                                <Border x:Name="Row" CornerRadius="8" Padding="8,6" Background="Transparent" ToolTip="{Binding Description}">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Border Width="32" Height="32" CornerRadius="6" Background="#2A2D35" Margin="0,0,10,0" ClipToBounds="True">
+                                                            <Image Source="{Binding Icon, TargetNullValue={x:Null}}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                        </Border>
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock Text="{Binding Sub}" Foreground="{StaticResource FaintBrush}" FontSize="11" TextTrimming="CharacterEllipsis" />
                                                         </StackPanel>
-                                                    </ui:Button>
-                                                </Grid>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </ScrollViewer>
+                                                        <ui:Button Grid.Column="2" Appearance="Transparent" Padding="6,4" ToolTip="Remove from the pack"
+                                                                   IsEnabled="{Binding Busy, Converter={StaticResource Not}}"
+                                                                   Command="{Binding DataContext.RemoveModCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                            <ui:SymbolIcon Symbol="Delete24" FontSize="15" />
+                                                        </ui:Button>
+                                                    </Grid>
+                                                </Border>
+                                                <DataTemplate.Triggers>
+                                                    <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Row" Property="Background" Value="#1C1E24" />
+                                                    </Trigger>
+                                                </DataTemplate.Triggers>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                </Grid>
+                            </Grid>
                         </Grid>
                     </TabItem>
 
@@ -471,7 +664,7 @@
                         <TabItem.Header>
                             <StackPanel Orientation="Horizontal">
                                 <ui:SymbolIcon Symbol="WindowConsole20" FontSize="16" Margin="0,0,6,0" />
-                                <TextBlock Text="Server console" />
+                                <TextBlock Text="Server log" />
                                 <Border Style="{StaticResource Chip}" Margin="8,0,0,0" Padding="6,0">
                                     <TextBlock Text="{Binding ServerPill}" FontSize="11" Foreground="{StaticResource MutedBrush}" />
                                 </Border>
@@ -615,10 +808,10 @@
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                             <TextBlock Text="{Binding OnlineCount}" Foreground="{StaticResource GrassBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0" />
-                            <ui:Button Appearance="Secondary" Padding="9,4" Click="AddFriend_Click" ToolTip="Add a friend">
+                            <ui:Button Appearance="Primary" Padding="12,6" Click="AddFriend_Click" ToolTip="Invite a friend to play with you">
                                 <StackPanel Orientation="Horizontal">
-                                    <ui:SymbolIcon Symbol="PersonAdd24" FontSize="14" />
-                                    <TextBlock Text="Add" Margin="5,0,0,0" FontSize="12" />
+                                    <ui:SymbolIcon Symbol="PersonAdd24" FontSize="15" />
+                                    <TextBlock Text="Add a friend" Margin="6,0,0,0" />
                                 </StackPanel>
                             </ui:Button>
                         </StackPanel>

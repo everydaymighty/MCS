@@ -33,6 +33,7 @@ public static class ClientPack
             Deps.TryDeleteDir(mods);
         Directory.CreateDirectory(mods);
 
+        var changes = ModBrowser.ReadChanges(pack.Dir);
         var mrpack = Path.Combine(pack.Dir, MrpackName);
         if (File.Exists(mrpack))
         {
@@ -46,7 +47,7 @@ public static class ClientPack
                 Extract(zip, "client-overrides/", gameDir);
             }
             var files = (manifest["files"]?.AsArray() ?? new JsonArray())
-                .Where(f => (string?)f!["env"]?["client"] != "unsupported").ToList();
+                .Where(f => (string?)f!["env"]?["client"] != "unsupported" && !changes.Removed.Contains((string)f!["path"]!)).ToList();
             for (int i = 0; i < files.Count; i++)
             {
                 var f = files[i]!;
@@ -66,6 +67,12 @@ public static class ClientPack
                 }
                 if (last is not null) throw new HttpRequestException($"Couldn't download {rel}: {last.Message}");
             }
+            // Mods added in MCserver on top of the .mrpack list.
+            foreach (var a in changes.Added)
+            {
+                var src = SafePath.SafeJoin(pack.Dir, a.Path);
+                if (File.Exists(src)) File.Copy(src, Path.Combine(mods, Path.GetFileName(src)), true);
+            }
         }
         else
         {
@@ -77,10 +84,58 @@ public static class ClientPack
             }
         }
 
+        // Client-only mods the server never loads.
+        var clientMods = Path.Combine(pack.Dir, ModBrowser.ClientModsFolder);
+        if (Directory.Exists(clientMods))
+            foreach (var jar in Directory.EnumerateFiles(clientMods, "*.jar"))
+                File.Copy(jar, Path.Combine(mods, Path.GetFileName(jar)), true);
+
+        // Our own mod (built in MC2\mod\dist), so the game can talk to MCserver.
+        PlaceOwnMod(mods, pack.Meta);
+
         File.WriteAllText(marker, JsonSerializer.Serialize(new { slug = pack.Slug, title = pack.Title, installedAt = pack.Meta?.InstalledAt }, Http.JsonOpts));
         onProgress(new("done"));
     }
 
+    // Older names of our mod; any of these in a mods folder is replaced with the current jar.
+    static readonly string[] OwnModPrefixes = { "mono-", "mcserverlink-" };
+
+    /// <summary>
+    /// Our own mod jar (everything in MC2\mod\dist is built into the exe) that fits this pack's
+    /// loader and game version. File names look like name-loader-mcversion-version.jar.
+    /// </summary>
+    public static (string name, byte[] bytes)? OwnModJar(PackMeta? meta)
+    {
+        if (meta?.Loader is null || meta.McVersion is null) return null;
+        var loader = meta.Loader == "quilt" ? "fabric" : meta.Loader;
+        var asm = typeof(ClientPack).Assembly;
+        var jars = asm.GetManifestResourceNames().Where(n => n.StartsWith("ownmod/") && n.EndsWith(".jar")).ToList();
+        var fits = jars.Where(n => Path.GetFileName(n).Contains($"-{loader}-", StringComparison.OrdinalIgnoreCase)
+                                && Path.GetFileName(n).Contains($"-{meta.McVersion}-", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (fits.Count == 0 && jars.Count == 1 && meta.McVersion == "1.21.1") fits = jars;
+        // Prefer the current name over the old mcserverlink one.
+        var res = fits.OrderBy(n => Path.GetFileName(n).StartsWith("mcserverlink-") ? 1 : 0).FirstOrDefault();
+        if (res is null) return null;
+        using var s = asm.GetManifestResourceStream(res)!;
+        using var ms = new MemoryStream();
+        s.CopyTo(ms);
+        return (Path.GetFileName(res), ms.ToArray());
+    }
+
+    /// <summary>Put our own mod into a mods folder, replacing older copies. Used for players and for the server.</summary>
+    public static void PlaceOwnMod(string modsDir, PackMeta? meta)
+    {
+        if (OwnModJar(meta) is not { } jar) return;
+        Directory.CreateDirectory(modsDir);
+        foreach (var old in Directory.EnumerateFiles(modsDir, "*.jar"))
+        {
+            var n = Path.GetFileName(old);
+            if (n != jar.name && OwnModPrefixes.Any(p => n.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+                try { File.Delete(old); } catch { }
+        }
+        var dest = Path.Combine(modsDir, jar.name);
+        if (!File.Exists(dest) || new FileInfo(dest).Length != jar.bytes.Length) File.WriteAllBytes(dest, jar.bytes);
+    }
     /// <summary>Which pack (and which copy of it) a game folder was set up with, if any.</summary>
     public static (string slug, string? installedAt)? ReadMarker(string gameDir)
     {

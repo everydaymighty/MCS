@@ -75,6 +75,9 @@ public partial class PackSync
             var req = await Handoff.ReadLineAsync(s, 8192, TimeSpan.FromSeconds(10));
             var msg = req is null ? null : JsonNode.Parse(req);
             var slug = (string?)msg?["slug"];
+            // The app itself is shared on this port too, so friends can update from each other.
+            if ((string?)msg?["type"] == "APP_INFO") { await AppUpdate.ServeInfoAsync(s); return; }
+            if ((string?)msg?["type"] == "GET_APP") { ProgressChanged?.Invoke("serve", null, "MCserver update"); await AppUpdate.ServeExeAsync(s); return; }
             if ((string?)msg?["type"] != "GET_PACK" || !SafePath.IsSafeSlug(slug)) { await Line(new() { ["type"] = "ERROR", ["reason"] = "bad request" }); return; }
             var dir = Path.Combine(Paths.Packs, slug!);
             var meta = Packs.ReadMeta(dir);
@@ -191,7 +194,7 @@ public partial class PackSync
         }
     }
 
-    static async Task<(string line, byte[] rest)?> ReadHeaderAsync(Stream s, TimeSpan timeout, CancellationToken outer)
+    internal static async Task<(string line, byte[] rest)?> ReadHeaderAsync(Stream s, TimeSpan timeout, CancellationToken outer)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(outer);
         cts.CancelAfter(timeout);

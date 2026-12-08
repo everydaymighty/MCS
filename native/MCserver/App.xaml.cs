@@ -20,6 +20,12 @@ public partial class App : Application
         {
             _single = new Mutex(true, @"Local\MCserver-single-instance", out var first);
             _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\MCserver-show-window");
+            // Right after an update the old copy is still closing; wait for it instead of quitting.
+            if (!first && Array.IndexOf(e.Args, "--updated") >= 0)
+            {
+                try { first = _single.WaitOne(TimeSpan.FromSeconds(30)); }
+                catch (AbandonedMutexException) { first = true; }
+            }
             if (!first)
             {
                 _showSignal.Set();
@@ -41,6 +47,7 @@ public partial class App : Application
             }) { IsBackground = true }.Start();
         }
 
+        Core.AppUpdate.CleanUpOld();
         var win = new MainWindow(e.Args);
         MainWindow = win;
         win.Show();

@@ -53,6 +53,8 @@ public partial class MinecraftServer
 
         WriteEula(packDir);
         EnsureServerProperties(packDir);
+        // Our own mod adds blocks and a dimension, so the server needs it as well as the players.
+        try { ClientPack.PlaceOwnMod(Path.Combine(packDir, "mods"), meta); } catch (Exception e) { Emit($"[mcserver] couldn't add the MCserver mod: {e.Message}"); }
 
         Emit($"[mcserver] starting \"{meta.Title ?? slug}\" ({meta.Loader} {meta.McVersion}) with {mem} MB…");
         Emit($"[mcserver] java {requiredJava}: {java}");

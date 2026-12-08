@@ -86,6 +86,29 @@ public partial class LauncherVm : ObservableObject
     [ObservableProperty] bool _busy;
 }
 
+public partial class ModItemVm : ObservableObject
+{
+    public ModEntry Entry { get; init; } = null!;
+    public string Title => Entry.Title;
+    public string Sub => Entry.ClientOnly ? $"{Entry.FileName} · only on players' PCs" : Entry.FileName;
+    public string? Icon => Entry.Icon;
+    public string Description => Entry.Description ?? "";
+    [ObservableProperty] bool _busy;
+}
+
+public partial class ModHitVm : ObservableObject
+{
+    public ModHit Hit { get; init; } = null!;
+    public string Title => Hit.Title;
+    public string Description => Hit.Description;
+    public string? Icon => Hit.Icon;
+    public string Note { get; init; } = "";
+    public string Downloads => Hit.Downloads >= 1_000_000 ? $"{Hit.Downloads / 1_000_000.0:0.#}M downloads"
+        : Hit.Downloads >= 1000 ? $"{Hit.Downloads / 1000.0:0.#}K downloads" : $"{Hit.Downloads} downloads";
+    [ObservableProperty] bool _busy;
+    [ObservableProperty] bool _added;
+}
+
 public record LogLine(string Text, Brush Brush);
 
 public enum HeroState { NeedTailscale, Idle, Hosting, FriendHosting }
@@ -101,6 +124,24 @@ public partial class MainViewModel : ObservableObject
     public ObservableCollection<LogLine> Log { get; } = new();
     public ObservableCollection<OfferVm> Offers { get; } = new();
     public ObservableCollection<LauncherVm> LaunchersList { get; } = new();
+
+    // --- mods
+    public ObservableCollection<ModItemVm> PackMods { get; } = new();
+    public ObservableCollection<ModHitVm> ModHits { get; } = new();
+    List<ModItemVm> _allMods = new();
+    string? _modsSlug;
+    [ObservableProperty] PackVm? _modsPack;
+    [ObservableProperty] string _modsFilter = "";
+    [ObservableProperty] string _modSearchText = "";
+    [ObservableProperty] bool _modsLoading;
+    [ObservableProperty] bool _modsSearching;
+    [ObservableProperty] string _modsHeader = "";
+    [ObservableProperty] string _modsLoaderNote = "";
+    [ObservableProperty] bool _hasModHits;
+    [ObservableProperty] bool _canLoadMoreMods;
+    public event Action? ShowModsTab;
+    partial void OnModsPackChanged(PackVm? value) { if (value?.Pack.Slug != _modsSlug) _ = LoadModsAsync(); }
+    partial void OnModsFilterChanged(string value) => ApplyModsFilter();
     [ObservableProperty] PackVm? _launcherPack;
     [ObservableProperty] bool _noLaunchers;
     [ObservableProperty] string _launcherPackNote = "";
@@ -140,6 +181,15 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] string _onlineCount = "";
     [ObservableProperty] bool _noFriends;
     [ObservableProperty] bool _hasPacks;
+    [ObservableProperty] bool _hasSearchResults;
+    public bool ShowGettingStarted => NoFriends || !HasPacks;
+    public Wpf.Ui.Controls.SymbolRegular Step1Icon => NoFriends ? Wpf.Ui.Controls.SymbolRegular.Circle24 : Wpf.Ui.Controls.SymbolRegular.CheckmarkCircle24;
+    public Wpf.Ui.Controls.SymbolRegular Step2Icon => HasPacks ? Wpf.Ui.Controls.SymbolRegular.CheckmarkCircle24 : Wpf.Ui.Controls.SymbolRegular.Circle24;
+    partial void OnHasPacksChanged(bool value) { OnPropertyChanged(nameof(ShowGettingStarted)); OnPropertyChanged(nameof(Step2Icon)); }
+    partial void OnNoFriendsChanged(bool value) { OnPropertyChanged(nameof(ShowGettingStarted)); OnPropertyChanged(nameof(Step1Icon)); }
+
+    [RelayCommand]
+    void ClearSearch() { SearchResults.Clear(); SearchText = ""; SearchEmpty = ""; HasSearchResults = false; }
     [ObservableProperty] string _playersLine = "";
 
     // --- progress strip
@@ -151,12 +201,12 @@ public partial class MainViewModel : ObservableObject
     // --- search / console
     [ObservableProperty] string _searchText = "";
     [ObservableProperty] bool _searching;
-    [ObservableProperty] string _searchEmpty = "Search Modrinth for a modpack, e.g. \"create\" or \"fabulously optimized\".";
+    [ObservableProperty] string _searchEmpty = "";
     [ObservableProperty] string _command = "";
     [ObservableProperty] bool _serverRunning;
     [ObservableProperty] string _serverPill = "Not running";
 
-    public string Version => "v" + AppInfo.Version;
+    public string Version => "v" + AppInfo.Version + (AppUpdate.Build > DateTimeOffset.MinValue ? $" · built {AppUpdate.Build.LocalDateTime:MMM d, h:mm tt}" : "");
 
     // --- settings / add friend
     [ObservableProperty] string _settingsName = "";
@@ -239,6 +289,7 @@ public partial class MainViewModel : ObservableObject
         RefreshPacks();
         RefreshLaunchers();
         _ = LoadSkinAsync();
+        _ = UpdateLoopAsync();
         await Core.StartAsync();
         Refresh();
     }
@@ -423,6 +474,181 @@ public partial class MainViewModel : ObservableObject
         SelectedPack = Packs.FirstOrDefault(p => p.Pack.Slug == keep && p.Ready) ?? Packs.FirstOrDefault(p => p.Ready);
         HasPacks = Packs.Count > 0;
         LauncherPack = Packs.FirstOrDefault(p => p.Pack.Slug == LauncherPack?.Pack.Slug && p.Ready) ?? SelectedPack;
+        ModsPack = Packs.FirstOrDefault(p => p.Pack.Slug == _modsSlug && p.Ready) ?? Packs.FirstOrDefault(p => p.Ready);
+    }
+
+    // ------------------------------------------------------------------ app updates from friends
+
+    AppUpdate.Offer? _updateOffer;
+    [ObservableProperty] bool _updateReady;
+    [ObservableProperty] string _updateText = "";
+    public event Action? QuitForUpdate;
+
+    async Task CheckPeerUpdateAsync()
+    {
+        var peers = Core.Friends.Where(f => f.Online && f.HasApp && f.Ip is not null).Select(f => (f.Ip!, f.McName ?? f.Name)).ToList();
+        if (peers.Count == 0) return;
+        var offer = await AppUpdate.FindNewerAsync(peers);
+        await _ui(() =>
+        {
+            _updateOffer = offer;
+            UpdateReady = offer is not null;
+            UpdateText = offer is null ? "" : $"Update from {offer.From}";
+        });
+    }
+
+    async Task UpdateLoopAsync()
+    {
+        await Task.Delay(TimeSpan.FromSeconds(20));
+        while (true)
+        {
+            try { await CheckPeerUpdateAsync(); } catch { }
+            await Task.Delay(TimeSpan.FromMinutes(2));
+        }
+    }
+
+    [RelayCommand]
+    async Task ApplyUpdate()
+    {
+        var offer = _updateOffer;
+        if (offer is null) return;
+        if (Core.Server.Running)
+        {
+            Toast?.Invoke("Stop hosting first", "The app restarts to update, which would stop the server.", "bad");
+            return;
+        }
+        ShowProgress = true; ProgressIndeterminate = false; ProgressText = $"Getting the new MCserver from {offer.From}…";
+        try
+        {
+            await AppUpdate.InstallFromAsync(offer, pct => _ui(() => { ProgressValue = pct; ProgressText = $"Getting the new MCserver from {offer.From} · {pct}%"; }));
+            QuitForUpdate?.Invoke();
+        }
+        catch (Exception e) { Toast?.Invoke("Update failed", e.Message, "bad"); ShowProgress = false; }
+    }
+
+    // ------------------------------------------------------------------ mods
+
+    async Task LoadModsAsync()
+    {
+        var pack = ModsPack?.Pack;
+        _modsSlug = pack?.Slug;
+        _allMods.Clear(); PackMods.Clear(); ModHits.Clear(); HasModHits = false; CanLoadMoreMods = false;
+        if (pack?.Meta is null) { ModsHeader = ""; ModsLoaderNote = ""; return; }
+        var loaders = ModBrowser.LoadersFor(pack);
+        ModsLoaderNote = $"Showing mods for {string.Join(" and ", loaders.Select(Launchers.LoaderName))} on Minecraft {pack.Meta.McVersion}."
+            + (loaders.Count > 1 && pack.Meta.Loader == "neoforge" ? " Fabric mods run through Sinytra Connector, so a few may not work." : "");
+        ModsLoading = true;
+        try
+        {
+            var mods = await Task.Run(() => ModBrowser.ListMods(pack));
+            _allMods = mods.Select(m => new ModItemVm { Entry = m }).ToList();
+            ModsHeader = $"In this pack · {mods.Count} {(mods.Count == 1 ? "mod" : "mods")}";
+            ApplyModsFilter();
+            try { await Task.Run(() => ModBrowser.DescribeAsync(pack, mods)); } catch { }
+            if (_modsSlug != pack.Slug) return;
+            _allMods = mods.OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).Select(m => new ModItemVm { Entry = m }).ToList();
+            ApplyModsFilter();
+            await SearchModsCore(0);
+        }
+        finally { ModsLoading = false; }
+    }
+
+    void ApplyModsFilter()
+    {
+        PackMods.Clear();
+        var f = ModsFilter.Trim();
+        foreach (var m in _allMods.Where(m => f.Length == 0 || m.Title.Contains(f, StringComparison.OrdinalIgnoreCase) || m.Entry.FileName.Contains(f, StringComparison.OrdinalIgnoreCase)))
+            PackMods.Add(m);
+    }
+
+    [RelayCommand]
+    Task SearchMods() { ModHits.Clear(); return SearchModsCore(0); }
+
+    [RelayCommand]
+    Task MoreMods() => SearchModsCore(ModHits.Count);
+
+    async Task SearchModsCore(int offset)
+    {
+        var pack = ModsPack?.Pack;
+        if (pack?.Meta is null) return;
+        ModsSearching = true;
+        try
+        {
+            var hits = await ModBrowser.SearchAsync(pack, ModSearchText.Trim(), offset);
+            var have = _allMods.Select(m => m.Entry.ProjectId).OfType<string>().ToHashSet();
+            foreach (var h in hits)
+            {
+                var note = h.ServerSide == "unsupported" ? "Only on players' PCs"
+                    : h.ClientSide == "unsupported" ? "Server only"
+                    : "";
+                if (!h.Loaders.Contains(pack.Meta.Loader!) && h.Loaders.Contains("fabric") && pack.Meta.Loader == "neoforge")
+                    note = (note.Length > 0 ? note + " · " : "") + "Fabric mod, runs through Connector";
+                ModHits.Add(new ModHitVm { Hit = h, Note = note, Added = have.Contains(h.ProjectId) });
+            }
+            HasModHits = ModHits.Count > 0;
+            CanLoadMoreMods = hits.Count == 30;
+        }
+        catch (Exception e) { Toast?.Invoke("Mod search failed", e.Message, "bad"); }
+        finally { ModsSearching = false; }
+    }
+
+    bool ModsLocked(InstalledPack pack)
+    {
+        if (Core.Server.CurrentSlug != pack.Slug) return false;
+        Toast?.Invoke("Stop the server first", "You can't change a pack's mods while you're hosting it.", "bad");
+        return true;
+    }
+
+    [RelayCommand]
+    async Task AddMod(ModHitVm hit)
+    {
+        var pack = ModsPack?.Pack;
+        if (pack is null || ModsLocked(pack)) return;
+        hit.Busy = true; ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Adding {hit.Title}…";
+        try
+        {
+            var added = await Task.Run(() => ModBrowser.AddAsync(pack, hit.Hit.ProjectId, p => _ui(() => ProgressText = p.Detail is { } d ? char.ToUpper(d[0]) + d[1..] : ProgressText)));
+            hit.Added = true;
+            Toast?.Invoke(added.Count > 1 ? $"Added {added.Count} mods" : "Mod added",
+                (added.Count > 1 ? string.Join(", ", added) + " (needed). " : "") + "Your friends get it automatically, and your game gets it next time you play.", "good");
+            await AfterModsChanged(pack.Slug);
+        }
+        catch (Exception e) { Toast?.Invoke("Couldn't add the mod", e.Message, "bad"); }
+        finally { hit.Busy = false; ShowProgress = false; }
+    }
+
+    [RelayCommand]
+    async Task RemoveMod(ModItemVm mod)
+    {
+        var pack = ModsPack?.Pack;
+        if (pack is null || ModsLocked(pack)) return;
+        var r = System.Windows.MessageBox.Show($"Remove {mod.Title} from {pack.Title}? Your friends' copies lose it too.\n\nWorlds that use it may lose its blocks and items.",
+            "Remove mod", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Question);
+        if (r != System.Windows.MessageBoxResult.Yes) return;
+        mod.Busy = true;
+        try
+        {
+            await Task.Run(() => ModBrowser.Remove(pack, mod.Entry));
+            Toast?.Invoke("Mod removed", $"{mod.Title} is out of {pack.Title}.", "info");
+            await AfterModsChanged(pack.Slug);
+        }
+        catch (Exception e) { Toast?.Invoke("Couldn't remove the mod", e.Message, "bad"); mod.Busy = false; }
+    }
+
+    async Task AfterModsChanged(string slug)
+    {
+        _modsSlug = null;          // force a reload of the list
+        RefreshPacks();
+        Refresh();
+        _ = Core.ResyncLinkedAsync(slug).ContinueWith(_ => _ui(RefreshLaunchers));
+        await Task.CompletedTask;
+    }
+
+    [RelayCommand]
+    void OpenMods(PackVm pack)
+    {
+        ModsPack = Packs.FirstOrDefault(p => p.Pack.Slug == pack.Pack.Slug);
+        ShowModsTab?.Invoke();
     }
 
     // ------------------------------------------------------------------ launchers
@@ -548,6 +774,7 @@ public partial class MainViewModel : ObservableObject
         EditingName = false;
         SkinHint = "Loading your character…";
         _ = LoadSkinAsync();
+        _ = UpdateLoopAsync();
     }
 
     // ------------------------------------------------------------------ hosting
@@ -688,6 +915,8 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     async Task CheckUpdate()
     {
+        await CheckPeerUpdateAsync();
+        if (_updateOffer is not null) { await ApplyUpdate(); return; }
         var (newer, message, url) = await Core.CheckForUpdateAsync();
         Toast?.Invoke(newer ? "Update available" : "Updates", message, newer ? "good" : "info");
         if (newer && url is not null) Deps.OpenUrl(url);
@@ -700,11 +929,12 @@ public partial class MainViewModel : ObservableObject
     {
         var q = SearchText.Trim();
         if (q.Length == 0) return;
-        Searching = true; SearchResults.Clear(); SearchEmpty = "";
+        Searching = true; SearchResults.Clear(); SearchEmpty = ""; HasSearchResults = false;
         try
         {
             var hits = await MCserver.Core.Packs.SearchAsync(q);
             foreach (var h in hits) SearchResults.Add(new HitVm { Hit = h });
+            HasSearchResults = SearchResults.Count > 0;
             if (hits.Count == 0) SearchEmpty = "No modpacks found.";
         }
         catch (Exception e) { SearchEmpty = "Search failed: " + e.Message; }
