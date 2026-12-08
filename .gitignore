@@ -19,3 +19,4 @@ dist-native/
 /MCserver-data/
 dist-native-next/
 tools/
+dist-native-*/
