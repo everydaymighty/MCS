@@ -9,7 +9,9 @@ public record PackOffer(string Slug, string Title, string? McVersion, string? Lo
 
 public record FriendInfo(
     string Name, string? Ip, bool Online, bool HasApp, string? McName,
-    string Activity, ActivityKind Kind, bool IsHost, string? Os);
+    string Activity, ActivityKind Kind, bool IsHost, string? Os,
+    /// <summary>The pack they're on right now (hosting it or on a server with it), and the host's address.</summary>
+    string? PlayingSlug = null, string? PlayingHostIp = null);
 
 /// <summary>
 /// The glue between the modules: claiming host, handing it off, receiving a
@@ -56,6 +58,7 @@ public class AppCore
         Handoff.PeerProvider = async () => await WithManualAsync((await Core.Tailscale.QueryAsync()).peers);
         Handoff.IncomingHandoff = OnIncomingHandoffAsync;
         Handoff.PresenceProvider = BuildPresence;
+        PackSync.MayServe = (slug, ip) => PackSharing.Allows(Settings, slug, ip, _peers);
         Handoff.HostChanged += () => NetworkChanged?.Invoke();
         // A window snapshot (--snapshot) only renders; it never takes the network ports.
         var listen = !NoListeners;
@@ -96,6 +99,9 @@ public class AppCore
         await PollAsync();
         _ = PollLoop();
     }
+
+    /// <summary>True once friends have been asked at least once (before that the list is empty, not "nobody").</summary>
+    public bool Polled { get; private set; }
 
     /// <summary>Set for --snapshot: don't open any network port.</summary>
     public static bool NoListeners;
@@ -140,6 +146,7 @@ public class AppCore
         Handoff.ApplyPoll(results.Select(r => (r.peer, r.who)));
         RebuildFriends();
         RebuildPackOffers();
+        Polled = true;
         NetworkChanged?.Invoke();
         _ = AutoUpdatePacksAsync();
     }
@@ -231,6 +238,14 @@ public class AppCore
             if (p.Ip is not null) lock (_presence) _presence.TryGetValue(p.Ip, out pres);
             var isHost = Handoff.RemoteHost?.Ip == p.Ip && p.Ip is not null;
             var mcName = (string?)pres?["mcName"];
+            var parsed = PackSharing.ParsePresence(pres, p.Ip);
+            var playing = parsed?.Playing;
+            // Older MCserver doesn't say what it's playing: being on the server we see counts.
+            if (playing is null && mcName is not null && HostPlayers.Contains(mcName, StringComparer.OrdinalIgnoreCase))
+            {
+                var hs = Handoff.LocalHost?.PackSlug ?? Handoff.RemoteHost?.PackSlug;
+                if (hs is not null) playing = new PlayingInfo(hs, Handoff.LocalHost is not null ? Tailscale.Ip : Handoff.RemoteHost?.Ip);
+            }
             string activity; ActivityKind kind;
             if (!p.Online) { activity = "Offline"; kind = ActivityKind.Offline; }
             else if (pres is null) { activity = "Online · MCserver isn't open"; kind = ActivityKind.NoApp; }
@@ -244,10 +259,17 @@ public class AppCore
             {
                 activity = $"Playing {HostPackTitle} on {hostName} server"; kind = ActivityKind.Playing;
             }
+            else if (playing is not null)
+            {
+                var host = playing.HostIp is { } hip && hip == Tailscale.Ip ? "your" : playing.HostIp is { } hip2 ? FriendlyName(hip2, hip2) + "'s" : null;
+                activity = $"Playing {PackTitle(playing.PackSlug)}" + (host is not null ? $" on {host} server" : "");
+                kind = ActivityKind.Playing;
+            }
             else if ((string?)pres["game"] is { } g) { activity = g; kind = ActivityKind.InGame; }
             else if ((bool?)pres["legacy"] == true) { activity = "Online · older MCserver"; kind = ActivityKind.Online; }
             else { activity = "Online"; kind = ActivityKind.Online; }
-            list.Add(new FriendInfo(p.Name, p.Ip, p.Online, pres is not null, mcName, activity, kind, isHost, p.Os));
+            list.Add(new FriendInfo(p.Name, p.Ip, p.Online, pres is not null, mcName, activity, kind, isHost, p.Os,
+                p.Online ? playing?.PackSlug : null, p.Online ? playing?.HostIp : null));
         }
         Friends = list
             .OrderByDescending(f => f.Kind)
@@ -345,8 +367,33 @@ public class AppCore
         return n;
     }
 
-    JsonObject BuildPresence()
+    /// <summary>The pack I'm on right now: the one I host, or the one on the friend's server I'm a player on.</summary>
+    public PlayingInfo? MyPlaying
     {
+        get
+        {
+            if (Handoff.LocalHost is { } lh) return new PlayingInfo(lh.PackSlug, Tailscale.Ip);
+            var me = Settings.MinecraftName;
+            if (Handoff.RemoteHost is { PackSlug: { } rs } rh && me is not null && HostPlayers.Contains(me, StringComparer.OrdinalIgnoreCase))
+                return new PlayingInfo(rs, rh.Ip);
+            return null;
+        }
+    }
+
+    /// <summary>Who a pack is shared with, and saving a change (friends see it at their next poll).</summary>
+    public PackShare ShareOf(string slug) => PackSharing.Of(Settings, slug);
+
+    public void SetShare(string slug, bool everyone, IEnumerable<ShareTarget> with)
+    {
+        PackSharing.Set(Settings, slug, everyone, with);
+        Settings.Save();
+        PacksChanged?.Invoke();
+    }
+
+    /// <summary>Our PRESENCE answer for the PC at <paramref name="askerIp"/>: packs not shared with it are left out.</summary>
+    internal JsonObject BuildPresence(string? askerIp)
+    {
+        bool Shared(string slug) => PackSharing.Allows(Settings, slug, askerIp, _peers);
         var o = new JsonObject
         {
             ["app"] = "MCserver",
@@ -359,18 +406,23 @@ public class AppCore
                 ["ramGb"] = Math.Round(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1073741824.0, 1),
                 ["cores"] = Environment.ProcessorCount,
             },
-            ["packs"] = new JsonArray(Packs.ListInstalled().Where(p => p.Ready).Select(p => (JsonNode)new JsonObject
+            ["packs"] = new JsonArray(Packs.ListInstalled().Where(p => p.Ready && Shared(p.Slug)).Select(p => (JsonNode)new JsonObject
             {
                 ["slug"] = p.Slug, ["title"] = p.Title, ["installedAt"] = p.Meta!.InstalledAt,
                 ["mcVersion"] = p.Meta.McVersion, ["loader"] = p.Meta.Loader, ["version"] = p.Meta.VersionNumber,
             }).ToArray()),
         };
+        // What I'm playing, for friends allowed to see that pack (older apps ignore it).
+        if (MyPlaying is { } mp && Shared(mp.PackSlug))
+            o["playing"] = new JsonObject { ["packSlug"] = mp.PackSlug, ["hostIp"] = mp.HostIp };
         if (Handoff.LocalHost is { } lh)
         {
+            // WHO_IS_HOST still names the pack (one host at a time needs it), but a private pack's title stays private.
+            var shared = Shared(lh.PackSlug);
             o["hosting"] = new JsonObject
             {
                 ["packSlug"] = lh.PackSlug,
-                ["packTitle"] = Server.CurrentTitle ?? PackTitle(lh.PackSlug),
+                ["packTitle"] = shared ? Server.CurrentTitle ?? PackTitle(lh.PackSlug) : "a private pack",
                 ["ready"] = Server.Ready,
                 ["players"] = new JsonArray(Server.Players.Select(p => (JsonNode)JsonValue.Create(p)!).ToArray()),
             };

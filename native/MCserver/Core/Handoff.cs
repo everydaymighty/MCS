@@ -15,7 +15,8 @@ public record RemoteHostState(string Ip, string Name, string? PackSlug, long? Si
 ///   WHO_IS_HOST      → WHO_IS_HOST_RESP { isHost, packSlug?, mcPort?, since? }
 ///   REQUEST_HANDOFF  { fromName, fromIp, packSlug } → HANDOFF_ACK { accepted, reason?, worldSyncPort? }
 ///   HANDOFF_DONE     { newHostIp, packSlug } → OK
-///   PRESENCE (new)   → PRESENCE_RESP { mcName, activity, hosting, players, ... }
+///   PRESENCE (new)   → PRESENCE_RESP { mcName, game, hosting, packs, playing?, ... }
+///                      0.9.6 adds playing {packSlug, hostIp} and lists only packs shared with the asker.
 /// Older apps answer PRESENCE with ERROR, which we treat as "MCserver open, no details".
 /// </summary>
 public class Handoff
@@ -30,8 +31,8 @@ public class Handoff
     public Func<Task<List<Peer>>> PeerProvider { get; set; } = () => Task.FromResult(new List<Peer>());
     /// <summary>Decides on an incoming REQUEST_HANDOFF. Gets the message (with remoteIp set), returns the ack fields.</summary>
     public Func<JsonObject, Task<(bool accepted, JsonObject extra)>>? IncomingHandoff { get; set; }
-    /// <summary>Builds our answer to PRESENCE.</summary>
-    public Func<JsonObject>? PresenceProvider { get; set; }
+    /// <summary>Builds our answer to PRESENCE for the asking PC's address (packs not shared with it are left out).</summary>
+    public Func<string?, JsonObject>? PresenceProvider { get; set; }
     /// <summary>Handles message types this class doesn't know (e.g. INVITE). Return null to answer ERROR.</summary>
     public Func<JsonObject, JsonObject?>? ExtraMessage { get; set; }
 
@@ -210,7 +211,7 @@ public class Handoff
                 return new JsonObject { ["type"] = "OK" };
 
             case "PRESENCE":
-                var p = PresenceProvider?.Invoke() ?? new JsonObject();
+                var p = PresenceProvider?.Invoke((string?)msg["remoteIp"]) ?? new JsonObject();
                 p["type"] = "PRESENCE_RESP";
                 return p;
 

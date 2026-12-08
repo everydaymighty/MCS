@@ -95,6 +95,7 @@ public class FmApi
             "/v2/packs/create" => await PackCreateAsync(b),
             "/v2/packs/update" => PackUpdate(b),
             "/v2/packs/offer" => PackOffer(b),
+            "/v2/packs/share" => PackShare(b),
             "/v2/packs/loader" => PackLoader(b),
             "/v2/packs/folder" => WithPack(b, p => Explore(p.Dir)),
             "/v2/mods/search" => await ModSearchAsync(b),
@@ -199,6 +200,16 @@ public class FmApi
                 var reachable = f is { Online: true, HasApp: true };
                 node["canHandOff"] = hostingHere && reachable && f!.Kind != ActivityKind.Hosting;
                 node["canInvite"] = someone && reachable && !f!.IsHost;
+                // What they're on right now (hosting it or playing on a server), or null.
+                node["playing"] = f is { Online: true, PlayingSlug: { } ps }
+                    ? new JsonObject
+                    {
+                        ["packSlug"] = ps,
+                        ["packTitle"] = _vm.Packs.FirstOrDefault(p => p.Pack.Slug == ps)?.Title ?? ps,
+                        ["hostIp"] = f.PlayingHostIp,
+                        ["hosting"] = f.Kind == ActivityKind.Hosting,
+                    }
+                    : null;
             }
 
         var ts = core.Tailscale;
@@ -240,6 +251,7 @@ public class FmApi
             ["matchFm"] = core.Settings.MatchFm,
             ["autoUpdatePacks"] = core.Settings.AutoUpdatePacks,
             ["autoPassHost"] = core.Settings.AutoPassHost,
+            ["notifyFriends"] = core.Settings.NotifyFriends,
             ["hasInviteKey"] = _vm.HasInviteKey,
         };
         s["nextHost"] = _vm.PickNextHost() is { } nh ? new JsonObject { ["name"] = nh.McName ?? nh.Name, ["ip"] = nh.Ip } : null;
@@ -254,6 +266,7 @@ public class FmApi
     {
         var core = _vm.Core;
         var people = Packs.ListInstalled().ToDictionary(p => p.Slug, p => _vm.PackPeople(p.Slug));
+        var shares = Packs.ListInstalled().ToDictionary(p => p.Slug, p => core.ShareOf(p.Slug));
         var installed = await Task.Run(() => Packs.ListInstalled().Select(p =>
         {
             var m = p.Meta;
@@ -271,8 +284,12 @@ public class FmApi
                 // Who has it (Minecraft heads), and who is on it right now.
                 ["people"] = new JsonArray((people.GetValueOrDefault(p.Slug) ?? new()).Select(x => (JsonNode)new JsonObject
                 {
-                    ["name"] = x.Name, ["head"] = x.HeadUrl, ["live"] = x.Live, ["you"] = x.IsMe, ["tip"] = x.Tip,
+                    ["name"] = x.Name, ["mcName"] = x.McName, ["head"] = x.HeadUrl, ["live"] = x.Live, ["playing"] = x.Live, ["you"] = x.IsMe, ["tip"] = x.Tip,
                 }).ToArray()),
+                // "everyone", or the friends it's shared with.
+                ["sharedWith"] = shares[p.Slug] is { Everyone: false } sh
+                    ? new JsonArray(sh.With.Select(w => (JsonNode)new JsonObject { ["name"] = w.Name, ["ip"] = w.Ip }).ToArray())
+                    : JsonValue.Create("everyone"),
             };
         }).ToArray());
         return new JsonObject
@@ -286,6 +303,38 @@ public class FmApi
                 ["busy"] = core.IsFetching(o.Slug),
             }).ToArray()),
             ["selected"] = _vm.SelectedPack?.Pack.Slug,
+        };
+    }
+
+    /// <summary>{ slug, everyone: bool, ips: ["100.x.y.z", …] } → who the pack is shared with. Names come from Friends.</summary>
+    JsonObject PackShare(JsonObject b)
+    {
+        if (FindPack((string?)b["slug"]) is not { } p) return Fail("No pack with that name.");
+        bool everyone;
+        try { everyone = (bool?)b["everyone"] ?? false; } catch { return Fail("everyone is true or false."); }
+        var targets = new List<ShareTarget>();
+        if (!everyone)
+        {
+            if (b["ips"] is not JsonArray ips) return Fail("ips is a list of friends' Tailscale addresses.");
+            foreach (var n in ips)
+            {
+                string? ip = null;
+                try { ip = (string?)n; } catch { }
+                if (!SafePath.IsTrustedPeer(ip)) return Fail($"{ip ?? "That"} isn't a Tailscale address.");
+                ip = SafePath.NormalizeIp(ip);
+                var f = _vm.Core.Friends.FirstOrDefault(x => x.Ip == ip);
+                var name = f?.McName ?? f?.Name ?? _vm.Core.ShareOf(p.Slug).With.FirstOrDefault(w => w.Ip == ip)?.Name ?? ip;
+                targets.Add(new ShareTarget { Name = name, Ip = ip });
+            }
+        }
+        _vm.Core.SetShare(p.Slug, everyone, targets);
+        _vm.Refresh();
+        var share = _vm.Core.ShareOf(p.Slug);
+        return new JsonObject
+        {
+            ["ok"] = true,
+            ["sharedWith"] = share.Everyone ? JsonValue.Create("everyone")
+                : new JsonArray(share.With.Select(w => (JsonNode)new JsonObject { ["name"] = w.Name, ["ip"] = w.Ip }).ToArray()),
         };
     }
 
@@ -675,6 +724,7 @@ public class FmApi
         }
         if (b["autoPassHost"] is { } ap) { st.AutoPassHost = (bool)ap; st.Save(); }
         if (b["autoUpdatePacks"] is { } au) { st.AutoUpdatePacks = (bool)au; st.Save(); }
+        if (b["notifyFriends"] is { } nf) { st.NotifyFriends = (bool)nf; st.Save(); }
         if (b.ContainsKey("mcName") || b.ContainsKey("memoryGb"))
         {
             var name = b.ContainsKey("mcName") ? ((string?)b["mcName"] ?? "").Trim() : null;

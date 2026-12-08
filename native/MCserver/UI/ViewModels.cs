@@ -60,6 +60,16 @@ public partial class PackVm : ObservableObject
         catch { return null; }
     }
     [ObservableProperty] bool _updating;
+    /// <summary>"Only Logan, Ben" when the pack is shared with chosen friends; empty for everyone.</summary>
+    [ObservableProperty] string _shareLabel = "";
+    [ObservableProperty] bool _isPrivate;
+    [ObservableProperty] string _shareTip = "Share: everyone on your network has this pack";
+    public void SetShare(PackShare share)
+    {
+        IsPrivate = !share.Everyone;
+        ShareLabel = IsPrivate ? PackSharing.Describe(share) : "";
+        ShareTip = IsPrivate ? $"Share: {PackSharing.Describe(share)} can see and get this pack" : "Share: everyone on your network can see and get this pack";
+    }
     public bool Ready => Pack.Ready;
     [ObservableProperty] bool _isRunning;
     [ObservableProperty] bool _canHost;
@@ -93,7 +103,17 @@ public partial class HistoryItemVm : ObservableObject
     [ObservableProperty] bool _busy;
 }
 
-public record PackPersonVm(string Name, string HeadUrl, bool Live, string Tip, bool IsMe);
+public record PackPersonVm(string Name, string HeadUrl, bool Live, string Tip, bool IsMe, string? McName = null);
+
+/// <summary>A friend in the Share picker.</summary>
+public partial class ShareFriendVm : ObservableObject
+{
+    public string Name { get; init; } = "";
+    public string Sub { get; init; } = "";
+    public string Ip { get; init; } = "";
+    public string HeadUrl { get; init; } = "";
+    [ObservableProperty] bool _selected;
+}
 
 public partial class HitVm : ObservableObject
 {
@@ -354,12 +374,14 @@ public partial class MainViewModel : ObservableObject
 
     [ObservableProperty] bool _autoPassHost = true;
     [ObservableProperty] bool _autoApproveFriends = true;
+    [ObservableProperty] bool _notifyFriends = true;
 
     public void LoadSettingsForm()
     {
         MatchFm = Core.Settings.MatchFm;
         AutoPassHost = Core.Settings.AutoPassHost;
         AutoApproveFriends = Core.Settings.AutoApproveFriends;
+        NotifyFriends = Core.Settings.NotifyFriends;
         OnPropertyChanged(nameof(HasFmTheme)); OnPropertyChanged(nameof(FmThemeName));
         SettingsName = MyName;
         MemoryGb = Core.Settings.MemoryGb ?? 0;
@@ -381,6 +403,7 @@ public partial class MainViewModel : ObservableObject
         Core.Settings.MatchFm = MatchFm;
         Core.Settings.AutoPassHost = AutoPassHost;
         Core.Settings.AutoApproveFriends = AutoApproveFriends;
+        Core.Settings.NotifyFriends = NotifyFriends;
         var nameChanged = !string.Equals(n, MyName, StringComparison.Ordinal);
         Core.Settings.MinecraftName = n.Length > 0 ? n : null;
         Core.Settings.Save();
@@ -531,6 +554,7 @@ public partial class MainViewModel : ObservableObject
         SyncFriends();
         SyncOffers();
         SyncPackPeople();
+        WatchFriends();
     }
 
     /// <summary>
@@ -539,7 +563,79 @@ public partial class MainViewModel : ObservableObject
     /// </summary>
     void SyncPackPeople()
     {
-        foreach (var p in Packs) p.SetPeople(PackPeople(p.Pack.Slug));
+        foreach (var p in Packs) { p.SetPeople(PackPeople(p.Pack.Slug)); p.SetShare(Core.ShareOf(p.Pack.Slug)); }
+    }
+
+    // ------------------------------------------------------------------ sharing a pack with chosen friends
+
+    public ObservableCollection<ShareFriendVm> ShareFriends { get; } = new();
+    PackVm? _sharePack;
+    [ObservableProperty] string _shareTitle = "";
+    [ObservableProperty] bool _shareEveryone = true;
+    [ObservableProperty] bool _shareNoFriends;
+    public bool ShareChosen { get => !ShareEveryone; set => ShareEveryone = !value; }
+    partial void OnShareEveryoneChanged(bool value) => OnPropertyChanged(nameof(ShareChosen));
+    public event Action? ShowShareDialog;
+    public event Action? CloseShareDialog;
+
+    [RelayCommand]
+    void OpenShare(PackVm? pack)
+    {
+        if (pack is null) return;
+        _sharePack = pack;
+        var share = Core.ShareOf(pack.Pack.Slug);
+        ShareTitle = $"Share {pack.Title}";
+        ShareEveryone = share.Everyone;
+        ShareFriends.Clear();
+        foreach (var f in Core.Friends.Where(f => f.Ip is not null && !f.Name.Equals(Core.Tailscale.Hostname, StringComparison.OrdinalIgnoreCase)))
+            ShareFriends.Add(new ShareFriendVm
+            {
+                Name = f.McName ?? f.Name, Sub = f.McName is not null ? $"{f.Name} · {f.Ip}" : f.Ip!, Ip = f.Ip!,
+                HeadUrl = MinecraftClient.HeadUrl(f.McName),
+                Selected = !share.Everyone && PackSharing.Allows(new PackShare { Everyone = false, With = share.With }, f.Ip),
+            });
+        // Friends it's shared with who aren't around right now stay on the list.
+        foreach (var t in share.With.Where(t => !ShareFriends.Any(x => x.Ip == t.Ip)))
+            ShareFriends.Add(new ShareFriendVm { Name = t.Name, Sub = $"{t.Ip} · not on your network now", Ip = t.Ip, HeadUrl = MinecraftClient.HeadUrl(null), Selected = true });
+        ShareNoFriends = ShareFriends.Count == 0;
+        ShowShareDialog?.Invoke();
+    }
+
+    [RelayCommand]
+    void SaveShare()
+    {
+        if (_sharePack is not { } pack) return;
+        var chosen = ShareFriends.Where(f => f.Selected).Select(f => new ShareTarget { Name = f.Name, Ip = f.Ip }).ToList();
+        Core.SetShare(pack.Pack.Slug, ShareEveryone, chosen);
+        CloseShareDialog?.Invoke();
+        Toast?.Invoke("Sharing saved", ShareEveryone ? $"Everyone on your network can see and get {pack.Title}."
+            : chosen.Count == 0 ? $"{pack.Title} is just yours now. Friends don't see it."
+            : $"Only {string.Join(", ", chosen.Select(c => c.Name))} can see and get {pack.Title}.", "good");
+        Refresh();
+    }
+
+    // ------------------------------------------------------------------ friend notifications
+
+    readonly FriendWatch _watch = new();
+    /// <summary>A friend started playing, started hosting, or joined my server (Settings can turn these off).</summary>
+    public event Action<FriendEvent>? FriendNotify;
+
+    void WatchFriends()
+    {
+        if (!Core.Polled) return;
+        var lh = Core.Handoff.LocalHost;
+        var mine = Core.MyPlaying is not null ? Core.HostPlayers : Array.Empty<string>();
+        var title = lh is not null ? Core.HostPackTitle : Core.MyPlaying is not null ? Core.HostPackTitle : null;
+        var events = _watch.Update(Core.Friends, MyName, Core.Tailscale.Ip, mine, title, lh is not null,
+            slug => Packs.FirstOrDefault(p => p.Pack.Slug == slug)?.Title ?? slug, DateTimeOffset.UtcNow);
+        if (!Core.Settings.NotifyFriends) return;
+        foreach (var e in events) FriendNotify?.Invoke(e);
+    }
+
+    /// <summary>Clicking a notification: pick that pack so Play is one click away.</summary>
+    public void FocusPack(string? slug)
+    {
+        if (slug is not null && Packs.FirstOrDefault(p => p.Pack.Slug == slug && p.Ready) is { } p) SelectedPack = p;
     }
 
     internal List<PackPersonVm> PackPeople(string slug)
@@ -550,18 +646,19 @@ public partial class MainViewModel : ObservableObject
         var me = MyName.Length > 0 ? MyName : "You";
         var meLive = (Core.Handoff.LocalHost?.PackSlug == slug) || (MyName.Length > 0 && onIt.Contains(MyName));
         list.Add(new PackPersonVm(me, MinecraftClient.HeadUrl(MyName.Length > 0 ? MyName : null), meLive,
-            $"{me} (you)" + (Core.Handoff.LocalHost?.PackSlug == slug ? " · hosting it" : meLive ? " · playing it now" : ""), true));
+            $"{me} (you)" + (Core.Handoff.LocalHost?.PackSlug == slug ? " · hosting it" : meLive ? " · playing it now" : ""), true, MyName.Length > 0 ? MyName : null));
         foreach (var f in Core.Friends)
         {
             if (f.Ip is null || !f.Online) continue;
             var pres = Core.PresenceOf(f.Ip);
             var has = pres?["packs"] is System.Text.Json.Nodes.JsonArray arr && arr.Any(n => (string?)n?["slug"] == slug);
-            var hostingIt = Core.Handoff.RemoteHost?.Ip == f.Ip && hostSlug == slug;
-            var playing = f.McName is not null && onIt.Contains(f.McName);
+            var hostingIt = (Core.Handoff.RemoteHost?.Ip == f.Ip && hostSlug == slug) || (f.Kind == ActivityKind.Hosting && f.PlayingSlug == slug);
+            // On the server we see, or (0.9.6+) their own word for what they're playing.
+            var playing = !hostingIt && ((f.McName is not null && onIt.Contains(f.McName)) || f.PlayingSlug == slug);
             if (!has && !hostingIt && !playing) continue;
             var name = f.McName ?? f.Name;
             list.Add(new PackPersonVm(name, MinecraftClient.HeadUrl(f.McName), hostingIt || playing,
-                name + (hostingIt ? " · hosting it" : playing ? " · playing it now" : " · has it"), false));
+                name + (hostingIt ? " · hosting it" : playing ? " · playing it now" : " · has it"), false, f.McName));
         }
         return list.OrderByDescending(p => p.Live).ThenByDescending(p => p.IsMe).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }

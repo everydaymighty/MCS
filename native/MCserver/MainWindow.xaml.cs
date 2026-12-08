@@ -83,6 +83,13 @@ public partial class MainWindow : FluentWindow
                 Dispatcher.BeginInvoke(() => NewPackNameBox.Focus(), System.Windows.Threading.DispatcherPriority.Input);
             };
             _vm.CloseNewPackDialog += () => NewPackOverlay.Visibility = Visibility.Collapsed;
+            _vm.ShowShareDialog += () => ShareOverlay.Visibility = Visibility.Visible;
+            _vm.CloseShareDialog += () => ShareOverlay.Visibility = Visibility.Collapsed;
+            // Steam-style friend pop-ups: a snackbar when the window is up, a Windows notification when it isn't.
+            _notifier = new Notifier(() => IsVisible && WindowState != WindowState.Minimized, ShowToast,
+                slug => { ShowFromTray("packs"); _vm.FocusPack(slug); }, () => QuitApp(false));
+            _vm.FriendNotify += e => _notifier.Show(e);
+            Closed += (_, _) => _notifier?.Dispose();
             _vm.QuitForUpdate += () => QuitApp(true);
             if (Array.IndexOf(args, "--updated") >= 0) ShowToast("Updated", $"You're on the newest MCserver ({_vm.Version}).", "good");
             await _vm.InitAsync();
@@ -102,6 +109,7 @@ public partial class MainWindow : FluentWindow
                 if (args[show + 1] == "mods") Tabs.SelectedIndex = 1;
                 if (args[show + 1] == "newpack") await _vm.OpenNewPackCommand.ExecuteAsync(null);
                 if (args[show + 1] == "history" && _vm.Packs.FirstOrDefault() is { } hp) _vm.OpenHistoryCommand.Execute(hp);
+                if (args[show + 1] == "share" && (_vm.Packs.FirstOrDefault(p => !_vm.Core.ShareOf(p.Pack.Slug).Everyone) ?? _vm.Packs.FirstOrDefault()) is { } sp) _vm.OpenShareCommand.Execute(sp);
             }
             if (_snapshotPath is not null) await SnapshotAndExit(_snapshotPath);
         };
@@ -141,6 +149,7 @@ public partial class MainWindow : FluentWindow
     }
 
     bool _quitConfirmed;
+    Notifier? _notifier;
 
     /// <summary>Quit for real (tray Quit, FM's /v2/quit, or an update restart).</summary>
     public void QuitApp(bool confirmed)
@@ -258,7 +267,7 @@ public partial class MainWindow : FluentWindow
             if (e.OriginalSource != Tabs || Tabs.SelectedItem is not TabItem { Content: FrameworkElement content }) return;
             Enter(content, 10);
         };
-        foreach (var overlay in new FrameworkElement[] { HelpOverlay, SettingsOverlay, FriendOverlay, VersionOverlay, HistoryOverlay, NewPackOverlay })
+        foreach (var overlay in new FrameworkElement[] { HelpOverlay, SettingsOverlay, FriendOverlay, VersionOverlay, HistoryOverlay, NewPackOverlay, ShareOverlay })
             overlay.IsVisibleChanged += (s, e) =>
             {
                 if (e.NewValue is not true) return;
@@ -277,6 +286,7 @@ public partial class MainWindow : FluentWindow
     void VersionClose_Click(object sender, RoutedEventArgs e) => VersionOverlay.Visibility = Visibility.Collapsed;
     void HistoryClose_Click(object sender, RoutedEventArgs e) => HistoryOverlay.Visibility = Visibility.Collapsed;
     void NewPackClose_Click(object sender, RoutedEventArgs e) => NewPackOverlay.Visibility = Visibility.Collapsed;
+    void ShareClose_Click(object sender, RoutedEventArgs e) => ShareOverlay.Visibility = Visibility.Collapsed;
 
     void NewPackName_KeyDown(object sender, KeyEventArgs e)
     {

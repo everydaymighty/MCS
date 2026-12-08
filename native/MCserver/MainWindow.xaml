@@ -399,12 +399,22 @@
                                                                 </ItemsControl.ItemTemplate>
                                                             </ItemsControl>
                                                             <TextBlock Text="{Binding PeopleLine}" FontSize="12" Foreground="{DynamicResource FaintBrush}" VerticalAlignment="Center" Margin="4,0,0,0" />
+                                                            <!-- Shared with chosen friends only -->
+                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0" ToolTip="{Binding ShareTip}"
+                                                                        Visibility="{Binding IsPrivate, Converter={StaticResource BoolVis}}">
+                                                                <ui:SymbolIcon Symbol="LockClosed24" FontSize="12" Foreground="{DynamicResource FaintBrush}" Margin="0,0,4,0" />
+                                                                <TextBlock Text="{Binding ShareLabel}" FontSize="12" Foreground="{DynamicResource FaintBrush}" MaxWidth="200" TextTrimming="CharacterEllipsis" />
+                                                            </StackPanel>
                                                         </StackPanel>
                                                     </StackPanel>
                                                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                                         <ui:Button Appearance="Transparent" Padding="8,6" ToolTip="Open folder"
                                                                    Command="{Binding DataContext.OpenPackFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
                                                             <ui:SymbolIcon Symbol="Folder24" FontSize="16" />
+                                                        </ui:Button>
+                                                        <ui:Button Appearance="Transparent" Padding="8,6" Margin="2,0,0,0" ToolTip="{Binding ShareTip}"
+                                                                   Command="{Binding DataContext.OpenShareCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                            <ui:SymbolIcon Symbol="PeopleTeam24" FontSize="16" />
                                                         </ui:Button>
                                                         <ui:Button Appearance="Transparent" Padding="8,6" Margin="2,0,0,0" ToolTip="History: world backups and mod rollback"
                                                                    Command="{Binding DataContext.OpenHistoryCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
@@ -1107,6 +1117,17 @@
                         </StackPanel>
                         <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoApproveFriends}" />
                     </Grid>
+                    <Grid Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Notify me when friends start playing" />
+                            <TextBlock Text="A pop-up when a friend starts playing or hosting a pack, or joins the world you're on. Click it to play with them." Foreground="{DynamicResource FaintBrush}" FontSize="12" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding NotifyFriends}" />
+                    </Grid>
                     <Grid Margin="0,12,0,0" Visibility="{Binding HasFmTheme, Converter={StaticResource BoolVis}}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -1167,6 +1188,58 @@
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
                         <ui:Button Content="Cancel" Padding="16,8" Click="VersionClose_Click" Margin="0,0,8,0" />
                         <ui:Button Appearance="Primary" Content="Switch version" Padding="20,8" Command="{Binding ApplyLoaderVersionCommand}" Click="VersionClose_Click" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Share a pack: everyone on my network, or chosen friends -->
+        <Grid x:Name="ShareOverlay" Grid.RowSpan="2" Background="#B0000000" Visibility="Collapsed" MouseDown="Overlay_MouseDown">
+            <Border Style="{StaticResource Card}" Width="520" Padding="28,24" VerticalAlignment="Center" HorizontalAlignment="Center" MouseDown="HelpCard_MouseDown">
+                <StackPanel>
+                    <TextBlock Text="{Binding ShareTitle}" FontSize="22" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="Who can see this pack, get a copy, and see when you're playing it." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,14" />
+                    <RadioButton GroupName="ShareWho" IsChecked="{Binding ShareEveryone}" Margin="0,0,0,6">
+                        <StackPanel>
+                            <TextBlock Text="Everyone on my network" />
+                            <TextBlock Text="Every friend on your Tailscale network." Foreground="{DynamicResource FaintBrush}" FontSize="12" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton GroupName="ShareWho" IsChecked="{Binding ShareChosen}">
+                        <StackPanel>
+                            <TextBlock Text="Only friends I pick" />
+                            <TextBlock Text="Others don't see it in their list and can't copy it from you." Foreground="{DynamicResource FaintBrush}" FontSize="12" />
+                        </StackPanel>
+                    </RadioButton>
+                    <Border Margin="26,10,0,0" Visibility="{Binding ShareChosen, Converter={StaticResource BoolVis}}">
+                        <StackPanel>
+                            <TextBlock Text="Nobody else is on your network yet. Add a friend first; until then it's just yours."
+                                       Foreground="{DynamicResource FaintBrush}" FontSize="12" TextWrapping="Wrap"
+                                       Visibility="{Binding ShareNoFriends, Converter={StaticResource BoolVis}}" />
+                            <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl ItemsSource="{Binding ShareFriends}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type local:ShareFriendVm}">
+                                            <CheckBox IsChecked="{Binding Selected}" Margin="0,2">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Border Width="24" Height="24" CornerRadius="4" ClipToBounds="True" Background="{DynamicResource TileBrush}" Margin="0,0,8,0">
+                                                        <Image Source="{Binding HeadUrl}" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                                                    </Border>
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Name}" />
+                                                        <TextBlock Text="{Binding Sub}" Foreground="{DynamicResource FaintBrush}" FontSize="11" />
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </CheckBox>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </Border>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
+                        <ui:Button Content="Cancel" Padding="16,8" Click="ShareClose_Click" Margin="0,0,8,0" />
+                        <ui:Button Appearance="Primary" Content="Save" Padding="20,8" Command="{Binding SaveShareCommand}" />
                     </StackPanel>
                 </StackPanel>
             </Border>

@@ -36,6 +36,10 @@ public class Settings
     public bool AutoApproveFriends { get; set; } = true;
     /// <summary>Join codes already used or made here (short hashes, never the codes), so the clipboard prompt asks once.</summary>
     public List<string> SeenJoinCodes { get; set; } = new();
+    /// <summary>Who each pack is shared with, by slug. A pack not listed is shared with everyone on my network.</summary>
+    public Dictionary<string, PackShare> PackShares { get; set; } = new();
+    /// <summary>Steam-style pop-ups when a friend starts playing, starts hosting, or joins my server.</summary>
+    public bool NotifyFriends { get; set; } = true;
     [System.Text.Json.Serialization.JsonIgnore]
     public int? MemoryMb => MemoryGb is int g && g > 0 ? g * 1024 : null;
 

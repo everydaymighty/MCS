@@ -22,6 +22,8 @@ public partial class PackSync
     public event Action<string, int?, string?>? ProgressChanged;   // stage, pct, detail
     /// <summary>Return false to refuse serving/replacing a pack (e.g. its server is running here).</summary>
     public Func<string, bool> CanReplace { get; set; } = _ => true;
+    /// <summary>May this pack (slug) be sent to the PC at this address? False for a pack shared only with other friends.</summary>
+    public Func<string, string, bool> MayServe { get; set; } = (_, _) => true;
 
     TcpListener? _listener;
     CancellationTokenSource? _cts;
@@ -67,7 +69,12 @@ public partial class PackSync
         using var _ = c;
         var remote = SafePath.IpOf(c.Client.RemoteEndPoint);
         if (!SafePath.IsTrustedPeer(remote)) return;
-        var s = c.GetStream();
+        await ServeStreamAsync(c.GetStream(), remote);
+    }
+
+    /// <summary>Answer one request on a connection from <paramref name="remote"/> (split out so tests can drive it).</summary>
+    internal async Task ServeStreamAsync(Stream s, string remote)
+    {
         async Task Line(JsonObject o) => await s.WriteAsync(Encoding.UTF8.GetBytes(o.ToJsonString() + "\n"));
         string? zip = null;
         try
@@ -82,6 +89,8 @@ public partial class PackSync
             var dir = Path.Combine(Paths.Packs, slug!);
             var meta = Packs.ReadMeta(dir);
             if (meta is null) { await Line(new() { ["type"] = "ERROR", ["reason"] = "pack not installed here" }); return; }
+            // A pack shared with chosen friends only goes to them.
+            if (!MayServe(slug!, remote)) { await Line(new() { ["type"] = "ERROR", ["reason"] = "That pack is shared with other friends only." }); return; }
 
             ProgressChanged?.Invoke("serve", null, meta.Title ?? slug);
             zip = Path.Combine(Path.GetTempPath(), $"mcserver-pack-{Guid.NewGuid():N}.zip");

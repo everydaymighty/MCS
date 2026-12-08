@@ -404,12 +404,13 @@ else
         ws1.ExpectWorld((string)msg["remoteIp"]!, (string)msg["packSlug"]!);
         return Task.FromResult((true, new System.Text.Json.Nodes.JsonObject { ["worldSyncPort"] = WorldSync.Port }));
     };
-    h1.PresenceProvider = () => new() { ["mcName"] = "Steve" };
+    h1.PresenceProvider = ip => new() { ["mcName"] = "Steve", ["asker"] = ip };
     h1.Start();
     ws1.StartReceiver();
 
     var pres = await Handoff.SendAsync("127.0.0.1", new() { ["type"] = "PRESENCE" });
     Check("presence answers", (string?)pres?["mcName"] == "Steve");
+    Check("presence knows who asked", (string?)pres?["asker"] == "127.0.0.1");
     var who = await Handoff.SendAsync("127.0.0.1", new() { ["type"] = "WHO_IS_HOST" });
     Check("who is host: nobody", (bool?)who?["isHost"] == false);
 
@@ -685,6 +686,122 @@ static byte[] MakeTestPng(int w, int h)
     Check("manifest: needs a real sha256 and size", AppUpdate.ParseManifest(M("9.9.9", "https://praeco.site/download/MCserver.exe", sha: "abc"), "0.9.4") is null
         && AppUpdate.ParseManifest(M("9.9.9", "https://praeco.site/download/MCserver.exe", size: 0), "0.9.4") is null);
     Check("manifest: odd versions ignored", AppUpdate.ParseManifest(M("10", "https://praeco.site/download/MCserver.exe"), "0.9.4") is null);
+}
+
+// 0.9.6: a pack shared with chosen friends is only listed for them and only sent to them.
+{
+    var st = new Settings();
+    var logan = new ShareTarget { Name = "Logan", Ip = "100.90.1.2" };
+    Check("share: everyone by default", PackSharing.Allows(st, "mono", "100.90.1.3"));
+    PackSharing.Set(st, "mono", false, new[] { logan, new ShareTarget { Name = "LAN", Ip = "192.168.1.5" } });
+    Check("share: chosen friend allowed", PackSharing.Allows(st, "mono", "100.90.1.2"));
+    Check("share: mapped address of chosen friend allowed", PackSharing.Allows(st, "mono", "::ffff:100.90.1.2"));
+    Check("share: other friend refused", !PackSharing.Allows(st, "mono", "100.90.1.3"));
+    Check("share: no address refused", !PackSharing.Allows(st, "mono", null) && !PackSharing.Allows(st, "mono", ""));
+    Check("share: this PC always allowed", PackSharing.Allows(st, "mono", "127.0.0.1"));
+    Check("share: non-Tailscale address not stored", PackSharing.Of(st, "mono").With.Count == 1);
+    Check("share: other packs still everyone", PackSharing.Allows(st, "other", "100.90.1.3"));
+    var moved = new List<Peer> { new("Logan", "100.90.1.9", true, "windows") };
+    Check("share: friend's PC with a new address matches by Tailscale name", PackSharing.Allows(st, "mono", "100.90.1.9", moved));
+    var spoof = new List<Peer> { new("Logan", "100.90.1.8", true, null, null, Manual: true) };
+    Check("share: hand-added entry can't claim a name", !PackSharing.Allows(st, "mono", "100.90.1.8", spoof));
+    Check("share: describe", PackSharing.Describe(PackSharing.Of(st, "mono")) == "Only Logan");
+    PackSharing.Set(st, "solo", false, Array.Empty<ShareTarget>());
+    Check("share: just me refuses friends", !PackSharing.Allows(st, "solo", "100.90.1.2") && PackSharing.Describe(PackSharing.Of(st, "solo")) == "Only you");
+    PackSharing.Set(st, "mono", true, Array.Empty<ShareTarget>());
+    Check("share: back to everyone", PackSharing.Allows(st, "mono", "100.90.1.3") && !st.PackShares.ContainsKey("mono"));
+    var json = System.Text.Json.JsonSerializer.Serialize(st, Http.JsonOpts);
+    var back = System.Text.Json.JsonSerializer.Deserialize<Settings>(json, Http.JsonOpts)!;
+    Check("share: saved and loaded", !PackSharing.Allows(back, "solo", "100.90.1.2") && back.NotifyFriends);
+    Check("share: old settings file reads as everyone, notifications on",
+        System.Text.Json.JsonSerializer.Deserialize<Settings>("{\"minecraftName\":\"bob\"}", Http.JsonOpts) is { } old && old.PackShares.Count == 0 && old.NotifyFriends && PackSharing.Allows(old, "mono", "100.90.1.3"));
+
+    // Presence and serving, with two real packs on disk.
+    foreach (var (slug, title) in new[] { ("secret", "Secret"), ("open", "Open") })
+    {
+        var d = Path.Combine(Paths.Packs, slug);
+        Directory.CreateDirectory(Path.Combine(d, "mods"));
+        File.WriteAllText(Path.Combine(d, "mods", "a.jar"), "jar");
+        File.WriteAllText(Path.Combine(d, "pack-meta.json"), System.Text.Json.JsonSerializer.Serialize(
+            new PackMeta { Slug = slug, Title = title, McVersion = "1.21.1", Loader = "neoforge", LoaderVersion = "21.1.77", InstalledAt = "2026-01-01T00:00:00Z" }, Http.JsonOpts));
+    }
+    var core = new AppCore();
+    PackSharing.Set(core.Settings, "secret", false, new[] { logan });
+    List<string> Listed(string ip) => (core.BuildPresence(ip)["packs"] as System.Text.Json.Nodes.JsonArray)!.Select(n => (string?)n?["slug"] ?? "").ToList();
+    Check("presence: shared friend sees the private pack", Listed("100.90.1.2").Contains("secret") && Listed("100.90.1.2").Contains("open"));
+    Check("presence: other friend doesn't", !Listed("100.90.1.3").Contains("secret") && Listed("100.90.1.3").Contains("open"));
+    Check("presence: no playing when idle", core.BuildPresence("100.90.1.2")["playing"] is null);
+
+    var ps = new PackSync { MayServe = (slug, ip) => PackSharing.Allows(core.Settings, slug, ip) };
+    async Task<string?> Ask(string asker, string slug)
+    {
+        var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        using var client = new System.Net.Sockets.TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)l.LocalEndpoint).Port);
+        using var server = await l.AcceptTcpClientAsync();
+        l.Stop();
+        var cs = client.GetStream();
+        await cs.WriteAsync(System.Text.Encoding.UTF8.GetBytes($"{{\"type\":\"GET_PACK\",\"slug\":\"{slug}\"}}\n"));
+        var serving = ps.ServeStreamAsync(server.GetStream(), asker);
+        var line = await Handoff.ReadLineAsync(cs, 64 * 1024, TimeSpan.FromSeconds(20));
+        server.Close();
+        await serving;
+        return line;
+    }
+    var refused = await Ask("100.90.1.3", "secret");
+    Check("serve: private pack refused to others", refused is not null && refused.Contains("\"ERROR\"") && refused.Contains("other friends only"));
+    var sent = await Ask("100.90.1.2", "secret");
+    Check("serve: private pack sent to the chosen friend", sent is not null && sent.Contains("\"PACK\""));
+    var openPack = await Ask("100.90.1.3", "open");
+    Check("serve: shared-with-everyone pack sent to anyone", openPack is not null && openPack.Contains("\"PACK\""));
+}
+
+// 0.9.6 presence reads 0.9.4/0.9.5 answers the same as before.
+{
+    System.Text.Json.Nodes.JsonNode? J(string s) => System.Text.Json.Nodes.JsonNode.Parse(s);
+    var old = PackSharing.ParsePresence(J("{\"type\":\"PRESENCE_RESP\",\"app\":\"MCserver\",\"version\":\"0.9.5\",\"mcName\":\"Logan\",\"packs\":[{\"slug\":\"mono\",\"title\":\"Mono\",\"installedAt\":\"x\"}]}"), "100.90.1.2");
+    Check("presence: 0.9.5 packs as objects", old is { McName: "Logan", Playing: null, Legacy: false } && old.Packs.SequenceEqual(new[] { "mono" }));
+    var oldHost = PackSharing.ParsePresence(J("{\"mcName\":\"Logan\",\"packs\":[],\"hosting\":{\"packSlug\":\"mono\",\"packTitle\":\"Mono\",\"ready\":true,\"players\":[]}}"), "100.90.1.2");
+    Check("presence: 0.9.5 host is playing their pack", oldHost?.Playing is { PackSlug: "mono", HostIp: "100.90.1.2" } && oldHost.HostingSlug == "mono");
+    var neu = PackSharing.ParsePresence(J("{\"mcName\":\"Ben\",\"packs\":[\"mono\",\"../evil\",{\"slug\":\"atm10\"}],\"playing\":{\"packSlug\":\"mono\",\"hostIp\":\"100.90.1.2\"}}"));
+    Check("presence: 0.9.6 slugs, playing, bad slugs dropped", neu is not null && neu.Packs.SequenceEqual(new[] { "mono", "atm10" }) && neu.Playing is { PackSlug: "mono", HostIp: "100.90.1.2" });
+    Check("presence: untrusted host address dropped", PackSharing.ParsePresence(J("{\"playing\":{\"packSlug\":\"mono\",\"hostIp\":\"8.8.8.8\"}}"))?.Playing is { PackSlug: "mono", HostIp: null });
+    Check("presence: legacy marker", PackSharing.ParsePresence(J("{\"legacy\":true}")) is { Legacy: true, Packs.Count: 0, Playing: null });
+    Check("presence: nothing reads as null", PackSharing.ParsePresence(null) is null && PackSharing.ParsePresence(J("[1,2]")) is null);
+    Check("presence: odd types don't throw", PackSharing.ParsePresence(J("{\"mcName\":5,\"packs\":5,\"playing\":\"x\",\"hosting\":[1],\"legacy\":\"yes\"}")) is { Packs.Count: 0, Playing: null });
+}
+
+// 0.9.6 friend notifications: one per friend per event per 2 minutes, never about me.
+{
+    var th = new MCserver.UI.NotifyThrottle();
+    var t0 = DateTimeOffset.UtcNow;
+    Check("throttle: first allowed", th.Allow("100.90.1.2", MCserver.UI.FriendEventKind.StartedPlaying, t0));
+    Check("throttle: again within 2 min blocked", !th.Allow("100.90.1.2", MCserver.UI.FriendEventKind.StartedPlaying, t0.AddSeconds(90)));
+    Check("throttle: other event allowed", th.Allow("100.90.1.2", MCserver.UI.FriendEventKind.StartedHosting, t0.AddSeconds(90)));
+    Check("throttle: other friend allowed", th.Allow("100.90.1.3", MCserver.UI.FriendEventKind.StartedPlaying, t0.AddSeconds(90)));
+    Check("throttle: after 2 min allowed", th.Allow("100.90.1.2", MCserver.UI.FriendEventKind.StartedPlaying, t0.AddMinutes(2.1)));
+
+    FriendInfo F(string name, string ip, ActivityKind kind = ActivityKind.Online, string? playing = null, bool online = true) =>
+        new(name + "-pc", ip, online, true, name, "", kind, kind == ActivityKind.Hosting, "windows", playing, playing is null ? null : "100.90.1.5");
+    var w = new MCserver.UI.FriendWatch();
+    string T(string s) => s == "mono" ? "Mono" : s;
+    var none = Array.Empty<string>();
+    var e0 = w.Update(new[] { F("Logan", "100.90.1.2", ActivityKind.Playing, "mono") }, "Bill", "100.90.1.1", none, null, false, T, t0);
+    Check("watch: first look only learns", e0.Count == 0);
+    var e1 = w.Update(new[] { F("Logan", "100.90.1.2", ActivityKind.Playing, "mono"), F("Ben", "100.90.1.3", ActivityKind.Playing, "mono") }, "Bill", "100.90.1.1", none, null, false, T, t0.AddSeconds(4));
+    Check("watch: friend starts playing", e1.Count == 1 && e1[0] is { Kind: MCserver.UI.FriendEventKind.StartedPlaying, Title: "Ben started playing Mono", PackSlug: "mono" });
+    var e2 = w.Update(new[] { F("Ben", "100.90.1.3", ActivityKind.Playing, "mono") }, "Bill", "100.90.1.1", none, null, false, T, t0.AddSeconds(8));
+    Check("watch: no repeat while still playing", e2.Count == 0);
+    w.Update(new[] { F("Ben", "100.90.1.3") }, "Bill", "100.90.1.1", none, null, false, T, t0.AddSeconds(12));
+    var e3 = w.Update(new[] { F("Ben", "100.90.1.3", ActivityKind.Playing, "mono") }, "Bill", "100.90.1.1", none, null, false, T, t0.AddSeconds(16));
+    Check("watch: stop and start again within 2 min is quiet", e3.Count == 0);
+    var e4 = w.Update(new[] { F("Ben", "100.90.1.3", ActivityKind.Hosting, "mono") }, "Bill", "100.90.1.1", none, null, false, T, t0.AddSeconds(20));
+    Check("watch: started hosting", e4.Count == 1 && e4[0].Kind == MCserver.UI.FriendEventKind.StartedHosting && e4[0].Title == "Ben started hosting Mono");
+    var e5 = w.Update(new[] { F("Ben", "100.90.1.3", ActivityKind.Hosting, "mono"), F("Cat", "100.90.1.4", ActivityKind.Playing, "mono") }, "Bill", "100.90.1.1", new[] { "Bill", "Cat" }, "Mono", false, T, t0.AddSeconds(24));
+    Check("watch: joined my world (not also 'started playing')", e5.Count == 1 && e5[0] is { Kind: MCserver.UI.FriendEventKind.JoinedMyServer, Title: "Cat joined Mono" });
+    var e6 = w.Update(new[] { F("Bill", "100.90.1.7", ActivityKind.Hosting, "mono"), F("Dan", "100.90.1.1", ActivityKind.Playing, "mono") }, "Bill", "100.90.1.1", none, null, false, T, t0.AddSeconds(28));
+    Check("watch: never about myself (same name or this PC)", e6.Count == 0);
 }
 
 try { Directory.Delete(tmp, true); } catch { }
