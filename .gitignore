@@ -15,3 +15,5 @@ _probe.js
 dist/
 
 dist-native/
+/MCserver.exe
+/MCserver-data/
