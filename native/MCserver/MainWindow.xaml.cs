@@ -1,3 +1,5 @@
+using System.Windows.Controls;
+using System.Windows.Media.Animation;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -51,6 +53,7 @@ public partial class MainWindow : FluentWindow
                 _vm.Core.Settings.Save();
             }
             _vm.ShowModsTab += () => Tabs.SelectedIndex = 1;
+            SetUpAnimations();
             _vm.ShowVersionDialog += () => VersionOverlay.Visibility = Visibility.Visible;
             _vm.QuitForUpdate += Close;
             if (Array.IndexOf(args, "--updated") >= 0) ShowToast("Updated", $"You're on the newest MCserver ({_vm.Version}).", "good");
@@ -128,6 +131,35 @@ public partial class MainWindow : FluentWindow
     void ModSearch_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter) _vm.SearchModsCommand.Execute(null);
+    }
+
+    // ------------------------------------------------------------------ motion
+
+    static readonly Duration Quick = new(TimeSpan.FromMilliseconds(180));
+    static readonly IEasingFunction Ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+    /// <summary>Tabs slide in gently and dialogs fade in, so nothing just pops.</summary>
+    void SetUpAnimations()
+    {
+        Tabs.SelectionChanged += (s, e) =>
+        {
+            if (e.OriginalSource != Tabs || Tabs.SelectedItem is not TabItem { Content: FrameworkElement content }) return;
+            Enter(content, 10);
+        };
+        foreach (var overlay in new FrameworkElement[] { HelpOverlay, SettingsOverlay, FriendOverlay, VersionOverlay })
+            overlay.IsVisibleChanged += (s, e) =>
+            {
+                if (e.NewValue is not true) return;
+                overlay.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, Quick) { EasingFunction = Ease });
+                if (overlay is Panel { Children.Count: > 0 } p && p.Children[0] is FrameworkElement card) Enter(card, 14);
+            };
+    }
+
+    static void Enter(FrameworkElement el, double fromY)
+    {
+        if (el.RenderTransform is not TranslateTransform tt) el.RenderTransform = tt = new TranslateTransform();
+        el.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, Quick) { EasingFunction = Ease });
+        tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(fromY, 0, Quick) { EasingFunction = Ease });
     }
 
     void VersionClose_Click(object sender, RoutedEventArgs e) => VersionOverlay.Visibility = Visibility.Collapsed;

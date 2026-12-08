@@ -708,17 +708,23 @@ public partial class MainViewModel : ObservableObject
     // ------------------------------------------------------------------ launchers
 
     [RelayCommand]
-    public void RefreshLaunchers()
+    public void RefreshLaunchers() => _ = RefreshLaunchersAsync();
+
+    // Looking through launcher folders touches the disk a lot, so it runs off the UI thread.
+    async Task RefreshLaunchersAsync()
     {
-        LaunchersList.Clear();
-        var titles = MCserver.Core.Packs.ListInstalled().ToDictionary(p => p.Slug, p => p.Title);
-        foreach (var l in Launchers.Detect())
-            LaunchersList.Add(new LauncherVm
+        var items = await Task.Run(() =>
+        {
+            var titles = MCserver.Core.Packs.ListInstalled().ToDictionary(p => p.Slug, p => p.Title);
+            return Launchers.Detect().Select(l => new LauncherVm
             {
                 Info = l,
                 Instances = l.Instances.OrderByDescending(i => i.Linked is not null).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
                     .Select(i => new InstanceVm { Inst = i, LinkedTo = i.Linked is { } k ? "Linked to " + (titles.GetValueOrDefault(k.slug) ?? k.slug) : "" }).ToList(),
-            });
+            }).ToList();
+        });
+        LaunchersList.Clear();
+        foreach (var l in items) LaunchersList.Add(l);
         NoLaunchers = LaunchersList.Count == 0;
     }
 
