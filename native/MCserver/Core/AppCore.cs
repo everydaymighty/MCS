@@ -56,14 +56,14 @@ public class AppCore
         Handoff.PresenceProvider = BuildPresence;
         Handoff.HostChanged += () => NetworkChanged?.Invoke();
         try { Handoff.Start(); }
-        catch (Exception e) { Note("Handoff unavailable", $"Port {Handoff.CoordPort} is busy ({e.Message}). Is another MCserver open?", "bad"); }
+        catch (Exception e) { Note("Handoff unavailable", $"Port {Handoff.CoordPort} is in use by another program. Close any other copy of MCserver (or the old MCS app) and reopen this one.", "bad"); }
         try { WorldSync.StartReceiver(); }
-        catch (Exception e) { Note("World sync unavailable", $"Port {WorldSync.Port} is busy ({e.Message}).", "bad"); }
+        catch (Exception e) { Note("World sync unavailable", $"Port {WorldSync.Port} is in use by another program. Close any other copy of MCserver (or the old MCS app) and reopen this one.", "bad"); }
 
         PackSync.CanReplace = slug => Server.CurrentSlug != slug;
         PackSync.ProgressChanged += (s, p, d) => PackProgress?.Invoke(s, p, d);
         try { PackSync.Start(); }
-        catch (Exception e) { Note("Pack sharing unavailable", $"Port {PackSync.Port} is busy ({e.Message}).", "bad"); }
+        catch (Exception e) { Note("Pack sharing unavailable", $"Port {PackSync.Port} is in use by another program. Close any other copy of MCserver (or the old MCS app) and reopen this one.", "bad"); }
 
         WorldSync.Received += slug => _ = OnWorldReceivedAsync(slug);
         WorldSync.ProgressChanged += (s, p, d) => WorldProgress?.Invoke(s, p, d);

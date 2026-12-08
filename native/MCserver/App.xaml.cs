@@ -1,3 +1,4 @@
+using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 
@@ -5,13 +6,50 @@ namespace MCserver;
 
 public partial class App : Application
 {
+    // Only one MCserver may run: a second copy can't use the network ports.
+    // Opening it again just brings the open window to the front.
+    Mutex? _single;
+    EventWaitHandle? _showSignal;
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         DispatcherUnhandledException += OnUnhandled;
+
+        if (Array.IndexOf(e.Args, "--snapshot") < 0)
+        {
+            _single = new Mutex(true, @"Local\MCserver-single-instance", out var first);
+            _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\MCserver-show-window");
+            if (!first)
+            {
+                _showSignal.Set();
+                Shutdown();
+                return;
+            }
+            var signal = _showSignal;
+            new Thread(() =>
+            {
+                while (signal.WaitOne())
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        if (MainWindow is not { } w) return;
+                        if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
+                        w.Show();
+                        w.Activate();
+                        w.Topmost = true; w.Topmost = false;
+                    });
+            }) { IsBackground = true }.Start();
+        }
+
         var win = new MainWindow(e.Args);
         MainWindow = win;
         win.Show();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        try { _single?.ReleaseMutex(); } catch { }
+        base.OnExit(e);
     }
 
     void OnUnhandled(object sender, DispatcherUnhandledExceptionEventArgs e)
