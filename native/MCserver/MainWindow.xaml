@@ -394,6 +394,10 @@
                                                                    Command="{Binding DataContext.OpenPackFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
                                                             <ui:SymbolIcon Symbol="Folder24" FontSize="16" />
                                                         </ui:Button>
+                                                        <ui:Button Appearance="Transparent" Padding="8,6" Margin="2,0,0,0" ToolTip="History: world backups and mod rollback"
+                                                                   Command="{Binding DataContext.OpenHistoryCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                            <ui:SymbolIcon Symbol="History24" FontSize="16" />
+                                                        </ui:Button>
                                                         <ui:Button Padding="12,7" Margin="6,0,0,0" ToolTip="See or change the Minecraft and loader version"
                                                                    Command="{Binding DataContext.OpenVersionCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
                                                             <StackPanel Orientation="Horizontal">
@@ -1045,6 +1049,17 @@
                         </StackPanel>
                         <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoUpdatePacks}" />
                     </Grid>
+                    <Grid Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Pass the host when I stop" />
+                            <TextBlock Text="If friends are still playing when you stop hosting or close MCserver, the server moves to the friend with the strongest PC instead of stopping." Foreground="{DynamicResource FaintBrush}" FontSize="12" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoPassHost}" />
+                    </Grid>
                     <Grid Margin="0,12,0,0" Visibility="{Binding HasFmTheme, Converter={StaticResource BoolVis}}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -1107,6 +1122,45 @@
                         <ui:Button Appearance="Primary" Content="Switch version" Padding="20,8" Command="{Binding ApplyLoaderVersionCommand}" Click="VersionClose_Click" />
                     </StackPanel>
                 </StackPanel>
+            </Border>
+        </Grid>
+
+        <Grid x:Name="HistoryOverlay" Grid.RowSpan="2" Background="#B0000000" Visibility="Collapsed" MouseDown="Overlay_MouseDown">
+            <Border Style="{StaticResource Card}" Width="640" MaxHeight="640" Padding="28,24" VerticalAlignment="Center" HorizontalAlignment="Center" MouseDown="HelpCard_MouseDown">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="{Binding HistoryTitle}" FontSize="22" FontWeight="SemiBold" />
+                        <TextBlock Text="Kept on this PC only. The last 5 of each are kept." Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0" />
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="1" Margin="0,14,0,0" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <Grid>
+                                <TextBlock Text="World backups" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                                <ui:Button HorizontalAlignment="Right" Padding="10,5" Command="{Binding BackupNowCommand}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <ui:SymbolIcon Symbol="Save24" FontSize="14" />
+                                        <TextBlock Text="Back up now" Margin="6,0,0,0" />
+                                    </StackPanel>
+                                </ui:Button>
+                            </Grid>
+                            <TextBlock Text="Made when hosting stops and before a friend's world replaces yours." Foreground="{DynamicResource FaintBrush}" FontSize="12" Margin="0,4,0,8" TextWrapping="Wrap" />
+                            <TextBlock Text="No backups yet. One is made each time hosting stops." Foreground="{DynamicResource FaintBrush}" Margin="0,0,0,8"
+                                       Visibility="{Binding NoWorldBackups, Converter={StaticResource BoolVis}}" />
+                            <ItemsControl ItemsSource="{Binding WorldBackups}" ItemTemplate="{StaticResource HistoryRow}" />
+                            <TextBlock Text="Mod rollback" Style="{StaticResource SectionTitle}" Margin="0,16,0,0" />
+                            <TextBlock Text="The pack's mods before each change. Rolling back reaches your friends too." Foreground="{DynamicResource FaintBrush}" FontSize="12" Margin="0,4,0,8" TextWrapping="Wrap" />
+                            <TextBlock Text="Nothing yet. A copy is saved before every mod change." Foreground="{DynamicResource FaintBrush}" Margin="0,0,0,8"
+                                       Visibility="{Binding NoModSnapshots, Converter={StaticResource BoolVis}}" />
+                            <ItemsControl ItemsSource="{Binding ModSnapshots}" ItemTemplate="{StaticResource HistoryRow}" />
+                        </StackPanel>
+                    </ScrollViewer>
+                    <ui:Button Grid.Row="2" Content="Close" HorizontalAlignment="Right" Margin="0,16,0,0" Padding="16,7" Click="HistoryClose_Click" />
+                </Grid>
             </Border>
         </Grid>
 

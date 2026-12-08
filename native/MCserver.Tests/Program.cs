@@ -446,6 +446,44 @@ Check("describe game", MinecraftClient.DescribeGame("Minecraft* 1.21.1 - Multipl
     if (themeResult?.StartsWith("error") == true) Console.WriteLine("  " + themeResult);
 }
 
+// History: world backups (last 5 kept, restore keeps an undo) and mod rollback.
+{
+    var hd = Path.Combine(Paths.Packs, "hist");
+    Directory.CreateDirectory(Path.Combine(hd, "world", "region"));
+    File.WriteAllText(Path.Combine(hd, "world", "level.dat"), "day 1");
+    File.WriteAllText(Path.Combine(hd, "world", "session.lock"), "lock");
+    Check("no backups yet", History.ListWorldBackups(hd).Count == 0);
+    var b1 = History.BackupWorld(hd, "after hosting")!;
+    Check("world backed up", b1 is not null && History.ListWorldBackups(hd).Count == 1 && b1.Label == "after hosting");
+    Check("backup is personal (never shared)", PackSync.IsPersonal("backups/world/" + b1.Id + ".zip") && PackSync.IsPersonal("backups/mods/x.zip"));
+    File.WriteAllText(Path.Combine(hd, "world", "level.dat"), "day 2");
+    History.RestoreWorld(hd, b1.Id);
+    Check("world restored", File.ReadAllText(Path.Combine(hd, "world", "level.dat")) == "day 1");
+    var afterRestore = History.ListWorldBackups(hd);
+    Check("restore backed up the newer world first", afterRestore.Count == 2 && afterRestore.Any(x => x.Label == "before restore"));
+    for (int k = 0; k < 6; k++) { History.BackupWorld(hd, $"b{k}"); Thread.Sleep(1050); }
+    Check("only the last 5 backups are kept", History.ListWorldBackups(hd).Count == History.Keep);
+    Check("bad backup id refused", Throws(() => History.RestoreWorld(hd, "..\\..\\x")));
+    Check("no world, no backup", History.BackupWorld(Path.Combine(Paths.Packs, "empty-pack"), "x") is null);
+
+    Directory.CreateDirectory(Path.Combine(hd, "mods"));
+    File.WriteAllText(Path.Combine(hd, "mods", "a.jar"), "a");
+    File.WriteAllText(Path.Combine(hd, "mods", "b.jar"), "b");
+    var hm = new PackMeta { Slug = "hist", Title = "Hist", McVersion = "1.21.1", Loader = "neoforge", LoaderVersion = "21.1.268", InstalledAt = "2026-01-01T00:00:00Z" };
+    Packs.WriteMeta(hd, hm);
+    var hp = new InstalledPack("hist", hd, true, hm);
+    var snap = History.SnapshotMods(hp, "before adding C")!;
+    File.WriteAllText(Path.Combine(hd, "mods", "c.jar"), "c");
+    File.Delete(Path.Combine(hd, "mods", "a.jar"));
+    Check("mod snapshot listed", History.ListModSnapshots(hd) is [{ Mods: 2, LoaderVersion: "21.1.268" }]);
+    var lvBack = History.RestoreMods(new InstalledPack("hist", hd, true, Packs.ReadMeta(hd)), snap.Id);
+    var modsNow = Directory.GetFiles(Path.Combine(hd, "mods")).Select(Path.GetFileName).OrderBy(x => x).ToArray();
+    Check("mods rolled back", string.Join(",", modsNow) == "a.jar,b.jar");
+    Check("rollback marks the pack changed (friends get it)", Packs.ReadMeta(hd)!.Revision > DateTimeOffset.Parse("2026-01-02"));
+    Check("same loader, no loader switch needed", lvBack is null);
+    Check("rollback saved the newer mods first", History.ListModSnapshots(hd).Any(s => s.Label == "before rollback" && s.Mods == 2));
+}
+
 try { Directory.Delete(tmp, true); } catch { }
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

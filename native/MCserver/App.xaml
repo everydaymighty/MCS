@@ -45,6 +45,31 @@
                 <Setter Property="Margin" Value="0,0,6,0" />
             </Style>
 
+            <!-- A row in the History dialog (a world backup or a mod snapshot). -->
+            <DataTemplate x:Key="HistoryRow" DataType="{x:Type local:HistoryItemVm}">
+                <Border Background="{DynamicResource TileBrush}" CornerRadius="{DynamicResource SmallCorner}" Padding="12,8" Margin="0,0,0,6">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                            <TextBlock Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,2,0,0">
+                                <Run Text="{Binding When, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Detail, Mode=OneWay}" />
+                            </TextBlock>
+                        </StackPanel>
+                        <ui:Button Grid.Column="1" Padding="12,6" VerticalAlignment="Center" IsEnabled="{Binding Busy, Converter={StaticResource Not}}"
+                                   Command="{Binding DataContext.RestoreHistoryCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="ArrowUndo24" FontSize="14" />
+                                <TextBlock Text="Restore" Margin="6,0,0,0" />
+                            </StackPanel>
+                        </ui:Button>
+                    </Grid>
+                </Border>
+            </DataTemplate>
+
             <Style x:Key="Card" TargetType="Border">
                 <Setter Property="Background" Value="{DynamicResource CardBrush}" />
                 <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />

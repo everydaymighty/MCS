@@ -26,6 +26,8 @@ public class Settings
     /// <summary>The look FM (Praeco) last sent; MCserver's window matches it when MatchFm is on.</summary>
     public FmTheme? FmTheme { get; set; }
     public bool MatchFm { get; set; } = true;
+    /// <summary>When I stop hosting (or close MCserver) while friends are playing, pass the host to the best friend's PC.</summary>
+    public bool AutoPassHost { get; set; } = true;
     [System.Text.Json.Serialization.JsonIgnore]
     public int? MemoryMb => MemoryGb is int g && g > 0 ? g * 1024 : null;
 

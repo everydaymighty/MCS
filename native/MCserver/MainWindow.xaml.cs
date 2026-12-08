@@ -76,6 +76,7 @@ public partial class MainWindow : FluentWindow
             _vm.ShowModsTab += () => Tabs.SelectedIndex = 1;
             SetUpAnimations();
             _vm.ShowVersionDialog += () => VersionOverlay.Visibility = Visibility.Visible;
+            _vm.ShowHistoryDialog += () => HistoryOverlay.Visibility = Visibility.Visible;
             _vm.QuitForUpdate += () => QuitApp(true);
             if (Array.IndexOf(args, "--updated") >= 0) ShowToast("Updated", $"You're on the newest MCserver ({_vm.Version}).", "good");
             await _vm.InitAsync();
@@ -87,6 +88,7 @@ public partial class MainWindow : FluentWindow
                 if (args[show + 1] == "friend") AddFriend_Click(this, new RoutedEventArgs());
                 if (args[show + 1] == "launchers") Tabs.SelectedIndex = 2;
                 if (args[show + 1] == "mods") Tabs.SelectedIndex = 1;
+                if (args[show + 1] == "history" && _vm.Packs.FirstOrDefault() is { } hp) _vm.OpenHistoryCommand.Execute(hp);
             }
             if (_snapshotPath is not null) await SnapshotAndExit(_snapshotPath);
         };
@@ -97,6 +99,16 @@ public partial class MainWindow : FluentWindow
             {
                 e.Cancel = true;
                 Hide();
+                return;
+            }
+            // Friends still playing? Pass the host to the best PC instead of ending their game.
+            if (_vm.Core.Handoff.LocalHost is not null && _vm.PickNextHost() is { } next)
+            {
+                e.Cancel = true;
+                Hide();
+                var passed = await _vm.PassHostAsync(next);
+                if (!passed) await _vm.Core.Server.StopAsync();
+                Application.Current.Shutdown();
                 return;
             }
             if (_vm.Core.Server.Running && _vm.Core.Handoff.LocalHost is not null && !_quitConfirmed)
@@ -198,7 +210,7 @@ public partial class MainWindow : FluentWindow
             if (e.OriginalSource != Tabs || Tabs.SelectedItem is not TabItem { Content: FrameworkElement content }) return;
             Enter(content, 10);
         };
-        foreach (var overlay in new FrameworkElement[] { HelpOverlay, SettingsOverlay, FriendOverlay, VersionOverlay })
+        foreach (var overlay in new FrameworkElement[] { HelpOverlay, SettingsOverlay, FriendOverlay, VersionOverlay, HistoryOverlay })
             overlay.IsVisibleChanged += (s, e) =>
             {
                 if (e.NewValue is not true) return;
@@ -215,6 +227,7 @@ public partial class MainWindow : FluentWindow
     }
 
     void VersionClose_Click(object sender, RoutedEventArgs e) => VersionOverlay.Visibility = Visibility.Collapsed;
+    void HistoryClose_Click(object sender, RoutedEventArgs e) => HistoryOverlay.Visibility = Visibility.Collapsed;
 
     void FindPack_Click(object sender, RoutedEventArgs e)
     {

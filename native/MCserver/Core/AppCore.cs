@@ -277,6 +277,12 @@ public class AppCore
             ["version"] = AppInfo.Version,
             ["mcName"] = Settings.MinecraftName,
             ["game"] = GameTitle is null ? null : MinecraftClient.DescribeGame(GameTitle),
+            // So friends can pass the host to the strongest PC when the host leaves.
+            ["pc"] = new JsonObject
+            {
+                ["ramGb"] = Math.Round(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1073741824.0, 1),
+                ["cores"] = Environment.ProcessorCount,
+            },
             ["packs"] = new JsonArray(Packs.ListInstalled().Where(p => p.Ready).Select(p => (JsonNode)new JsonObject
             {
                 ["slug"] = p.Slug, ["title"] = p.Title, ["installedAt"] = p.Meta!.InstalledAt,

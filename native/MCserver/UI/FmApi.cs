@@ -74,6 +74,7 @@ public class FmApi
                 "/v2/mods" => (200, await ModsAsync(q.GetValueOrDefault("pack"))),
                 "/v2/versions" => (200, await VersionsAsync(q.GetValueOrDefault("pack"))),
                 "/v2/launchers" => (200, await LaunchersAsync(q.GetValueOrDefault("pack"))),
+                "/v2/history" => (200, HistoryOf(q.GetValueOrDefault("pack"))),
                 "/v2/log" => (200, Log(long.TryParse(q.GetValueOrDefault("after"), out var a) ? a : 0)),
                 _ => (404, Fail("not found")),
             };
@@ -101,6 +102,9 @@ public class FmApi
             "/v2/invite" => await InviteAsync(b),
             "/v2/invite/dismiss" => V1(_vm.Core.Link?.Dismiss(b)),
             "/v2/play" => Play(b),
+            "/v2/backups/make" => BackupMake(b),
+            "/v2/backups/restore" => HistoryRestore(b, world: true),
+            "/v2/snapshots/restore" => HistoryRestore(b, world: false),
             "/v2/launchers/create" => LauncherCreate(b),
             "/v2/launchers/sync" => LauncherSync(b),
             "/v2/launchers/refresh" => Do(() => _vm.RefreshLaunchers()),
@@ -225,7 +229,9 @@ public class FmApi
             ["memoryGb"] = core.Settings.MemoryGb,
             ["matchFm"] = core.Settings.MatchFm,
             ["autoUpdatePacks"] = core.Settings.AutoUpdatePacks,
+            ["autoPassHost"] = core.Settings.AutoPassHost,
         };
+        s["nextHost"] = _vm.PickNextHost() is { } nh ? new JsonObject { ["name"] = nh.McName ?? nh.Name, ["ip"] = nh.Ip } : null;
         s["fm"] = new JsonObject { ["present"] = FmPresent, ["mode"] = FmMode };
         s["ok"] = true;
         return s;
@@ -542,6 +548,51 @@ public class FmApi
         return Ok();
     }
 
+    // ------------------------------------------------------------------ history
+
+    static JsonObject HistoryOf(string? slug)
+    {
+        if (FindPack(slug) is not { } pack) return Fail("No pack with that name.");
+        return new JsonObject
+        {
+            ["ok"] = true,
+            ["keep"] = History.Keep,
+            ["backups"] = new JsonArray(History.ListWorldBackups(pack.Dir).Select(x => (JsonNode)new JsonObject
+            {
+                ["id"] = x.Id, ["at"] = x.At.ToUnixTimeMilliseconds(), ["label"] = x.Label, ["sizeMb"] = Math.Round(x.Size / 1048576.0, 1),
+            }).ToArray()),
+            ["snapshots"] = new JsonArray(History.ListModSnapshots(pack.Dir).Select(x => (JsonNode)new JsonObject
+            {
+                ["id"] = x.Id, ["at"] = x.At.ToUnixTimeMilliseconds(), ["label"] = x.Label, ["mods"] = x.Mods, ["loaderVersion"] = x.LoaderVersion,
+            }).ToArray()),
+        };
+    }
+
+    JsonObject BackupMake(JsonObject b)
+    {
+        if (FindPack((string?)b["slug"]) is not { } pack) return Fail("No pack with that name.");
+        return Job($"Backing up {pack.Title}'s world", async () =>
+        {
+            if (await Task.Run(() => History.BackupWorld(pack.Dir, "by hand")) is null) throw new InvalidOperationException("No world yet. Host the pack once to make one.");
+        });
+    }
+
+    JsonObject HistoryRestore(JsonObject b, bool world)
+    {
+        if (FindPack((string?)b["slug"]) is not { Meta: not null } pack) return Fail("No pack with that name.");
+        var id = (string?)b["id"];
+        if (!History.IsSafeId(id)) return Fail("Unknown backup.");
+        if (_vm.Core.Server.CurrentSlug == pack.Slug) return Fail("Stop the server first.");
+        _vm.FromFm = true;
+        try
+        {
+            return world
+                ? Job("Restoring the world", () => _vm.RestoreWorldAsync(pack, id!))
+                : Job("Rolling the mods back", () => _vm.RestoreModsAsync(pack, id!));
+        }
+        finally { _vm.FromFm = false; }
+    }
+
     // ------------------------------------------------------------------ log
 
     JsonObject Log(long after)
@@ -579,6 +630,7 @@ public class FmApi
             st.Save();
             _themeChanged();
         }
+        if (b["autoPassHost"] is { } ap) { st.AutoPassHost = (bool)ap; st.Save(); }
         if (b["autoUpdatePacks"] is { } au) { st.AutoUpdatePacks = (bool)au; st.Save(); }
         if (b.ContainsKey("mcName") || b.ContainsKey("memoryGb"))
         {

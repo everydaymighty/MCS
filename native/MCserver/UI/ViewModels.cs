@@ -56,6 +56,16 @@ public partial class PackVm : ObservableObject
     static string Cap(string? s) => string.IsNullOrEmpty(s) ? "" : char.ToUpper(s[0]) + s[1..];
 }
 
+public partial class HistoryItemVm : ObservableObject
+{
+    public string Id { get; init; } = "";
+    public string Title { get; init; } = "";
+    public string When { get; init; } = "";
+    public string Detail { get; init; } = "";
+    public bool IsWorld { get; init; }
+    [ObservableProperty] bool _busy;
+}
+
 public record PackPersonVm(string Name, string HeadUrl, bool Live, string Tip, bool IsMe);
 
 public partial class HitVm : ObservableObject
@@ -253,9 +263,12 @@ public partial class MainViewModel : ObservableObject
     public event Action? ThemeChanged;
     public void NotifyThemeChanged() { OnPropertyChanged(nameof(HasFmTheme)); OnPropertyChanged(nameof(FmThemeName)); MatchFm = Core.Settings.MatchFm; }
 
+    [ObservableProperty] bool _autoPassHost = true;
+
     public void LoadSettingsForm()
     {
         MatchFm = Core.Settings.MatchFm;
+        AutoPassHost = Core.Settings.AutoPassHost;
         OnPropertyChanged(nameof(HasFmTheme)); OnPropertyChanged(nameof(FmThemeName));
         SettingsName = MyName;
         MemoryGb = Core.Settings.MemoryGb ?? 0;
@@ -275,6 +288,7 @@ public partial class MainViewModel : ObservableObject
         Core.Settings.AutoUpdatePacks = AutoUpdatePacks;
         var themeChanged = Core.Settings.MatchFm != MatchFm;
         Core.Settings.MatchFm = MatchFm;
+        Core.Settings.AutoPassHost = AutoPassHost;
         var nameChanged = !string.Equals(n, MyName, StringComparison.Ordinal);
         Core.Settings.MinecraftName = n.Length > 0 ? n : null;
         Core.Settings.Save();
@@ -318,6 +332,14 @@ public partial class MainViewModel : ObservableObject
         Core.Server.StateChanged += () => _ = _ui(Refresh);
         Core.PacksChanged += () => _ = _ui(() => { RefreshPacks(); Refresh(); });
         Core.PackProgress += (stage, pct, detail) => _ = _ui(() => OnPackProgress(stage, pct, detail));
+        // World backups: after hosting stops, and before a friend's world replaces ours.
+        string? hostedSlug = null;
+        Core.Server.StateChanged += () =>
+        {
+            if (Core.Server.Running) hostedSlug = Core.Server.CurrentSlug ?? hostedSlug;
+            else if (hostedSlug is { } s) { hostedSlug = null; _ = BackupWorldAsync(s, "after hosting"); }
+        };
+        Core.WorldSync.Received += slug => _ = BackupWorldAsync(slug, "before friends world", "world.previous");
 
         MyName = Core.Settings.MinecraftName ?? "";
         RefreshPacks();
@@ -460,6 +482,8 @@ public partial class MainViewModel : ObservableObject
         ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Getting {offer.Title} from {offer.Offer.FromName}…";
         try
         {
+            if (offer.Offer.IsUpdate && MCserver.Core.Packs.ListInstalled().FirstOrDefault(p => p.Slug == offer.Offer.Slug) is { } have)
+                await SnapshotAsync(have, $"before {offer.Offer.FromName}s update");
             var (ok, reason) = await Core.GetPackAsync(offer.Offer);
             if (ok) Toast?.Invoke(offer.Offer.IsUpdate ? "Pack updated" : "Pack added", $"{offer.Title}, the same copy {offer.Offer.FromName} has.", "good");
             else Toast?.Invoke("Couldn't get the pack", reason ?? "", "bad");
@@ -482,6 +506,7 @@ public partial class MainViewModel : ObservableObject
                 Toast?.Invoke("Already up to date", $"{pack.Title} {pack.Version}", "info");
                 return;
             }
+            await SnapshotAsync(pack.Pack, "before update");
             await RunInstall(pack.Title, p => MCserver.Core.Packs.InstallPackAsync(meta.ModrinthProject, p));
             Toast?.Invoke("Friends will get it too", "Their MCserver picks up the new version automatically the next time it's open.", "info");
         }
@@ -650,6 +675,7 @@ public partial class MainViewModel : ObservableObject
     {
         if (pack.Meta is null) return;
         if (Core.Server.CurrentSlug == pack.Slug) { Toast?.Invoke("Stop the server first", "You can't change a pack's version while you're hosting it.", "bad"); return; }
+        await SnapshotAsync(pack, $"before {Launchers.LoaderName(pack.Meta.Loader)} {v}");
         await RunInstall($"{Launchers.LoaderName(pack.Meta.Loader)} {v}", p => MCserver.Core.Packs.ChangeLoaderVersionAsync(pack, v, p));
     }
 
@@ -736,6 +762,7 @@ public partial class MainViewModel : ObservableObject
     public async Task AddModAsync(InstalledPack pack, string projectId, string title, ModHitVm? hit = null)
     {
         if (ModsLocked(pack)) return;
+        await SnapshotAsync(pack, $"before adding {title}");
         if (hit is not null) hit.Busy = true;
         ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Adding {title}…";
         try
@@ -766,6 +793,7 @@ public partial class MainViewModel : ObservableObject
             "Remove mod", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Question);
         if (r != System.Windows.MessageBoxResult.Yes) return;
         }
+        await SnapshotAsync(pack, $"before removing {title}");
         if (mod is not null) mod.Busy = true;
         try
         {
@@ -790,6 +818,141 @@ public partial class MainViewModel : ObservableObject
     {
         ModsPack = Packs.FirstOrDefault(p => p.Pack.Slug == pack.Pack.Slug);
         ShowModsTab?.Invoke();
+    }
+
+    // ------------------------------------------------------------------ history: world backups, mod snapshots, passing the host
+
+    /// <summary>
+    /// Who should take over when I stop hosting with friends still playing: a friend with the
+    /// pack and MCserver open, preferring someone on the server, then the most memory, then cores.
+    /// Null when nobody else is playing (then stopping is fine) or the setting is off.
+    /// </summary>
+    public FriendInfo? PickNextHost()
+    {
+        if (!Core.Settings.AutoPassHost || Core.Handoff.LocalHost is not { } lh) return null;
+        var others = Core.Server.Players.Where(p => !string.Equals(p, MyName, StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (others.Count == 0) return null;
+        return Core.Friends
+            .Where(f => f is { Online: true, HasApp: true } && f.Ip is not null && f.Kind != ActivityKind.Hosting)
+            .Select(f => (f, pres: Core.PresenceOf(f.Ip!)))
+            .Where(x => x.pres?["packs"] is System.Text.Json.Nodes.JsonArray a && a.Any(n => (string?)n?["slug"] == lh.PackSlug))
+            .OrderByDescending(x => x.f.McName is not null && others.Contains(x.f.McName))
+            .ThenByDescending(x => (double?)x.pres?["pc"]?["ramGb"] ?? 0)
+            .ThenByDescending(x => (int?)x.pres?["pc"]?["cores"] ?? 0)
+            .Select(x => x.f).FirstOrDefault();
+    }
+
+    /// <summary>Hand the server to a friend so the game keeps going. False if it didn't work (the caller then just stops).</summary>
+    public async Task<bool> PassHostAsync(FriendInfo next)
+    {
+        var name = next.McName ?? next.Name;
+        ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Passing the host to {name} so the game keeps going…";
+        var (ok, reason) = await Core.HandOffToAsync(next);
+        ShowProgress = false;
+        if (ok) Toast?.Invoke($"{name} is the host now", "Friends were still playing, so the server moved to their PC instead of stopping.", "good");
+        else Toast?.Invoke($"Couldn't pass the host to {name}", (reason ?? "") + " Stopping the server instead.", "bad");
+        Refresh();
+        return ok;
+    }
+
+    async Task BackupWorldAsync(string slug, string label, string? worldFolder = null)
+    {
+        if (!SafePath.IsSafeSlug(slug)) return;
+        var dir = Path.Combine(Paths.Packs, slug);
+        try { await Task.Run(() => History.BackupWorld(dir, label, worldFolder is null ? null : Path.Combine(dir, worldFolder))); }
+        catch (Exception e) { await _ui(() => Toast?.Invoke("World backup failed", e.Message, "bad")); }
+        await _ui(() => { if (_historyPack?.Pack.Slug == slug) LoadHistory(); });
+    }
+
+    async Task SnapshotAsync(InstalledPack pack, string label)
+    {
+        try { await Task.Run(() => History.SnapshotMods(pack, label)); }
+        catch (Exception e) { Toast?.Invoke("Couldn't save the mod list first", e.Message, "info"); }
+    }
+
+    public ObservableCollection<HistoryItemVm> WorldBackups { get; } = new();
+    public ObservableCollection<HistoryItemVm> ModSnapshots { get; } = new();
+    PackVm? _historyPack;
+    [ObservableProperty] string _historyTitle = "";
+    [ObservableProperty] bool _noWorldBackups;
+    [ObservableProperty] bool _noModSnapshots;
+    public event Action? ShowHistoryDialog;
+
+    static string Cap1(string s) => s.Length == 0 ? s : char.ToUpper(s[0]) + s[1..];
+
+    [RelayCommand]
+    void OpenHistory(PackVm pack)
+    {
+        _historyPack = pack;
+        HistoryTitle = $"{pack.Title} history";
+        LoadHistory();
+        ShowHistoryDialog?.Invoke();
+    }
+
+    void LoadHistory()
+    {
+        if (_historyPack is not { } pv) return;
+        WorldBackups.Clear(); ModSnapshots.Clear();
+        foreach (var b in History.ListWorldBackups(pv.Pack.Dir))
+            WorldBackups.Add(new HistoryItemVm { Id = b.Id, IsWorld = true, Title = Cap1(b.Label), When = b.At.LocalDateTime.ToString("MMM d, h:mm tt"), Detail = $"{b.Size / 1048576.0:0.#} MB" });
+        foreach (var s in History.ListModSnapshots(pv.Pack.Dir))
+            ModSnapshots.Add(new HistoryItemVm { Id = s.Id, Title = Cap1(s.Label), When = s.At.LocalDateTime.ToString("MMM d, h:mm tt"),
+                Detail = $"{s.Mods} {(s.Mods == 1 ? "mod" : "mods")}" + (s.LoaderVersion is { } lv ? $" · {Launchers.LoaderName(pv.Pack.Meta?.Loader)} {lv}" : "") });
+        NoWorldBackups = WorldBackups.Count == 0;
+        NoModSnapshots = ModSnapshots.Count == 0;
+    }
+
+    [RelayCommand]
+    async Task BackupNow()
+    {
+        if (_historyPack is not { } pv) return;
+        ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Backing up {pv.Title}'s world…";
+        try
+        {
+            var b = await Task.Run(() => History.BackupWorld(pv.Pack.Dir, "by hand"));
+            Toast?.Invoke(b is null ? "No world yet" : "World backed up", b is null ? "Host the pack once to make a world." : $"{b.Size / 1048576.0:0.#} MB, kept on this PC.", b is null ? "info" : "good");
+        }
+        catch (Exception e) { Toast?.Invoke("Backup failed", e.Message, "bad"); }
+        finally { ShowProgress = false; LoadHistory(); }
+    }
+
+    [RelayCommand]
+    Task RestoreHistory(HistoryItemVm item) => _historyPack is { } pv
+        ? (item.IsWorld ? RestoreWorldAsync(pv.Pack, item.Id) : RestoreModsAsync(pv.Pack, item.Id))
+        : Task.CompletedTask;
+
+    public async Task RestoreWorldAsync(InstalledPack pack, string id)
+    {
+        if (Core.Server.CurrentSlug == pack.Slug) { Toast?.Invoke("Stop the server first", "You can't swap the world while it's running.", "bad"); return; }
+        if (!FromFm && MessageBox.Show($"Put this backup back as {pack.Title}'s world?\n\nThe world you have now is backed up first, so you can undo this.",
+                "Restore world", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        ShowProgress = true; ProgressIndeterminate = true; ProgressText = "Restoring the world…";
+        try
+        {
+            await Task.Run(() => History.RestoreWorld(pack.Dir, id));
+            Toast?.Invoke("World restored", $"{pack.Title} has the backed-up world. Host it to play.", "good");
+        }
+        catch (Exception e) { Toast?.Invoke("Couldn't restore the world", e.Message, "bad"); }
+        finally { ShowProgress = false; LoadHistory(); }
+    }
+
+    public async Task RestoreModsAsync(InstalledPack pack, string id)
+    {
+        if (ModsLocked(pack)) return;
+        if (!FromFm && MessageBox.Show($"Roll {pack.Title}'s mods back to this point?\n\nYour friends get the same mods. The mods you have now are saved first, so you can undo this.",
+                "Roll back mods", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+        ShowProgress = true; ProgressIndeterminate = true; ProgressText = "Rolling the mods back…";
+        try
+        {
+            var oldLoader = await Task.Run(() => History.RestoreMods(pack, id));
+            var fresh = MCserver.Core.Packs.ListInstalled().First(p => p.Slug == pack.Slug);
+            if (oldLoader is not null)
+                await RunInstall($"{Launchers.LoaderName(fresh.Meta?.Loader)} {oldLoader}", p => MCserver.Core.Packs.ChangeLoaderVersionAsync(fresh, oldLoader, p));
+            Toast?.Invoke("Mods rolled back", $"{pack.Title} is back to how it was. Friends get it automatically.", "good");
+            await AfterModsChanged(pack.Slug);
+        }
+        catch (Exception e) { Toast?.Invoke("Couldn't roll back", e.Message, "bad"); }
+        finally { ShowProgress = false; LoadHistory(); }
     }
 
     // ------------------------------------------------------------------ launchers
@@ -945,8 +1108,13 @@ public partial class MainViewModel : ObservableObject
     async Task StopHosting()
     {
         Busy = true;
-        try { await Core.StopHostingAsync(); Toast?.Invoke("Server stopped", "You're no longer hosting.", "info"); }
-        finally { Busy = false; Refresh(); }
+        try
+        {
+            if (PickNextHost() is { } next && await PassHostAsync(next)) return;
+            await Core.StopHostingAsync();
+            Toast?.Invoke("Server stopped", "You're no longer hosting.", "info");
+        }
+        finally { Busy = false; ShowProgress = false; Refresh(); }
     }
 
     [RelayCommand]
