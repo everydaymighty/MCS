@@ -28,6 +28,8 @@ public class Settings
     public bool MatchFm { get; set; } = true;
     /// <summary>When I stop hosting (or close MCserver) while friends are playing, pass the host to the best friend's PC.</summary>
     public bool AutoPassHost { get; set; } = true;
+    /// <summary>Tailscale API key for making invites, encrypted for this Windows user (see TailscaleInvites).</summary>
+    public string? TailscaleKey { get; set; }
     [System.Text.Json.Serialization.JsonIgnore]
     public int? MemoryMb => MemoryGb is int g && g > 0 ? g * 1024 : null;
 

@@ -1243,6 +1243,100 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     static void InviteFriends() => Deps.OpenUrl("https://login.tailscale.com/admin/users");
 
+    // ------------------------------------------------------------------ easy invites
+
+    public bool HasInviteKey => TailscaleInvites.Unprotect(Core.Settings.TailscaleKey) is not null;
+    [ObservableProperty] string _inviteLink = "";
+    [ObservableProperty] string _inviteEmail = "";
+    [ObservableProperty] string _joinLink = "";
+    public string InviteButtonText => InviteEmail.Trim().Length > 0 ? "Send invite" : "Make link";
+    partial void OnInviteEmailChanged(string value) => OnPropertyChanged(nameof(InviteButtonText));
+
+    [RelayCommand]
+    static void OpenKeysPage() => Deps.OpenUrl(TailscaleInvites.KeysPage);
+
+    /// <summary>Save the Tailscale key the owner pastes once (encrypted for this Windows user).</summary>
+    public bool SaveInviteKey(string key)
+    {
+        key = key.Trim();
+        if (!TailscaleInvites.LooksLikeKey(key))
+        {
+            Toast?.Invoke("That isn't an access key", "It starts with tskey-api-. On the keys page, use Generate access token (not an auth key).", "bad");
+            return false;
+        }
+        Core.Settings.TailscaleKey = TailscaleInvites.Protect(key);
+        Core.Settings.Save();
+        OnPropertyChanged(nameof(HasInviteKey));
+        Toast?.Invoke("Key saved", "Now type a friend's email (or leave it empty for a link) and click the button.", "good");
+        return true;
+    }
+
+    [RelayCommand]
+    void ForgetInviteKey()
+    {
+        Core.Settings.TailscaleKey = null;
+        Core.Settings.Save();
+        InviteLink = "";
+        OnPropertyChanged(nameof(HasInviteKey));
+    }
+
+    /// <summary>The message the owner pastes to a friend.</summary>
+    public static string InviteMessage(string link) =>
+        "Join my Minecraft group:\n" +
+        $"1. Open this invite and sign in (a Google, Microsoft or GitHub account works): {link}\n" +
+        "2. Open MCserver.exe (I'll send it), click Add a friend, paste this same link under \"Got an invite\" and click Join. It sets up Tailscale for you.\n" +
+        "3. Sign in to Tailscale with the same account. Then we show up in each other's friends list.";
+
+    /// <summary>Invite one friend: by email when one is typed (Tailscale sends it), else a link copied as a message.</summary>
+    [RelayCommand]
+    public async Task<string?> MakeInvite()
+    {
+        if (TailscaleInvites.Unprotect(Core.Settings.TailscaleKey) is not { } key)
+        {
+            Toast?.Invoke("Paste a Tailscale key first", "In Add a friend, click Get a key, then paste it once.", "bad");
+            return null;
+        }
+        var email = InviteEmail.Trim();
+        if (email.Length > 0 && !TailscaleInvites.LooksLikeEmail(email))
+        {
+            Toast?.Invoke("Check the email", "That doesn't look like an email address.", "bad");
+            return null;
+        }
+        try
+        {
+            var link = await TailscaleInvites.CreateInviteAsync(key, email.Length > 0 ? email : null);
+            InviteLink = link;
+            try { Clipboard.SetText(InviteMessage(link)); } catch { }
+            if (email.Length > 0)
+            {
+                Toast?.Invoke("Invite sent", $"Tailscale emailed {email}. The message with the link is copied too, in case it lands in spam.", "good");
+                InviteEmail = "";
+            }
+            else Toast?.Invoke("Invite copied", "Paste it to your friend. The link works for one person.", "good");
+            return link;
+        }
+        catch (Exception e) { Toast?.Invoke("Couldn't make an invite", e.Message, "bad"); return null; }
+    }
+
+    [RelayCommand]
+    public async Task JoinInvite()
+    {
+        var link = JoinLink.Trim();
+        var m = System.Text.RegularExpressions.Regex.Match(link, @"https://\S+");
+        if (m.Success) link = m.Value.TrimEnd('.', ',', ')');
+        if (!TailscaleInvites.IsInviteLink(link))
+        {
+            Toast?.Invoke("That isn't a Tailscale invite", "Paste the link your friend sent. It starts with https://login.tailscale.com/", "bad");
+            return;
+        }
+        Deps.OpenUrl(link);
+        Toast?.Invoke("Accept the invite in your browser", Core.Tailscale.Installed
+            ? "Then sign in to Tailscale (its tray icon) with the same account. Your friend shows up here by themselves."
+            : "Getting Tailscale for you now. When it's installed, sign in with the same account.", "info");
+        JoinLink = "";
+        if (!Core.Tailscale.Installed) await GetTailscale();
+    }
+
     [RelayCommand]
     async Task CheckUpdate()
     {

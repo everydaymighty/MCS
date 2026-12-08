@@ -484,6 +484,18 @@ Check("describe game", MinecraftClient.DescribeGame("Minecraft* 1.21.1 - Multipl
     Check("rollback saved the newer mods first", History.ListModSnapshots(hd).Any(s => s.Label == "before rollback" && s.Mods == 2));
 }
 
+// Easy invites: the key is stored encrypted, and only real Tailscale links are opened.
+{
+    var stored = TailscaleInvites.Protect("tskey-api-abc123-XYZ");
+    Check("invite key stored encrypted", !stored.Contains("tskey") && TailscaleInvites.Unprotect(stored) == "tskey-api-abc123-XYZ");
+    Check("garbage key reads as none", TailscaleInvites.Unprotect("not base64!") is null);
+    Check("access key accepted", TailscaleInvites.LooksLikeKey("tskey-api-kAbCdEf1CNTRL-0123456789abcdef"));
+    Check("auth key refused (wrong kind)", !TailscaleInvites.LooksLikeKey("tskey-auth-kAbCdEf1CNTRL-0123456789abcdef"));
+    Check("invite link accepted", TailscaleInvites.IsInviteLink("https://login.tailscale.com/uinv/i1234abcd"));
+    Check("other sites refused", !TailscaleInvites.IsInviteLink("https://login.tailscale.com.evil.example/x") && !TailscaleInvites.IsInviteLink("http://login.tailscale.com/x") && !TailscaleInvites.IsInviteLink("https://evil.example/login.tailscale.com"));
+    Check("email check", TailscaleInvites.LooksLikeEmail("ben@example.com") && !TailscaleInvites.LooksLikeEmail("ben") && !TailscaleInvites.LooksLikeEmail("a b@c.d"));
+}
+
 try { Directory.Delete(tmp, true); } catch { }
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

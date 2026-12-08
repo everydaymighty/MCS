@@ -1203,14 +1203,54 @@
                         <Border Width="26" Height="26" CornerRadius="13" Background="#244A2A" VerticalAlignment="Top" Margin="0,0,12,0">
                             <TextBlock Text="2" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource GrassBrush}" FontWeight="SemiBold" />
                         </Border>
-                        <StackPanel Grid.Column="1">
-                            <TextBlock Text="One of you invites the other" FontWeight="SemiBold" />
-                            <TextBlock Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0" TextWrapping="Wrap"
-                                       Text="Click Invite, then 'Invite users' and copy the invite link. Send it to your friend. They open it and sign in, and they're on your network." />
+                        <StackPanel Grid.Column="1" Grid.ColumnSpan="2">
+                            <TextBlock Text="Invite your friend" FontWeight="SemiBold" />
+                            <!-- With the key: type their email (Tailscale emails them), or make a link to send yourself. -->
+                            <StackPanel Visibility="{Binding HasInviteKey, Converter={StaticResource BoolVis}}">
+                                <TextBlock Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,8" TextWrapping="Wrap"
+                                           Text="Type your friend's email and click Send: Tailscale emails them the invite. Or leave it empty to get a link you can paste in Discord or a text. Each invite is for one person." />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Text="{Binding InviteEmail, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="friend@example.com (optional)" />
+                                    <ui:Button Grid.Column="1" Appearance="Primary" Padding="14,7" Margin="6,0,0,0" Command="{Binding MakeInviteCommand}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <ui:SymbolIcon Symbol="PersonAdd24" FontSize="14" />
+                                            <TextBlock Text="{Binding InviteButtonText}" Margin="6,0,0,0" />
+                                        </StackPanel>
+                                    </ui:Button>
+                                </Grid>
+                                <TextBox Text="{Binding InviteLink, Mode=OneWay}" IsReadOnly="True" Margin="0,8,0,0" FontFamily="{StaticResource Mono}" FontSize="12"
+                                         Visibility="{Binding InviteLink, Converter={StaticResource EmptyCollapsed}}" />
+                                <ui:Button Appearance="Transparent" Padding="0,6" Margin="0,4,0,0" Command="{Binding ForgetInviteKeyCommand}" ToolTip="Remove the saved Tailscale key from this PC">
+                                    <TextBlock Text="Forget the Tailscale key" Foreground="{DynamicResource FaintBrush}" />
+                                </ui:Button>
+                            </StackPanel>
+                            <!-- First time: paste a Tailscale key once. -->
+                            <StackPanel Visibility="{Binding HasInviteKey, Converter={StaticResource NotBoolVis}}">
+                                <TextBlock Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,8" TextWrapping="Wrap"
+                                           Text="One time only: click Get a key, then Generate access token, copy it and paste it here. After that you invite friends by email or link right here. The key stays on this PC, encrypted. Tailscale keys last up to 90 days; MCserver tells you when to make a new one." />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:Button Padding="10,7" Command="{Binding OpenKeysPageCommand}">
+                                        <TextBlock Text="Get a key" />
+                                    </ui:Button>
+                                    <PasswordBox x:Name="InviteKeyBox" Grid.Column="1" Margin="6,0" VerticalContentAlignment="Center" />
+                                    <ui:Button Grid.Column="2" Appearance="Primary" Padding="12,7" Click="SaveInviteKey_Click">
+                                        <TextBlock Text="Save" />
+                                    </ui:Button>
+                                </Grid>
+                                <ui:Button Appearance="Transparent" Padding="0,6" Margin="0,4,0,0" Command="{Binding InviteFriendsCommand}">
+                                    <TextBlock Text="Or invite by hand on the Tailscale website" Foreground="{DynamicResource FaintBrush}" />
+                                </ui:Button>
+                            </StackPanel>
                         </StackPanel>
-                        <ui:Button Grid.Column="2" Appearance="Primary" Padding="12,7" Command="{Binding InviteFriendsCommand}" VerticalAlignment="Top">
-                            <TextBlock Text="Invite" />
-                        </ui:Button>
                     </Grid>
 
                     <!-- Step 3 -->
@@ -1229,6 +1269,25 @@
                             <TextBlock Text="{Binding FriendsSummary}" Foreground="{DynamicResource GrassBrush}" Margin="0,6,0,0" TextWrapping="Wrap" />
                         </StackPanel>
                     </Grid>
+
+                    <!-- The friend side: got an invite? -->
+                    <Border Background="{DynamicResource TileBrush}" CornerRadius="{DynamicResource SmallCorner}" Padding="12,10" Margin="0,0,0,14">
+                        <StackPanel>
+                            <TextBlock Text="Got an invite from a friend?" FontWeight="SemiBold" />
+                            <TextBlock Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,8" TextWrapping="Wrap"
+                                       Text="Paste their link and click Join. MCserver opens it so you can accept, and gets Tailscale for you if you don't have it. Got it by email? Just click the link in the email." />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:TextBox Text="{Binding JoinLink, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="https://login.tailscale.com/..." />
+                                <ui:Button Grid.Column="1" Appearance="Primary" Padding="14,7" Margin="6,0,0,0" Command="{Binding JoinInviteCommand}">
+                                    <TextBlock Text="Join" />
+                                </ui:Button>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
 
                     <Grid Margin="0,6,0,0">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding MyIp, Converter={StaticResource EmptyCollapsed}}">

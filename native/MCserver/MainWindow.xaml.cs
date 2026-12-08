@@ -187,6 +187,11 @@ public partial class MainWindow : FluentWindow
     void SettingsClose_Click(object sender, RoutedEventArgs e) => SettingsOverlay.Visibility = Visibility.Collapsed;
     void AddFriend_Click(object sender, RoutedEventArgs e) => FriendOverlay.Visibility = Visibility.Visible;
     void FriendClose_Click(object sender, RoutedEventArgs e) => FriendOverlay.Visibility = Visibility.Collapsed;
+
+    void SaveInviteKey_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm.SaveInviteKey(InviteKeyBox.Password)) InviteKeyBox.Clear();
+    }
     void Overlay_MouseDown(object sender, MouseButtonEventArgs e) => ((UIElement)sender).Visibility = Visibility.Collapsed;
     void HelpClose_Click(object sender, RoutedEventArgs e) => HelpOverlay.Visibility = Visibility.Collapsed;
     void HelpOverlay_MouseDown(object sender, MouseButtonEventArgs e) => HelpOverlay.Visibility = Visibility.Collapsed;

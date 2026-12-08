@@ -113,6 +113,10 @@ public class FmApi
             "/v2/settings" => SaveSettings(b),
             "/v2/name/detect" => new JsonObject { ["ok"] = true, ["mcName"] = MinecraftClient.DetectLauncherName() },
             "/v2/friends/add" => FriendsAdd(),
+            "/v2/friends/key" => FriendsKey(b),
+            "/v2/friends/invite" => await FriendsInviteAsync(b),
+            "/v2/friends/join" => await FriendsJoinAsync(b),
+            "/v2/friends/keypage" => Do(() => Deps.OpenUrl(TailscaleInvites.KeysPage)),
             "/v2/tailscale/get" => Job("Getting Tailscale", () => _vm.GetTailscaleCommand.ExecuteAsync(null)),
             "/v2/tailscale/admin" => Do(() => Deps.OpenUrl("https://login.tailscale.com/admin/machines")),
             "/v2/update/check" => await UpdateCheckAsync(),
@@ -230,6 +234,7 @@ public class FmApi
             ["matchFm"] = core.Settings.MatchFm,
             ["autoUpdatePacks"] = core.Settings.AutoUpdatePacks,
             ["autoPassHost"] = core.Settings.AutoPassHost,
+            ["hasInviteKey"] = _vm.HasInviteKey,
         };
         s["nextHost"] = _vm.PickNextHost() is { } nh ? new JsonObject { ["name"] = nh.McName ?? nh.Name, ["ip"] = nh.Ip } : null;
         s["fm"] = new JsonObject { ["present"] = FmPresent, ["mode"] = FmMode };
@@ -657,10 +662,37 @@ public class FmApi
         ["ok"] = true,
         ["steps"] = new JsonArray(
             "Get Tailscale and sign in. It's free, and puts you and your friends on one private network.",
-            "One of you invites the other: on the Tailscale website click 'Invite users', copy the invite link and send it. Your friend opens it and signs in.",
+            "Invite them: type their email (Tailscale emails them) or make a link to send. The first time, paste a Tailscale access key once.",
+            "Your friend clicks the invite (or pastes the link in MCserver under Got an invite and clicks Join), and signs in to Tailscale.",
             "Both open MCserver. Friends show up in the list by themselves, with what they're playing."),
         ["link"] = "https://login.tailscale.com/admin/users",
     };
+
+    JsonObject FriendsKey(JsonObject b)
+    {
+        var key = (string?)b["key"];
+        if (key is null) { _vm.ForgetInviteKeyCommand.Execute(null); return Ok(); }
+        return _vm.SaveInviteKey(key) ? Ok() : Fail("That isn't a Tailscale access key (it starts with tskey-api-).");
+    }
+
+    /// <summary>{ "email"?: "..." } â†’ { link, message }. With an email, Tailscale emails the invite too.</summary>
+    async Task<JsonObject> FriendsInviteAsync(JsonObject b)
+    {
+        if (!_vm.HasInviteKey) return Fail("Paste a Tailscale access key once first (friends/key).");
+        _vm.InviteEmail = ((string?)b["email"] ?? "").Trim();
+        var link = await _vm.MakeInvite();
+        return link is null ? Fail(_lastError?.message ?? "Couldn't make an invite.")
+            : new JsonObject { ["ok"] = true, ["link"] = link, ["message"] = MainViewModel.InviteMessage(link) };
+    }
+
+    async Task<JsonObject> FriendsJoinAsync(JsonObject b)
+    {
+        var link = (string?)b["link"];
+        if (!TailscaleInvites.IsInviteLink(link)) return Fail("That isn't a Tailscale invite link.");
+        _vm.JoinLink = link!;
+        await _vm.JoinInvite();
+        return Ok();
+    }
 
     async Task<JsonObject> UpdateCheckAsync()
     {
