@@ -46,7 +46,7 @@ final class SelfTest {
                     LevelSettings settings = new LevelSettings(name, GameType.SURVIVAL, false, Difficulty.PEACEFUL, false,
                             new GameRules(), WorldDataConfiguration.DEFAULT);
                     mc.createWorldOpenFlows().createFreshLevel(name, settings, new WorldOptions(1234L, false, false),
-                            lookup -> lookup.lookupOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.FLAT).value().createWorldDimensions(),
+                            lookup -> lookup.lookupOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.NORMAL).value().createWorldDimensions(),
                             new TitleScreen());
                     next("joining");
                 }

@@ -18,7 +18,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.saveddata.SavedData;
 
 import java.util.HashSet;
@@ -82,17 +81,17 @@ public final class Lobby {
         player.teleportTo(lobby, 0.5, FLOOR + 1, R - 3.5, 180.0F, 0.0F);
     }
 
-    /** To the overworld's spawn, on top of the ground. Deferred: this runs from inside block collision. */
+    /** To the overworld's normal spawn. Deferred: this runs from inside block collision. */
     public static void sendToWorld(ServerPlayer player) {
         if (!pending.add(player.getUUID())) return;
         later(player.server, () -> {
             pending.remove(player.getUUID());
             if (player.isRemoved() || !player.level().dimension().equals(Mono.LOBBY)) return;
             ServerLevel world = player.server.overworld();
-            BlockPos spawn = world.getSharedSpawnPos();
-            world.getChunk(spawn.getX() >> 4, spawn.getZ() >> 4);   // load it so the height is real
-            int y = world.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, spawn.getX(), spawn.getZ());
-            player.teleportTo(world, spawn.getX() + 0.5, y, spawn.getZ() + 0.5, world.getSharedSpawnAngle(), 0.0F);
+            // Same spot a brand-new player gets in vanilla: the world spawn (wherever the world type
+            // or a spawn mod put it), spread over the spawn radius, on safe ground.
+            BlockPos at = player.adjustSpawnLocation(world, world.getSharedSpawnPos());
+            player.teleportTo(world, at.getX() + 0.5, at.getY(), at.getZ() + 0.5, world.getSharedSpawnAngle(), 0.0F);
         });
     }
 
