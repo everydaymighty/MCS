@@ -102,7 +102,7 @@ public static class ClientPack
 
     /// <summary>
     /// Our own mod jar (everything in MC2\mod\dist is built into the exe) that fits this pack's
-    /// loader and game version. File names look like name-loader-mcversion-version.jar.
+    /// loader and game version. File names look like mono-loader-mcversion.jar.
     /// </summary>
     public static (string name, byte[] bytes)? OwnModJar(PackMeta? meta)
     {
@@ -111,7 +111,7 @@ public static class ClientPack
         var asm = typeof(ClientPack).Assembly;
         var jars = asm.GetManifestResourceNames().Where(n => n.StartsWith("ownmod/") && n.EndsWith(".jar")).ToList();
         var fits = jars.Where(n => Path.GetFileName(n).Contains($"-{loader}-", StringComparison.OrdinalIgnoreCase)
-                                && Path.GetFileName(n).Contains($"-{meta.McVersion}-", StringComparison.OrdinalIgnoreCase)).ToList();
+                                && (Path.GetFileName(n).Contains($"-{meta.McVersion}-", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(n).EndsWith($"-{meta.McVersion}.jar", StringComparison.OrdinalIgnoreCase))).ToList();
         if (fits.Count == 0 && jars.Count == 1 && meta.McVersion == "1.21.1") fits = jars;
         // Prefer the current name over the old mcserverlink one.
         var res = fits.OrderBy(n => Path.GetFileName(n).StartsWith("mcserverlink-") ? 1 : 0).FirstOrDefault();

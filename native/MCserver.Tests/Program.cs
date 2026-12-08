@@ -194,6 +194,18 @@ Check("fabric server pack", fab.Loader == "fabric" && fab.McVersion == "1.21.1" 
 var quilt = Packs.InspectServerPack(MakeZip(new() { ["mods/a.jar"] = "x", ["quilt-server-launch.jar"] = "x", ["start.sh"] = "MINECRAFT_VERSION=1.20.1\n" }));
 Check("quilt server pack", quilt.Loader == "quilt" && quilt.LaunchJar == "quilt-server-launch.jar");
 
+// Our own mod jar is picked by loader and version
+Check("own mod: neoforge", ClientPack.OwnModJar(new PackMeta { Loader = "neoforge", McVersion = "1.21.1" })?.name == "mono-neoforge-1.21.1.jar");
+Check("own mod: quilt gets fabric", ClientPack.OwnModJar(new PackMeta { Loader = "quilt", McVersion = "1.21.1" })?.name == "mono-fabric-1.21.1.jar");
+Check("own mod: other versions skipped", ClientPack.OwnModJar(new PackMeta { Loader = "forge", McVersion = "1.20.1" }) is null);
+{
+    var md = Path.Combine(tmp, "ownmods");
+    Directory.CreateDirectory(md);
+    File.WriteAllText(Path.Combine(md, "mcserverlink-neoforge-1.21.1-0.1.0.jar"), "old");
+    ClientPack.PlaceOwnMod(md, new PackMeta { Loader = "neoforge", McVersion = "1.21.1" });
+    Check("own mod: old link jar replaced", File.Exists(Path.Combine(md, "mono-neoforge-1.21.1.jar")) && !File.Exists(Path.Combine(md, "mcserverlink-neoforge-1.21.1-0.1.0.jar")));
+}
+
 // Launcher version ids
 Check("version id fabric", Launchers.ParseVersionId("fabric-loader-0.16.5-1.21.1") == ("1.21.1", "fabric", "0.16.5"));
 Check("version id quilt", Launchers.ParseVersionId("quilt-loader-0.26.4-1.20.1") == ("1.20.1", "quilt", "0.26.4"));
