@@ -54,10 +54,19 @@ public static class Tailscale
             var text = await p.StandardOutput.ReadToEndAsync();
             using var cts = new CancellationTokenSource(10000);
             await p.WaitForExitAsync(cts.Token);
-            // Some versions print a warning line before the JSON.
-            var start = text.IndexOf('{');
-            return start < 0 ? null : JsonNode.Parse(text[start..]);
+            return ParseStatus(text);
         }
+        catch { return null; }
+    }
+
+    /// <summary>The JSON object in "tailscale status --json" output, or null when there is none.
+    /// Some versions print a warning line before the JSON.</summary>
+    public static JsonNode? ParseStatus(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return null;
+        var start = text.IndexOf('{');
+        if (start < 0) return null;
+        try { return JsonNode.Parse(text[start..]) as JsonObject; }
         catch { return null; }
     }
 

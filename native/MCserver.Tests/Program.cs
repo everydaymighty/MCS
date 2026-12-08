@@ -256,6 +256,10 @@ Check("owner: personal tailnet", Tailscale.LooksLikeOwner(new TailscaleStatus(tr
 Check("friend on someone else's tailnet", !Tailscale.LooksLikeOwner(new TailscaleStatus(true, true, "100.1.1.2", "pc", "logan@gmail.com", "bob@gmail.com")));
 Check("company tailnet counts as owner", Tailscale.LooksLikeOwner(new TailscaleStatus(true, true, null, null, "a@example.com", "example.com")));
 Check("unknown tailnet counts as owner", Tailscale.LooksLikeOwner(new TailscaleStatus(true, true, null, null, "a@example.com", null)));
+Check("status json parsed", Tailscale.ParseStatus("{\"Self\":{\"UserID\":1}}")?["Self"] is not null);
+Check("status json after a warning line", Tailscale.ParseStatus("Warning: client version != tailscaled version\n{\"Self\":{}}")?["Self"] is not null);
+Check("status not json reads as none", Tailscale.ParseStatus("failed to connect to local tailscaled; it doesn't appear to be running") is null);
+Check("status broken json reads as none", Tailscale.ParseStatus("oops {not json") is null && Tailscale.ParseStatus("") is null && Tailscale.ParseStatus(null) is null);
 {
     var peers = new List<Peer> { new("logan-pc", "100.90.1.2", true, "windows", "logan-pc.tail1234.ts.net") };
     Check("match peer by ip", Tailscale.MatchPeer("100.90.1.2", peers) is not null);
