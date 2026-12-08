@@ -69,6 +69,56 @@ if (args.Length >= 2 && args[0] == "play")
     return 0;
 }
 
+if (args.Length >= 2 && args[0] == "makemono")
+{
+    // Build the group's "Mono" pack in the real app data folder: NeoForge 1.21.1 + Connector and friends,
+    // make a Prism instance for it, and test-start the server once.
+    Paths.Data = args[1];
+    Paths.Packs = Path.Combine(args[1], "packs");
+    void P(Progress p) { if (p.Pct is null or 100) Console.WriteLine($"  {p.Stage} {p.Detail}"); }
+    if (!Packs.ListInstalled().Any(p => p.Slug == "mono" && p.Ready))
+    {
+        var neo = (string)(await Http.GetJsonAsync("https://maven.neoforged.net/api/maven/latest/version/releases/net/neoforged/neoforge?filter=21.1."))["version"]!;
+        Console.WriteLine("neoforge " + neo);
+        var mrDir = Path.Combine(tmp, "mr");
+        Directory.CreateDirectory(mrDir);
+        var mr = Path.Combine(mrDir, "Mono.mrpack");
+        using (var z = ZipFile.Open(mr, ZipArchiveMode.Create))
+        using (var w = new StreamWriter(z.CreateEntry("modrinth.index.json").Open()))
+            w.Write(new System.Text.Json.Nodes.JsonObject
+            {
+                ["formatVersion"] = 1, ["game"] = "minecraft", ["versionId"] = "1", ["name"] = "Mono",
+                ["files"] = new System.Text.Json.Nodes.JsonArray(),
+                ["dependencies"] = new System.Text.Json.Nodes.JsonObject { ["minecraft"] = "1.21.1", ["neoforge"] = neo },
+            }.ToJsonString());
+        var m = await Packs.InstallFromFileAsync(mr, P);
+        Console.WriteLine($"installed {m.Slug} {m.Loader} {m.LoaderVersion}");
+    }
+    var pack = Packs.ListInstalled().First(p => p.Slug == "mono");
+    foreach (var id in new[] { "connector", "forgified-fabric-api", "sodium", "iris", "distanthorizons" })
+    {
+        try { Console.WriteLine($"{id}: " + string.Join(", ", await ModBrowser.AddAsync(pack, id))); }
+        catch (Exception e) { Console.WriteLine($"{id}: FAILED {e.Message}"); }
+        pack = Packs.ListInstalled().First(p => p.Slug == "mono");
+    }
+    foreach (var mod in ModBrowser.ListMods(pack)) Console.WriteLine("  " + mod.Path);
+
+    var prism = Launchers.Detect().First(l => l.Kind == LauncherKind.Prism);
+    var inst = await Launchers.CreateMmcInstanceAsync(prism, pack);
+    Console.WriteLine($"prism instance: {inst.GameDir}");
+    Console.WriteLine("  client mods: " + string.Join(", ", Directory.GetFiles(Path.Combine(inst.GameDir, "mods")).Select(Path.GetFileName)));
+
+    var host = new MinecraftServer();
+    var done = new TaskCompletionSource<bool>();
+    host.LogLine += l => { if (l.Contains("Done (") || l.Contains("ERROR") || l.Contains("Exception")) Console.WriteLine("  srv: " + l); if (l.Contains("Done (")) done.TrySetResult(true); };
+    host.Exited += (code, _) => done.TrySetResult(false);
+    await host.StartAsync("mono", 4096);
+    var ok = await Task.WhenAny(done.Task, Task.Delay(TimeSpan.FromMinutes(12))) == done.Task && done.Task.Result;
+    Console.WriteLine("server started: " + ok);
+    await host.StopAsync();
+    return ok ? 0 : 1;
+}
+
 if (args.Length >= 1 && args[0] == "appinfo")
 {
     // Ask the running app (on this PC) for its build, then download its exe like a friend would.

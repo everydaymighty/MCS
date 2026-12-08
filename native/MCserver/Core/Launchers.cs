@@ -57,7 +57,7 @@ public static partial class Launchers
 
     static LauncherInfo? DetectPrism()
     {
-        var root = new[] { Path.Combine(AppData, "PrismLauncher"), Path.Combine(LocalAppData, "Programs", "PrismLauncher") }
+        var root = new[] { Path.Combine(AppData, "PrismLauncher"), Path.Combine(LocalAppData, "Programs", "PrismLauncher"), OwnPrismDir }
             .FirstOrDefault(d => File.Exists(Path.Combine(d, "prismlauncher.cfg")) || Directory.Exists(Path.Combine(d, "instances")));
         return root is null ? null : new LauncherInfo(LauncherKind.Prism, DisplayName(LauncherKind.Prism), root, MmcInstances(LauncherKind.Prism, MmcInstancesDir(root, "prismlauncher.cfg")), true);
     }
@@ -399,6 +399,61 @@ public static partial class Launchers
         };
         File.Copy(path, path + ".before-mcserver", overwrite: true);
         File.WriteAllText(path, j.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    // ------------------------------------------------------------------ getting Prism for friends who don't have it
+
+    /// <summary>Where MCserver puts its own portable copy of Prism Launcher.</summary>
+    public static string OwnPrismDir => Path.Combine(Paths.Data, "PrismLauncher");
+
+    /// <summary>Download Prism Launcher (portable, from its official GitHub releases) when no Prism or MultiMC is installed.</summary>
+    public static async Task<LauncherInfo> EnsurePrismAsync(Action<Progress>? onProgress = null)
+    {
+        if (Detect().FirstOrDefault(l => l.Kind is LauncherKind.Prism or LauncherKind.MultiMC) is { } have) return have;
+        onProgress?.Invoke(new("loader", "finding the newest Prism Launcher"));
+        var rel = await Http.GetJsonAsync("https://api.github.com/repos/PrismLauncher/PrismLauncher/releases/latest");
+        var asset = rel["assets"]!.AsArray().FirstOrDefault(a => Regex.IsMatch((string?)a!["name"] ?? "", @"^PrismLauncher-Windows-MSVC-Portable-[\d.]+\.zip$"))
+            ?? throw new InvalidOperationException("Couldn't find Prism Launcher's download. Get it from prismlauncher.org.");
+        var zip = Path.Combine(Path.GetTempPath(), (string)asset!["name"]!);
+        await Http.DownloadToAsync((string)asset["browser_download_url"]!, zip, pct => onProgress?.Invoke(new("download", "Prism Launcher", pct)));
+        var dir = OwnPrismDir;
+        var staging = dir + ".incoming";
+        Deps.TryDeleteDir(staging);
+        onProgress?.Invoke(new("extract", "Prism Launcher"));
+        using (var z = System.IO.Compression.ZipFile.OpenRead(zip)) SafePath.SafeExtract(z, staging);
+        // Some zips wrap everything in one folder.
+        var src = File.Exists(Path.Combine(staging, "prismlauncher.exe")) ? staging
+            : Directory.GetDirectories(staging).FirstOrDefault(d => File.Exists(Path.Combine(d, "prismlauncher.exe")))
+              ?? throw new InvalidDataException("The Prism Launcher download didn't look right.");
+        Directory.CreateDirectory(dir);
+        foreach (var f in Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories))
+        {
+            var dest = Path.Combine(dir, Path.GetRelativePath(src, f));
+            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+            File.Copy(f, dest, true);
+        }
+        Deps.TryDeleteDir(staging);
+        try { File.Delete(zip); } catch { }
+        Directory.CreateDirectory(Path.Combine(dir, "instances"));
+        return Detect().First(l => l.Kind == LauncherKind.Prism);
+    }
+
+    /// <summary>Has the player signed in to Prism with a Microsoft account yet?</summary>
+    public static bool PrismHasAccount(LauncherInfo prism)
+    {
+        try
+        {
+            var path = Path.Combine(prism.Root, "accounts.json");
+            if (!File.Exists(path)) return false;
+            return JsonNode.Parse(File.ReadAllText(path))?["accounts"]?.AsArray().Any(a => (string?)a?["type"] == "MSA") == true;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>Open Prism's own window (for the one-time sign-in).</summary>
+    public static void OpenLauncher(LauncherInfo l)
+    {
+        if (FindExe(l) is { } exe) Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! });
     }
 
     // ------------------------------------------------------------------ playing

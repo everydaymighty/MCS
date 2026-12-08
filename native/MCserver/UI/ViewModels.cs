@@ -137,6 +137,7 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] bool _modsSearching;
     [ObservableProperty] string _modsHeader = "";
     [ObservableProperty] string _modsLoaderNote = "";
+    [ObservableProperty] string _modsLastChange = "";
     [ObservableProperty] bool _hasModHits;
     [ObservableProperty] bool _canLoadMoreMods;
     public event Action? ShowModsTab;
@@ -174,6 +175,8 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] string _address = "";
     [ObservableProperty] bool _showAddress;
     [ObservableProperty] bool _canPlay;
+    [ObservableProperty] string _hostLine = "Nobody is hosting";
+    [ObservableProperty] bool _someoneHosting;
     [ObservableProperty] string _playLabel = "Play";
     [ObservableProperty] bool _launching;
     [ObservableProperty] PackVm? _selectedPack;
@@ -349,7 +352,11 @@ public partial class MainViewModel : ObservableObject
             HeroSub = Packs.Any(p => p.Ready) ? "Pick a pack and start hosting. Friends can take over any time." : "Install a modpack first. Every friend needs the same pack.";
             ShowAddress = false;
         }
-        CanPlay = Hero != HeroState.NeedTailscale && Packs.Any(p => p.Ready);
+        CanPlay = Hero == HeroState.FriendHosting || (Hero != HeroState.NeedTailscale && Packs.Any(p => p.Ready));
+        SomeoneHosting = lh is not null || rh is not null;
+        HostLine = lh is not null ? $"You're the host · {Core.HostPackTitle ?? lh.PackSlug}"
+            : rh is not null ? $"{(Core.Friends.FirstOrDefault(f => f.Ip == rh.Ip) is { } hf ? hf.McName ?? hf.Name : rh.Name)} is the host · {Core.HostPackTitle ?? rh.PackSlug}"
+            : "Nobody is hosting";
         PlayLabel = Hero is HeroState.Hosting or HeroState.FriendHosting ? "Play and join" : "Play";
         PlayersLine = Core.HostPlayers.Count > 0 ? "On the server: " + string.Join(", ", Core.HostPlayers) : "";
 
@@ -543,6 +550,7 @@ public partial class MainViewModel : ObservableObject
             var mods = await Task.Run(() => ModBrowser.ListMods(pack));
             _allMods = mods.Select(m => new ModItemVm { Entry = m }).ToList();
             ModsHeader = $"In this pack · {mods.Count} {(mods.Count == 1 ? "mod" : "mods")}";
+            ModsLastChange = ModBrowser.ReadChanges(pack.Dir).LastChange is { } lc ? $"Last change: {lc}. Anyone in the group can add or remove mods here; everyone gets it." : "Anyone in the group can add or remove mods here, and everyone gets the change.";
             ApplyModsFilter();
             try { await Task.Run(() => ModBrowser.DescribeAsync(pack, mods)); } catch { }
             if (_modsSlug != pack.Slug) return;
@@ -607,7 +615,7 @@ public partial class MainViewModel : ObservableObject
         hit.Busy = true; ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Adding {hit.Title}…";
         try
         {
-            var added = await Task.Run(() => ModBrowser.AddAsync(pack, hit.Hit.ProjectId, p => _ui(() => ProgressText = p.Detail is { } d ? char.ToUpper(d[0]) + d[1..] : ProgressText)));
+            var added = await Task.Run(() => ModBrowser.AddAsync(pack, hit.Hit.ProjectId, p => _ui(() => ProgressText = p.Detail is { } d ? char.ToUpper(d[0]) + d[1..] : ProgressText), MyName.Length > 0 ? MyName : null));
             hit.Added = true;
             Toast?.Invoke(added.Count > 1 ? $"Added {added.Count} mods" : "Mod added",
                 (added.Count > 1 ? string.Join(", ", added) + " (needed). " : "") + "Your friends get it automatically, and your game gets it next time you play.", "good");
@@ -628,7 +636,7 @@ public partial class MainViewModel : ObservableObject
         mod.Busy = true;
         try
         {
-            await Task.Run(() => ModBrowser.Remove(pack, mod.Entry));
+            await Task.Run(() => ModBrowser.Remove(pack, mod.Entry, MyName.Length > 0 ? MyName : null));
             Toast?.Invoke("Mod removed", $"{mod.Title} is out of {pack.Title}.", "info");
             await AfterModsChanged(pack.Slug);
         }
@@ -827,58 +835,71 @@ public partial class MainViewModel : ObservableObject
     async Task Play()
     {
         var slug = Core.Handoff.LocalHost?.PackSlug ?? Core.Handoff.RemoteHost?.PackSlug ?? SelectedPack?.Pack.Slug;
-        var pack = MCserver.Core.Packs.ListInstalled().FirstOrDefault(p => p.Slug == slug && p.Ready);
-        if (pack?.Meta is null)
-        {
-            Toast?.Invoke("Get the pack first", "You need the same pack as the host. Look under From your friends on the My packs tab.", "bad");
-            return;
-        }
         string? server = Core.Handoff.LocalHost is not null ? "localhost:25565"
             : Core.Handoff.RemoteHost is { } rh ? $"{rh.Ip}:25565" : null;
-        Launching = true; ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Getting {pack.Title} ready to play…";
+        Launching = true; ShowProgress = true; ProgressIndeterminate = true; ProgressText = "Getting ready to play…";
         try
         {
+            // 1. The pack: if a friend is hosting one we don't have (or have an older copy of), get theirs first.
+            var offer = Core.PackOffers.FirstOrDefault(o => o.Slug == slug);
+            var pack = MCserver.Core.Packs.ListInstalled().FirstOrDefault(p => p.Slug == slug && p.Ready);
+            if (offer is not null && (pack is null || offer.IsUpdate) && Core.Server.CurrentSlug != slug)
+            {
+                ProgressText = $"Getting {offer.Title} from {offer.FromName}…";
+                var (ok, reason) = await Core.GetPackAsync(offer);
+                if (!ok) { Toast?.Invoke("Couldn't get the pack", reason ?? "", "bad"); return; }
+                RefreshPacks();
+                pack = MCserver.Core.Packs.ListInstalled().FirstOrDefault(p => p.Slug == slug && p.Ready);
+            }
+            if (pack?.Meta is null)
+            {
+                Toast?.Invoke("No pack yet", "Get a pack on the Packs tab, or wait until a friend is hosting and click Play again.", "bad");
+                return;
+            }
+
+            // 2. The launcher: use Prism (downloaded for you if you don't have it).
             var linked = await Task.Run(() => Launchers.LinkedTo(pack.Slug).ToList());
-            var inst = linked.FirstOrDefault(Launchers.CanLaunchDirectly) ?? linked.FirstOrDefault();
+            var inst = linked.FirstOrDefault(Launchers.CanLaunchDirectly);
+            var prism = Launchers.Detect().FirstOrDefault(l => l.Kind is LauncherKind.Prism or LauncherKind.MultiMC);
+            if (prism is null)
+            {
+                ProgressText = "Getting Prism Launcher (one time only)…";
+                prism = await Task.Run(() => Launchers.EnsurePrismAsync(p => _ui(() => { ProgressText = "Getting Prism Launcher (one time only)…"; ProgressIndeterminate = p.Pct is null; if (p.Pct is { } v) ProgressValue = v; })));
+            }
+
+            // 3. One-time sign-in with the Microsoft account that owns Minecraft.
+            if (prism.Kind == LauncherKind.Prism && !Launchers.PrismHasAccount(prism))
+            {
+                Launchers.OpenLauncher(prism);
+                System.Windows.MessageBox.Show(
+                    "Prism Launcher is open. Sign in once with the Microsoft account you play Minecraft with:\n\n" +
+                    "1. Click \"Accounts\" at the top right, then \"Manage Accounts\".\n" +
+                    "2. Click \"Add Microsoft\" and follow the steps in your browser.\n" +
+                    "3. Close that window, come back here and click Play again.\n\n" +
+                    "You only do this once. MCserver never sees your password.",
+                    "Sign in to play", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
+                return;
+            }
+
+            // 4. The instance with the pack's mods, kept up to date.
             if (inst is null)
             {
-                var all = Launchers.Detect();
-                var mmc = all.FirstOrDefault(l => l.Kind == LauncherKind.Prism) ?? all.FirstOrDefault(l => l.Kind == LauncherKind.MultiMC);
-                if (mmc is not null)
-                {
-                    ProgressText = $"Setting up {pack.Title} in {mmc.Name}…";
-                    inst = await Task.Run(() => Launchers.CreateMmcInstanceAsync(mmc, pack, p => _ui(() => OnInstallProgress(p))));
-                    inst = Launchers.LinkedTo(pack.Slug).FirstOrDefault(Launchers.CanLaunchDirectly) ?? inst;
-                }
-                else if (all.Any(l => l.Kind == LauncherKind.Official))
-                {
-                    ProgressText = $"Adding {pack.Title} to the Minecraft Launcher…";
-                    var note = await Task.Run(() => Launchers.AddToOfficialAsync(pack, p => _ui(() => OnInstallProgress(p))));
-                    if (server is not null) try { Clipboard.SetText(server); } catch { }
-                    Launchers.Launch(new LauncherInstance(LauncherKind.Official, pack.Title, "", null, null, null), null);
-                    Toast?.Invoke("Almost there", note + (server is not null ? " The server address is copied, so paste it in Multiplayer → Direct Connection." : ""), "info");
-                    return;
-                }
-                else
-                {
-                    Toast?.Invoke("No launcher found", "Install Prism Launcher (free) and sign in with your Minecraft account once. Then MCserver can start the game for you.", "bad");
-                    return;
-                }
+                ProgressText = $"Setting up {pack.Title} in {prism.Name}…";
+                await Task.Run(() => Launchers.CreateMmcInstanceAsync(prism, pack, p => _ui(() => OnInstallProgress(p))));
+                inst = Launchers.LinkedTo(pack.Slug).FirstOrDefault(Launchers.CanLaunchDirectly)
+                    ?? throw new InvalidOperationException("The instance was made but couldn't be found.");
             }
             else if (inst.Linked?.installedAt != pack.Meta.InstalledAt)
             {
                 ProgressText = "Updating the mods first…";
                 await Task.Run(() => ClientPack.InstallIntoAsync(pack, inst.GameDir, p => _ui(() => OnInstallProgress(p))));
             }
+            // Always make sure our own mod is the current one (it updates with the app).
+            try { ClientPack.PlaceOwnMod(Path.Combine(inst.GameDir, "mods"), pack.Meta); } catch { }
 
-            var direct = Launchers.Launch(inst, server);
-            if (direct)
-                Toast?.Invoke("Starting Minecraft", $"{Launchers.DisplayName(inst.Launcher)} is starting {pack.Title}" + (server is not null ? " and will join the server when it loads." : ". Big packs take a few minutes."), "good");
-            else
-            {
-                if (server is not null) try { Clipboard.SetText(server); } catch { }
-                Toast?.Invoke($"Opened {Launchers.DisplayName(inst.Launcher)}", $"Play \"{inst.Name}\"." + (server is not null ? " The server address is copied for Direct Connection." : ""), "info");
-            }
+            // 5. Start the game and join.
+            Launchers.Launch(inst, server);
+            Toast?.Invoke("Starting Minecraft", $"{pack.Title} is starting" + (server is not null ? " and joins the server when it loads." : ".") + " The first start takes a few minutes.", "good");
         }
         catch (Exception e) { Toast?.Invoke("Couldn't start the game", e.Message, "bad"); }
         finally { Launching = false; ShowProgress = false; RefreshLaunchers(); }

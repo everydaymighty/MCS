@@ -130,7 +130,7 @@ public static class ModBrowser
     // ------------------------------------------------------------------ add / remove
 
     /// <summary>Add a mod (and the mods it needs) to the pack. Returns the titles added.</summary>
-    public static async Task<List<string>> AddAsync(InstalledPack pack, string projectId, Action<Progress>? onProgress = null)
+    public static async Task<List<string>> AddAsync(InstalledPack pack, string projectId, Action<Progress>? onProgress = null, string? who = null)
     {
         var meta = pack.Meta ?? throw new InvalidOperationException("That pack isn't fully installed.");
         var loaders = LoadersFor(pack);
@@ -146,6 +146,8 @@ public static class ModBrowser
             if (haveIds.Contains(id)) continue;
             haveIds.Add(id);
             var project = await Http.GetJsonAsync($"{Api}/project/{Uri.EscapeDataString(id)}");
+            // A slug may have been passed; skip it if its real id is already in the pack.
+            if ((string?)project["id"] is { } realId && realId != id) { if (haveIds.Contains(realId)) continue; haveIds.Add(realId); id = realId; }
             var title = (string?)project["title"] ?? id;
             onProgress?.Invoke(new("mods", $"adding {title}"));
             var versions = (await Http.GetJsonAsync($"{Api}/project/{Uri.EscapeDataString(id)}/version" +
@@ -169,12 +171,13 @@ public static class ModBrowser
             foreach (var d in version["dependencies"]?.AsArray() ?? new JsonArray())
                 if ((string?)d!["dependency_type"] == "required" && (string?)d["project_id"] is { } dep) queue.Enqueue(dep);
         }
+        if (added.Count > 0) changes.LastChange = $"{who ?? "Someone"} added {string.Join(", ", added)}";
         WriteChanges(pack.Dir, changes);
         Touch(pack);
         return added;
     }
 
-    public static void Remove(InstalledPack pack, ModEntry mod)
+    public static void Remove(InstalledPack pack, ModEntry mod, string? who = null)
     {
         var changes = ReadChanges(pack.Dir);
         var file = SafePath.SafeJoin(pack.Dir, mod.Path);
@@ -183,6 +186,7 @@ public static class ModBrowser
         // Also skip it when installing from the pack's .mrpack list.
         foreach (var f in MrpackFiles(pack.Dir))
             if (System.IO.Path.GetFileName((string)f["path"]!) == mod.FileName) changes.Removed.Add((string)f["path"]!);
+        changes.LastChange = $"{who ?? "Someone"} removed {mod.Title}";
         WriteChanges(pack.Dir, changes);
         Touch(pack);
     }
@@ -203,6 +207,8 @@ public static class ModBrowser
     {
         public List<AddedMod> Added { get; set; } = new();
         public HashSet<string> Removed { get; set; } = new();
+        /// <summary>Who changed the pack last and how, e.g. "Steve added Sodium". Shown to everyone.</summary>
+        public string? LastChange { get; set; }
     }
 
     public static Changes ReadChanges(string packDir)
