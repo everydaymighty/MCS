@@ -18,3 +18,4 @@ dist-native/
 /MCserver.exe
 /MCserver-data/
 dist-native-next/
+tools/
