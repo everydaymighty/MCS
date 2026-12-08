@@ -990,6 +990,114 @@ static byte[] MakeTestPng(int w, int h)
     CurseForge.Reset();
 }
 
+// Someone with Tailscale on the PC is never sent to download it (Logan, Dec 8), and the check says what's missing.
+{
+    var cliFailed = new TailscaleStatus(false, false, null, null, Problem: "failed to connect to local tailscaled");
+    var signedOut = new TailscaleStatus(true, false, null, null, BackendState: "NeedsLogin");
+    var stopped = new TailscaleStatus(true, false, "100.1.1.1", "pc", "logan@gmail.com", "bob@gmail.com", BackendState: "Stopped");
+    var running = new TailscaleStatus(true, true, "100.1.1.1", "pc", "logan@gmail.com", "bob@gmail.com", BackendState: "Running");
+    Check("tailscale: CLI fails but files are here -> sign in, not download", Tailscale.NextStep(cliFailed, onDisk: true) == TailscaleStep.SignIn);
+    Check("tailscale: really missing -> install", Tailscale.NextStep(cliFailed, onDisk: false) == TailscaleStep.Install);
+    Check("tailscale: signed out -> sign in", Tailscale.NextStep(signedOut, onDisk: false) == TailscaleStep.SignIn);
+    Check("tailscale: stopped -> connect", Tailscale.NextStep(stopped, onDisk: true) == TailscaleStep.Connect);
+    Check("tailscale: running -> nothing", Tailscale.NextStep(running, onDisk: true) == TailscaleStep.None);
+    Check("join code: files here -> join straight away", !Tailscale.NeedsInstall(cliFailed, onDisk: true) && !Tailscale.NeedsInstall(signedOut, onDisk: false));
+    Check("join code: install only when really missing", Tailscale.NeedsInstall(cliFailed, onDisk: false));
+    Check("tailscale says: trimmed", Tailscale.Says("  failed to connect\n to local tailscaled \r\n") == "failed to connect to local tailscaled" && Tailscale.Says(" ") is null && Tailscale.Says(new string('x', 300))!.Length == 201);
+
+    TsFix First(List<TsRow> rows) => rows.FirstOrDefault(r => !r.Ok && r.Fix != TsFix.None)?.Fix ?? TsFix.None;
+    var none = Tailscale.Checklist(new TsFacts(false, "missing", false, cliFailed), true);
+    Check("check: not installed -> Install only", none.Count == 1 && First(none) == TsFix.Install);
+    var svc = Tailscale.Checklist(new TsFacts(true, "stopped", false, cliFailed), true);
+    Check("check: service stopped -> Start it, never Install", First(svc) == TsFix.StartService && svc.All(r => r.Fix != TsFix.Install));
+    var noApp = Tailscale.Checklist(new TsFacts(true, "running", false, cliFailed), true);
+    Check("check: CLI failed, app closed -> open the app, error shown", First(noApp) == TsFix.StartApp && noApp.Any(r => r.Text.Contains("failed to connect to local tailscaled")));
+    var cliOnly = Tailscale.Checklist(new TsFacts(true, "running", true, cliFailed), true);
+    Check("check: CLI failed with the app open -> try again", First(cliOnly) == TsFix.Retry);
+    Check("check: signed out -> sign in", First(Tailscale.Checklist(new TsFacts(true, "running", true, signedOut), true)) == TsFix.SignIn);
+    Check("check: switched off -> connect", First(Tailscale.Checklist(new TsFacts(true, "running", true, stopped), false)) == TsFix.Connect);
+    var friendNet = Tailscale.Checklist(new TsFacts(true, "running", true, running), false, peersOnline: 2, friendsWithApp: 1);
+    Check("check: on a friend's network with MCserver friends -> all ok", friendNet.All(r => r.Ok) && friendNet.Any(r => r.Text == "Signed in as logan@gmail.com") && friendNet.Any(r => r.Text == "On bob@gmail.com's network"));
+    var alone = Tailscale.Checklist(new TsFacts(true, "running", true, running with { Account = "logan@gmail.com", Tailnet = "logan@gmail.com" }), true, peersOnline: 0, friendsWithApp: 0, peersTotal: 0);
+    var ownerFriendsOff = Tailscale.Checklist(new TsFacts(true, "running", true, running with { Account = "bob@gmail.com", Tailnet = "bob@gmail.com" }), true, peersOnline: 0, friendsWithApp: 0, peersTotal: 2);
+    Check("check: owner whose friends are off -> all ok, no switch", ownerFriendsOff.All(r => r.Ok));
+    Check("check: own network, nobody else -> switch to the friend's", First(alone) == TsFix.SwitchNetwork && alone.Any(r => r.Text.StartsWith("On your own network")));
+    Check("check: connected, service seen but no files -> never Install", Tailscale.Checklist(new TsFacts(false, "running", true, running), false).All(r => r.Fix != TsFix.Install));
+    Check("sc: running", Tailscale.ParseServiceState("SERVICE_NAME: Tailscale\n        TYPE               : 10  WIN32_OWN_PROCESS\n        STATE              : 4  RUNNING\n", 0) == "running");
+    Check("sc: stopped", Tailscale.ParseServiceState("        STATE              : 1  STOPPED\n", 1062) == "stopped");
+    Check("sc: missing", Tailscale.ParseServiceState("[SC] EnumQueryServicesStatus:OpenService FAILED 1060:", 1060) == "missing");
+    Check("sc: unknown", Tailscale.ParseServiceState("", 5) is null);
+}
+
+// The join and status paths against a fake tailscale CLI (a .cmd script), as a friend's PC would see them.
+{
+    var fake = Path.Combine(tmp, "fake-tailscale");
+    Directory.CreateDirectory(fake);
+    var cli = Path.Combine(fake, "tailscale.cmd");
+    string Json(string state, string tailnet, string login) =>
+        "{\"BackendState\":\"" + state + "\",\"Self\":{\"UserID\":1,\"HostName\":\"logan-pc\",\"TailscaleIPs\":[\"100.90.1.2\"]},\"User\":{\"1\":{\"LoginName\":\"" + login + "\"}},\"CurrentTailnet\":{\"Name\":\"" + tailnet + "\"},\"Peer\":{}}";
+    // status prints the file "status.txt" (exit code from "status.code"); ip prints "ip.txt"; login prints "login.txt" and,
+    // when "login.ok" exists, swaps status.txt for "after.txt".
+    File.WriteAllText(cli, "@echo off\r\n" +
+        "set D=%~dp0\r\n" +
+        "if \"%~1\"==\"status\" ( type \"%D%status.txt\" & if exist \"%D%status.code\" exit /b 1\r\n exit /b 0 )\r\n" +
+        "if \"%~1\"==\"ip\" ( if exist \"%D%ip.txt\" ( type \"%D%ip.txt\" & exit /b 0 ) else ( echo no ip 1>&2 & exit /b 1 ) )\r\n" +
+        "if \"%~1\"==\"login\" ( type \"%D%login.txt\" 1>&2 & if exist \"%D%login.ok\" ( copy /y \"%D%after.txt\" \"%D%status.txt\" >nul & exit /b 0 ) else ( exit /b 1 ) )\r\n" +
+        "exit /b 1\r\n");
+    void Set(string name, string? text) { var f = Path.Combine(fake, name); if (text is null) File.Delete(f); else File.WriteAllText(f, text); }
+    Tailscale.CliOverride = cli;
+    Tailscale.JoinWaitSeconds = 3;
+    try
+    {
+        // JSON with a warning line first: connected, signed in, on their own network.
+        Set("status.txt", "Warning: client version \"1.80\" != tailscaled server version \"1.82\"\r\n" + Json("Running", "logan@gmail.com", "logan@gmail.com"));
+        var (own, _) = await Tailscale.QueryAsync();
+        Check("fake cli: warning then JSON reads as connected", own is { Installed: true, LoggedIn: true, Ip: "100.90.1.2", Account: "logan@gmail.com", Tailnet: "logan@gmail.com", Problem: null });
+        Check("fake cli: own network -> next step is the friend's network", Tailscale.Checklist(new TsFacts(true, "running", true, own), Tailscale.LooksLikeOwner(own), 0, 0)
+            .First(r => !r.Ok).Fix == TsFix.SwitchNetwork);
+
+        // Logged out.
+        Set("status.txt", Json("NeedsLogin", "", ""));
+        var (outSt, _) = await Tailscale.QueryAsync();
+        Check("fake cli: logged out -> installed, sign in", outSt is { Installed: true, LoggedIn: false, BackendState: "NeedsLogin" }
+            && Tailscale.Checklist(new TsFacts(true, "running", true, outSt), true).First(r => !r.Ok).Fix == TsFix.SignIn);
+
+        // CLI failing with text, not JSON; nothing from "ip" either.
+        Set("status.txt", "failed to connect to local tailscaled; it doesn't appear to be running");
+        Set("status.code", "1");
+        var (bad, _) = await Tailscale.QueryAsync();
+        Check("fake cli: non-JSON failure keeps what Tailscale said", !bad.LoggedIn && bad.Problem is { } pr && pr.Contains("doesn't appear to be running"));
+        Check("fake cli: non-JSON failure never means download", Tailscale.Checklist(new TsFacts(true, "running", false, bad), true).All(r => r.Fix != TsFix.Install));
+
+        // Same failure, but "tailscale ip" still answers: it's connected.
+        Set("ip.txt", "100.90.1.2");
+        var (viaIp, _) = await Tailscale.QueryAsync();
+        Check("fake cli: status fails but ip answers -> connected", viaIp is { LoggedIn: true, Ip: "100.90.1.2" });
+        Set("ip.txt", null); Set("status.code", null);
+
+        // Join refused for a Windows user who isn't Tailscale's owner: asks for admin, doesn't fail outright.
+        var code = "tskey-auth-kTEST123CNTRL-abcdefghijklmnop";
+        Set("status.txt", Json("Running", "logan@gmail.com", "logan@gmail.com"));
+        Set("login.txt", "checkprefs access denied: You are not the server owner. Access is denied.");
+        var denied = await Tailscale.JoinAsync(code);
+        Check("fake cli: not the owner -> needs admin", denied is { Ok: false, NeedsAdmin: true });
+
+        // Join from their own network to the friend's: login switches, then it's connected there.
+        Set("login.txt", "Success.");
+        Set("login.ok", "1");
+        Set("after.txt", Json("Running", "bob@gmail.com", "logan@gmail.com"));
+        var joined = await Tailscale.JoinAsync(code);
+        var (after, _) = await Tailscale.QueryAsync();
+        Check("fake cli: join switches to the friend's network", joined.Ok && after.Tailnet == "bob@gmail.com" && !Tailscale.LooksLikeOwner(after));
+
+        // An expired code says so.
+        Set("login.ok", null);
+        Set("login.txt", "backend error: invalid key: API key does not exist");
+        Check("fake cli: used code says so", (await Tailscale.JoinAsync(code)) is { Ok: false, NeedsAdmin: false, Error: { } er } && er.Contains("already used"));
+    }
+    finally { Tailscale.CliOverride = null; Tailscale.JoinWaitSeconds = 30; }
+}
+
 try { Directory.Delete(tmp, true); } catch { }
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

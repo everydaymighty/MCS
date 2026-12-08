@@ -32,6 +32,8 @@ public class AppCore
     string? _fetching;
 
     public TailscaleStatus Tailscale { get; private set; } = new(false, false, null, null);
+    /// <summary>Tailscale's files, service, tray app and CLI, from the last poll (for the Tailscale check).</summary>
+    public TsFacts? TailscaleFacts { get; private set; }
     public List<FriendInfo> Friends { get; private set; } = new();
     public string? GameTitle { get; private set; }
     /// <summary>Players on whichever server is being hosted right now (ours or a friend's).</summary>
@@ -123,6 +125,7 @@ public class AppCore
     {
         var (status, tsPeers) = await Core.Tailscale.QueryAsync();
         Tailscale = status;
+        TailscaleFacts = Core.Tailscale.Facts(status);
         Handoff.SelfIp = status.Ip;
         var peers = await WithManualAsync(tsPeers);
         GameTitle = MinecraftClient.RunningGameTitle();

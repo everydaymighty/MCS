@@ -142,7 +142,7 @@
                                        Visibility="{Binding Hero, Converter={StaticResource EqVis}, ConverterParameter=NeedTailscale}">
                                 <StackPanel Orientation="Horizontal">
                                     <ui:SymbolIcon Symbol="PlugConnected24" FontSize="18" />
-                                    <TextBlock Text="Get Tailscale" Margin="8,0,0,0" FontSize="15" />
+                                    <TextBlock Text="{Binding TailscaleButton}" Margin="8,0,0,0" FontSize="15" />
                                 </StackPanel>
                             </ui:Button>
 
@@ -1145,7 +1145,7 @@
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <ui:Button Padding="10,7" Command="{Binding GetTailscaleCommand}" Visibility="{Binding TailscaleOnline, Converter={StaticResource NotBoolVis}}">
-                                <TextBlock Text="Set up Tailscale" />
+                                <TextBlock Text="{Binding TailscaleButton}" />
                             </ui:Button>
                             <ui:Button Padding="10,7" Command="{Binding OpenTailscaleAdminCommand}" Visibility="{Binding TailscaleOnline, Converter={StaticResource BoolVis}}">
                                 <TextBlock Text="Manage devices" />
@@ -1446,20 +1446,33 @@
                             <TextBlock Text="1" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource GrassBrush}" FontWeight="SemiBold" />
                         </Border>
                         <StackPanel Grid.Column="1">
-                            <TextBlock Text="Get Tailscale and sign in" FontWeight="SemiBold" />
-                            <TextBlock Text="{Binding TailscaleAccount}" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0" />
-                            <TextBlock Text="{Binding NetworkLine}" Foreground="{DynamicResource MutedBrush}" Margin="0,2,0,0"
-                                       Visibility="{Binding NetworkLine, Converter={StaticResource EmptyCollapsed}}" />
-                            <ui:Button Appearance="Transparent" Padding="0,4" Margin="0,2,0,0" Command="{Binding SwitchNetworkCommand}"
-                                       ToolTip="Joined a friend's network? Sign in to it here. Your own network stays in Tailscale's account list."
-                                       Visibility="{Binding TailscaleOnline, Converter={StaticResource BoolVis}}">
-                                <TextBlock Text="Joining a friend's network? Switch to it" Foreground="{DynamicResource FaintBrush}" />
-                            </ui:Button>
+                            <TextBlock Text="Tailscale on this PC" FontWeight="SemiBold" />
+                            <!-- What's true and what's missing, each with its one-click fix. -->
+                            <ItemsControl ItemsSource="{Binding TailscaleRows}" Margin="0,4,0,0">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:TsRowVm}">
+                                        <Grid Margin="0,2">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <ui:SymbolIcon x:Name="Mark" Symbol="CheckmarkCircle24" FontSize="15" Foreground="{DynamicResource GrassBrush}" VerticalAlignment="Top" Margin="0,1,6,0" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Text}" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+                                            <ui:Button Grid.Column="2" Padding="10,4" Margin="8,0,0,0" VerticalAlignment="Top" Content="{Binding FixLabel}"
+                                                       Visibility="{Binding HasFix, Converter={StaticResource BoolVis}}"
+                                                       Command="{Binding DataContext.FixTailscaleRowCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
+                                        </Grid>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding Ok}" Value="False">
+                                                <Setter TargetName="Mark" Property="Symbol" Value="ErrorCircle24" />
+                                                <Setter TargetName="Mark" Property="Foreground" Value="#E0A040" />
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </StackPanel>
-                        <ui:Button Grid.Column="2" Padding="10,7" Command="{Binding GetTailscaleCommand}" VerticalAlignment="Top"
-                                   Visibility="{Binding TailscaleOnline, Converter={StaticResource NotBoolVis}}">
-                            <TextBlock Text="Set up" />
-                        </ui:Button>
                         <ui:SymbolIcon Grid.Column="2" Symbol="CheckmarkCircle24" FontSize="22" Foreground="{DynamicResource GrassBrush}" VerticalAlignment="Top"
                                        Visibility="{Binding TailscaleOnline, Converter={StaticResource BoolVis}}" />
                     </Grid>

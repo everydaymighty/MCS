@@ -124,6 +124,9 @@ public class FmApi
             "/v2/friends/join" => await FriendsJoinAsync(b),
             "/v2/friends/keypage" => Do(() => Deps.OpenUrl(TailscaleInvites.KeysPage)),
             "/v2/tailscale/get" => Job("Getting Tailscale", () => _vm.GetTailscaleCommand.ExecuteAsync(null)),
+            "/v2/tailscale/fix" => Enum.TryParse<TsFix>((string?)b["fix"], true, out var tf) && tf != TsFix.None
+                ? Job("Fixing Tailscale", () => _vm.FixTailscaleRowCommand.ExecuteAsync(new TsRowVm(new TsRow("", false, tf, ""))))
+                : Fail("fix is one of Install, StartService, StartApp, SignIn, Connect, SwitchNetwork, Retry."),
             "/v2/tailscale/admin" => Do(() => Deps.OpenUrl("https://login.tailscale.com/admin/machines")),
             "/v2/update/check" => await UpdateCheckAsync(),
             "/v2/update/apply" => UpdateApply(),
@@ -225,7 +228,20 @@ public class FmApi
             ["address"] = hostingHere ? $"{ts.Ip ?? "localhost"}:25565" : core.Handoff.RemoteHost is { } rh ? $"{rh.Ip}:25565" : null,
             ["players"] = new JsonArray(players.Select(p => (JsonNode)JsonValue.Create(p)!).ToArray()),
         };
-        s["tailscale"] = new JsonObject { ["installed"] = ts.Installed, ["online"] = ts.LoggedIn, ["ip"] = ts.Ip };
+        s["tailscale"] = new JsonObject
+        {
+            ["installed"] = ts.Installed || Core.Tailscale.IsInstalledOnDisk(), ["online"] = ts.LoggedIn, ["ip"] = ts.Ip,
+            // "install", "signin", "connect" or null: what /v2/tailscale/get does now. And what Tailscale said when it isn't connected.
+            ["step"] = Core.Tailscale.NextStep(ts, ts.Installed || Core.Tailscale.IsInstalledOnDisk()) switch
+            {
+                TailscaleStep.Install => "install", TailscaleStep.SignIn => "signin", TailscaleStep.Connect => "connect", _ => null,
+            },
+            ["problem"] = ts.Problem,
+            // The same check as Add a friend: what's true and what's missing, each with its fix (POST /v2/tailscale/fix {fix}).
+            ["checks"] = new JsonArray(Core.Tailscale.Checklist(core.TailscaleFacts ?? new TsFacts(ts.Installed, null, ts.LoggedIn, ts), Core.Tailscale.LooksLikeOwner(ts),
+                    core.Polled && ts.LoggedIn ? core.Friends.Count(f => f.Online) : -1, core.Polled && ts.LoggedIn ? core.Friends.Count(f => f.Online && f.HasApp) : -1, core.Polled && ts.LoggedIn ? core.Friends.Count : -1)
+                .Select(r => (JsonNode)new JsonObject { ["text"] = r.Text, ["ok"] = r.Ok, ["fix"] = r.Fix == TsFix.None ? null : r.Fix.ToString(), ["fixLabel"] = r.FixLabel }).ToArray()),
+        };
         s["canHost"] = ts.LoggedIn && !someone && !core.Server.Running && _vm.Packs.Any(p => p.Ready);
         s["canPlay"] = _vm.CanPlay;
         s["someoneHosting"] = someone;

@@ -105,6 +105,17 @@ public partial class HistoryItemVm : ObservableObject
 
 public record PackPersonVm(string Name, string HeadUrl, bool Live, string Tip, bool IsMe, string? McName = null);
 
+/// <summary>One line of the Tailscale check in Add a friend.</summary>
+public class TsRowVm
+{
+    public TsRow Row { get; }
+    public TsRowVm(TsRow row) => Row = row;
+    public string Text => Row.Text;
+    public bool Ok => Row.Ok;
+    public bool HasFix => Row.Fix != TsFix.None && Row.FixLabel is not null;
+    public string FixLabel => Row.FixLabel ?? "";
+}
+
 /// <summary>A friend in the Share picker.</summary>
 public partial class ShareFriendVm : ObservableObject
 {
@@ -307,6 +318,8 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] string _memoryLabel = "Automatic";
     [ObservableProperty] bool _tailscaleInstalled;
     [ObservableProperty] bool _tailscaleOnline;
+    /// <summary>"Get Tailscale" only when it isn't on this PC; else "Sign in to Tailscale" or "Connect Tailscale".</summary>
+    [ObservableProperty] string _tailscaleButton = "Sign in to Tailscale";
     [ObservableProperty] string _tailscaleAccount = "";
     /// <summary>Which Tailscale network this PC is on, e.g. "On bob@gmail.com's network".</summary>
     [ObservableProperty] string _networkLine = "";
@@ -506,14 +519,28 @@ public partial class MainViewModel : ObservableObject
             : $"{fc} {(fc == 1 ? "device" : "devices")} on your network, {Core.Friends.Count(f => f.HasApp)} with MCserver open.";
 
         TailscaleLine = !ts.Installed ? "Tailscale isn't installed"
-            : !ts.LoggedIn ? "Tailscale is installed but not signed in"
+            : !ts.LoggedIn ? (ts.BackendState == "Stopped" ? "Tailscale is installed but not connected" : "Tailscale is installed but not signed in")
+                + (ts.Problem is { } why ? $" · Tailscale says: {why}" : "")
             : $"{ts.Hostname} · {ts.Ip}";
 
+        var tsRows = TailscaleRowsFor(Core.TailscaleFacts ?? new TsFacts(ts.Installed, null, ts.LoggedIn, ts));
+        SyncTailscaleRows(tsRows);
+        var tsMissing = tsRows.FirstOrDefault(r => !r.Ok && r.Fix != TsFix.None);
+        var tsStep = global::MCserver.Core.Tailscale.NextStep(ts, ts.Installed || (Core.TailscaleFacts?.OnDisk ?? false));
+        TailscaleButton = tsMissing?.Fix switch
+        {
+            TsFix.Install => "Get Tailscale", TsFix.StartService => "Start Tailscale", TsFix.StartApp => "Open Tailscale",
+            TsFix.Connect => "Connect Tailscale", TsFix.Retry => "Check again", TsFix.SignIn => "Sign in to Tailscale",
+            _ => "Sign in to Tailscale",
+        };
         if (!ts.Installed || !ts.LoggedIn)
         {
             Hero = HeroState.NeedTailscale;
-            HeroTitle = ts.Installed ? "Sign in to Tailscale" : "Start by getting Tailscale";
-            HeroSub = "Tailscale puts you and your friends on one private network, so the server address never changes. It's free.";
+            HeroTitle = tsStep switch { TailscaleStep.Install => "Start by getting Tailscale", TailscaleStep.Connect => "Connect Tailscale", _ => "Sign in to Tailscale" };
+            // Say exactly what's missing (from the Tailscale check), not just "get Tailscale".
+            HeroSub = tsMissing is { } miss && tsStep != TailscaleStep.Install
+                ? miss.Text + "."
+                : "Tailscale puts you and your friends on one private network, so the server address never changes. It's free.";
             ShowAddress = false;
         }
         else if (lh is not null)
@@ -1746,12 +1773,12 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     async Task GetTailscale()
     {
-        if (Core.Tailscale.Installed)
-        {
-            // Installed but signed out: the tray app handles sign-in.
-            Deps.OpenUrl("https://login.tailscale.com/start");
-            return;
-        }
+        var ts = Core.Tailscale;
+        // Do the first thing the Tailscale check says is missing. Never a download when it's on this PC.
+        var facts = Core.TailscaleFacts ?? global::MCserver.Core.Tailscale.Facts(ts);
+        var fix = TailscaleRowsFor(facts).FirstOrDefault(r => !r.Ok && r.Fix != TsFix.None)?.Fix ?? TsFix.None;
+        if (fix == TsFix.None) { await Core.PollAsync(); Refresh(); return; }
+        if (fix != TsFix.Install) { await RunTailscaleFix(fix); return; }
         Busy = true; ShowProgress = true; ProgressIndeterminate = false;
         try
         {
@@ -1760,6 +1787,47 @@ public partial class MainViewModel : ObservableObject
                 ok ? "Click through it, then sign in. This screen updates by itself." : reason ?? "", ok ? "good" : "info");
         }
         finally { Busy = false; ShowProgress = false; }
+    }
+
+    /// <summary>The Tailscale check's lines for the window: what's true, what's missing, each with its fix.</summary>
+    public ObservableCollection<TsRowVm> TailscaleRows { get; } = new();
+    string _tsRowsKey = "";
+
+    List<TsRow> TailscaleRowsFor(TsFacts f) =>
+        global::MCserver.Core.Tailscale.Checklist(f, global::MCserver.Core.Tailscale.LooksLikeOwner(f.Cli),
+            Core.Polled && f.Cli.LoggedIn ? Core.Friends.Count(x => x.Online) : -1,
+            Core.Polled && f.Cli.LoggedIn ? Core.Friends.Count(x => x.Online && x.HasApp) : -1,
+            Core.Polled && f.Cli.LoggedIn ? Core.Friends.Count : -1);
+
+    void SyncTailscaleRows(List<TsRow> rows)
+    {
+        var key = string.Join("|", rows.Select(r => r.Text + r.Ok + r.Fix));
+        if (key == _tsRowsKey) return;
+        _tsRowsKey = key;
+        TailscaleRows.Clear();
+        foreach (var r in rows) TailscaleRows.Add(new TsRowVm(r));
+    }
+
+    [RelayCommand]
+    async Task FixTailscaleRow(TsRowVm? row)
+    {
+        if (row is null || row.Row.Fix == TsFix.None) return;
+        if (row.Row.Fix == TsFix.Install) { await GetTailscale(); return; }
+        await RunTailscaleFix(row.Row.Fix);
+    }
+
+    async Task RunTailscaleFix(TsFix fix)
+    {
+        Busy = true;
+        try
+        {
+            var (ok, message) = await global::MCserver.Core.Tailscale.FixAsync(fix, Core.Tailscale, Deps.OpenUrl);
+            Toast?.Invoke(ok ? "Tailscale" : "Tailscale needs a click", message, ok ? "info" : "bad");
+            await Task.Delay(1500);
+            await Core.PollAsync();
+            Refresh();
+        }
+        finally { Busy = false; }
     }
 
     [RelayCommand]
@@ -1780,7 +1848,7 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     async Task SwitchNetwork()
     {
-        if (!Core.Tailscale.Installed) { await GetTailscale(); return; }
+        if (global::MCserver.Core.Tailscale.NeedsInstall(Core.Tailscale, global::MCserver.Core.Tailscale.IsInstalledOnDisk())) { await GetTailscale(); return; }
         var ok = await global::MCserver.Core.Tailscale.SwitchNetworkAsync(Deps.OpenUrl);
         Toast?.Invoke(ok ? "Pick your friend's network" : "Use the Tailscale tray icon",
             ok ? "Sign in on the page that opened and choose your friend's network. This screen updates by itself."
@@ -1907,18 +1975,19 @@ public partial class MainViewModel : ObservableObject
         RememberJoinCode(code);
         try
         {
-            if (!Core.Tailscale.Installed)
+            // Only install when Tailscale's files really aren't here; a failing "tailscale status" doesn't count.
+            if (global::MCserver.Core.Tailscale.NeedsInstall(Core.Tailscale, global::MCserver.Core.Tailscale.IsInstalledOnDisk()))
             {
                 await GetTailscale();
                 Toast?.Invoke("Install Tailscale", "Click through its installer. MCserver joins your friend's network as soon as it's done.", "info");
                 Busy = true; ShowProgress = true; ProgressIndeterminate = true; ProgressText = "Waiting for Tailscale to install…";
                 try
                 {
-                    for (var i = 0; i < 300 && !(await global::MCserver.Core.Tailscale.QueryAsync()).status.Installed; i++)
+                    for (var i = 0; i < 300 && !global::MCserver.Core.Tailscale.IsInstalledOnDisk() && !(await global::MCserver.Core.Tailscale.QueryAsync()).status.Installed; i++)
                         await Task.Delay(2000);
                 }
                 finally { Busy = false; ShowProgress = false; ProgressIndeterminate = false; }
-                if (!(await global::MCserver.Core.Tailscale.QueryAsync()).status.Installed)
+                if (!global::MCserver.Core.Tailscale.IsInstalledOnDisk() && !(await global::MCserver.Core.Tailscale.QueryAsync()).status.Installed)
                 {
                     Toast?.Invoke("Tailscale isn't installed yet", "Install it, then copy your friend's message again and come back to MCserver.", "bad");
                     Core.Settings.SeenJoinCodes.Remove(TailscaleInvites.CodeId(code)); Core.Settings.Save();
@@ -1926,14 +1995,41 @@ public partial class MainViewModel : ObservableObject
                 }
             }
             Busy = true; ShowProgress = true; ProgressIndeterminate = true; ProgressText = "Joining your friend's network…";
-            (bool ok, string? error) r;
-            try { r = await global::MCserver.Core.Tailscale.JoinWithKeyAsync(code); }
+            global::MCserver.Core.Tailscale.JoinResult r;
+            try
+            {
+                // Get Tailscale running first, by itself: its service, then its app (no commands for anyone).
+                var facts = await Task.Run(() => global::MCserver.Core.Tailscale.Facts(Core.Tailscale));
+                if (facts.Service == "stopped")
+                {
+                    ProgressText = "Starting Tailscale…";
+                    await global::MCserver.Core.Tailscale.FixAsync(TsFix.StartService, Core.Tailscale, Deps.OpenUrl);
+                    for (var i = 0; i < 15 && global::MCserver.Core.Tailscale.ServiceState() != "running"; i++) await Task.Delay(1000);
+                }
+                if (!facts.AppRunning) await global::MCserver.Core.Tailscale.FixAsync(TsFix.StartApp, Core.Tailscale, Deps.OpenUrl);
+                ProgressText = "Joining your friend's network…";
+                r = await global::MCserver.Core.Tailscale.JoinAsync(code);
+                if (!r.Ok && r.NeedsAdmin)
+                {
+                    // Tailscale belongs to another Windows user or needs admin here: run just the join as admin.
+                    Toast?.Invoke("Windows asks first", "Tailscale on this PC only lets an admin switch networks. Choose Yes in the box Windows shows, and MCserver finishes joining.", "info");
+                    ProgressText = "Waiting for your OK in Windows' box…";
+                    r = await global::MCserver.Core.Tailscale.JoinElevatedAsync(code);
+                }
+            }
             finally { Busy = false; ShowProgress = false; ProgressIndeterminate = false; }
-            if (!r.ok) { Toast?.Invoke("Couldn't join", r.error ?? "", "bad"); return; }
+            if (!r.Ok)
+            {
+                Toast?.Invoke("Couldn't join", r.Error ?? "", "bad");
+                // Let the same code be tried again (pasting it, or the clipboard prompt).
+                Core.Settings.SeenJoinCodes.Remove(TailscaleInvites.CodeId(code)); Core.Settings.Save();
+                await Core.PollAsync(); Refresh();
+                return;
+            }
             await Core.PollAsync();
             Refresh();
             var net = Core.Tailscale.Tailnet;
-            Toast?.Invoke(net is null ? "You're on your friend's network" : $"You're on {net}'s network", "Your friends show up in Friends while their MCserver is open.", "good");
+            Toast?.Invoke(net is null ? "Connected to your friend's network ✓" : $"Connected to {net}'s network ✓", "Your friends appear here while their MCserver is open.", "good");
         }
         finally { _joining = false; }
     }
@@ -1957,11 +2053,12 @@ public partial class MainViewModel : ObservableObject
             return;
         }
         Deps.OpenUrl(link);
-        Toast?.Invoke("Accept the invite in your browser", Core.Tailscale.Installed
+        var needsInstall = global::MCserver.Core.Tailscale.NeedsInstall(Core.Tailscale, global::MCserver.Core.Tailscale.IsInstalledOnDisk());
+        Toast?.Invoke("Accept the invite in your browser", !needsInstall
             ? "Then sign in to Tailscale (its tray icon) with the same account. Your friend shows up here by themselves."
             : "Getting Tailscale for you now. When it's installed, sign in with the same account.", "info");
         JoinLink = "";
-        if (!Core.Tailscale.Installed) await GetTailscale();
+        if (needsInstall) await GetTailscale();
     }
 
     [RelayCommand]
