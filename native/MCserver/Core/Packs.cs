@@ -238,15 +238,7 @@ public static partial class Packs
     public static async Task<PackMeta> ChangeLoaderVersionAsync(InstalledPack pack, string version, Action<Progress> onProgress)
     {
         var meta = pack.Meta ?? throw new InvalidOperationException("That pack isn't fully installed.");
-        var mc = meta.McVersion!;
-        LaunchInfo launch = meta.Loader switch
-        {
-            "neoforge" => new LaunchInfo { Kind = "args", Base = await InstallNeoForgeAsync(mc, version, pack.Dir, onProgress, null) },
-            "forge" => new LaunchInfo { Kind = "args", Base = await InstallForgeAsync(mc, version, pack.Dir, onProgress, null) },
-            "fabric" => new LaunchInfo { Kind = "jar", Jar = Path.GetFileName(await DownloadFabricServerJarAsync(mc, version, pack.Dir)) },
-            "quilt" => new LaunchInfo { Kind = "jar", Jar = await InstallQuiltServerAsync(mc, version, pack.Dir, onProgress) },
-            _ => throw new InvalidOperationException("This pack's loader can't be changed here."),
-        };
+        var launch = await InstallLoaderAsync(meta.McVersion!, meta.Loader, version, pack.Dir, onProgress);
         meta.LoaderVersion = version;
         meta.Launch = launch;
         meta.ServerJar = launch.Kind == "jar" ? launch.Jar : null;
@@ -255,6 +247,16 @@ public static partial class Packs
         onProgress(new("done"));
         return meta;
     }
+
+    /// <summary>Install a loader's server into packDir, the same way imports and version switches do.</summary>
+    internal static async Task<LaunchInfo> InstallLoaderAsync(string mc, string? loader, string version, string packDir, Action<Progress> onProgress) => loader switch
+    {
+        "neoforge" => new LaunchInfo { Kind = "args", Base = await InstallNeoForgeAsync(mc, version, packDir, onProgress, null) },
+        "forge" => new LaunchInfo { Kind = "args", Base = await InstallForgeAsync(mc, version, packDir, onProgress, null) },
+        "fabric" => new LaunchInfo { Kind = "jar", Jar = Path.GetFileName(await DownloadFabricServerJarAsync(mc, version, packDir)) },
+        "quilt" => new LaunchInfo { Kind = "jar", Jar = await InstallQuiltServerAsync(mc, version, packDir, onProgress) },
+        _ => throw new InvalidOperationException("This pack's loader can't be changed here."),
+    };
 
     public static async Task<(string id, string number)?> LatestModrinthVersionAsync(PackMeta meta)
     {

@@ -71,6 +71,7 @@ public class FmApi
             {
                 "/v2/status" => (200, Status()),
                 "/v2/packs" => (200, await PacksAsync()),
+                "/v2/packs/new/options" => (200, await PackCreator.OptionsAsync(q.GetValueOrDefault("mc"), q.GetValueOrDefault("loader"))),
                 "/v2/mods" => (200, await ModsAsync(q.GetValueOrDefault("pack"))),
                 "/v2/versions" => (200, await VersionsAsync(q.GetValueOrDefault("pack"))),
                 "/v2/launchers" => (200, await LaunchersAsync(q.GetValueOrDefault("pack"))),
@@ -91,6 +92,7 @@ public class FmApi
             "/v2/packs/search" => await PackSearchAsync(b),
             "/v2/packs/install" => PackInstall(b),
             "/v2/packs/import" => PackImport(b),
+            "/v2/packs/create" => await PackCreateAsync(b),
             "/v2/packs/update" => PackUpdate(b),
             "/v2/packs/offer" => PackOffer(b),
             "/v2/packs/loader" => PackLoader(b),
@@ -263,7 +265,7 @@ public class FmApi
             {
                 ["slug"] = p.Slug, ["title"] = p.Title, ["mcVersion"] = m?.McVersion, ["loader"] = m?.Loader,
                 ["loaderName"] = Launchers.LoaderName(m?.Loader), ["loaderVersion"] = m?.LoaderVersion,
-                ["version"] = m?.VersionNumber, ["ready"] = p.Ready, ["mods"] = mods, ["icon"] = null,
+                ["version"] = m?.VersionNumber, ["ready"] = p.Ready, ["mods"] = mods, ["icon"] = PackCreator.IconDataUrl(p.Dir),
                 ["canUpdate"] = m?.ModrinthProject is not null, ["launcher"] = launcher,
                 ["running"] = core.Server.CurrentSlug == p.Slug,
                 // Who has it (Minecraft heads), and who is on it right now.
@@ -319,6 +321,38 @@ public class FmApi
         "serverzip" => Job("Importing a server pack", () => _vm.ImportServerPackCommand.ExecuteAsync(null)),
         _ => Fail("kind is mrpack or serverzip."),
     };
+
+    /// <summary>
+    /// { title, mcVersion, loader, loaderVersion|null, starter, icon: "data:image/png;base64,..."|null }
+    /// → { ok, job, slug } at once; the pack is made as a job (status.busy, lastError with the job id).
+    /// </summary>
+    async Task<JsonObject> PackCreateAsync(JsonObject b)
+    {
+        if (_job is not null) return Fail($"Busy: {_jobWhat}. Wait for it to finish.");
+        if (b["title"] is not null and not JsonValue) return Fail("title is text.");
+        byte[]? icon = null;
+        if (b["icon"] is { } iconNode)
+        {
+            icon = PackCreator.FromDataUrl(iconNode is JsonValue ? (string?)iconNode : null);
+            if (icon is null) return Fail("icon is a data:image/png;base64 or data:image/jpeg;base64 URL.");
+        }
+        NewPackRequest req;
+        try
+        {
+            req = new NewPackRequest((string?)b["title"], (string?)b["mcVersion"], (string?)b["loader"], (string?)b["loaderVersion"],
+                (bool?)b["starter"] ?? false, icon);
+        }
+        catch { return Fail("title, mcVersion, loader and loaderVersion are text; starter is true or false."); }
+        var (plan, error) = await PackCreator.CheckAsync(req);
+        if (plan is null) return Fail(error ?? "Couldn't make that pack.");
+        if (_job is not null) return Fail($"Busy: {_jobWhat}. Wait for it to finish.");
+        try { PackCreator.Reserve(plan); }
+        catch (Exception e) { return Fail(e.Message); }
+        var reply = Job($"Making {plan.Title}", () => _vm.CreatePackAsync(plan));
+        if ((bool?)reply["ok"] != true) { Deps.TryDeleteDir(Path.Combine(Paths.Packs, plan.Slug)); return reply; }
+        reply["slug"] = plan.Slug;
+        return reply;
+    }
 
     JsonObject PackUpdate(JsonObject b)
     {

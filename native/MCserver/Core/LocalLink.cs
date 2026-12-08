@@ -25,7 +25,7 @@ public record GameInvite(string Id, string From, string FromIp, string? PackSlug
 /// </summary>
 public class LocalLink
 {
-    public const int Port = 25583;
+    public static int Port { get; internal set; } = 25583;   // tests move it when a real MCserver holds it
 
     /// <summary>Does another MCserver already answer on this PC's link port? (A second copy, or one in another Windows session.)</summary>
     public static bool OtherMCserverRunning()
@@ -39,6 +39,8 @@ public class LocalLink
         catch { return false; }
     }
     const int MaxRequest = 32 * 1024;
+    /// <summary>POST /v2/packs/create carries the pack's icon (up to 512 KB, base64).</summary>
+    const int MaxCreateRequest = 1024 * 1024;
     static readonly TimeSpan InviteLifetime = TimeSpan.FromMinutes(15);
 
     readonly AppCore _core;
@@ -376,7 +378,8 @@ public class LocalLink
             if (colon > 0) headers[line[..colon].Trim().ToLowerInvariant()] = line[(colon + 1)..].Trim();
         }
         var len = headers.TryGetValue("content-length", out var cl) && int.TryParse(cl, out var l) ? l : 0;
-        if (len < 0 || len > MaxRequest) return (null, null, headers, "");
+        var maxBody = first[1].Split('?')[0] == "/v2/packs/create" ? MaxCreateRequest : MaxRequest;
+        if (len < 0 || len > maxBody) return (null, null, headers, "");
         while (buf.Count - headerEnd < len)
         {
             var n = await s.ReadAsync(one, ct);

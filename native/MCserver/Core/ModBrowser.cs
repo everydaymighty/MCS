@@ -222,7 +222,7 @@ public static class ModBrowser
         return new();
     }
 
-    static void WriteChanges(string packDir, Changes c) =>
+    internal static void WriteChanges(string packDir, Changes c) =>
         File.WriteAllText(System.IO.Path.Combine(packDir, ChangesFile), JsonSerializer.Serialize(c, Http.JsonOpts));
 
     static IEnumerable<JsonNode> MrpackFiles(string packDir)

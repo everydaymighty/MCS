@@ -120,6 +120,36 @@ if (args.Length >= 2 && args[0] == "makemono")
     return ok ? 0 : 1;
 }
 
+if (args.Length >= 2 && args[0] == "newpack")
+{
+    // Real end-to-end New pack: NeoForge 1.21.1 + the starter set, in the given data folder.
+    Paths.Data = args[1];
+    Paths.Packs = Path.Combine(args[1], "packs");
+    Directory.CreateDirectory(Paths.Packs);
+    var (plan, error) = await PackCreator.CheckAsync(new NewPackRequest(args.Length >= 3 ? args[2] : "New pack test", null, null, null, true, null));
+    if (plan is null) { Console.WriteLine("refused: " + error); return 1; }
+    Console.WriteLine($"plan: {plan.Slug} {plan.Loader} {plan.LoaderVersion} mc {plan.McVersion} starter {plan.Starter}");
+    PackCreator.Reserve(plan);
+    var meta = await PackCreator.CreateAsync(plan, p => { if (p.Pct is null or 100) Console.WriteLine($"  {p.Stage} {p.Detail}"); }, "Tester");
+    var pack = Packs.ListInstalled().First(p => p.Slug == plan.Slug);
+    Console.WriteLine($"listed: {pack.Title} ready={pack.Ready} source={meta.Source} modrinth={meta.ModrinthProject ?? "none"} launch={meta.Launch?.Kind}:{meta.Launch?.Base ?? meta.Launch?.Jar}");
+    var mods = ModBrowser.ListMods(pack);
+    await ModBrowser.DescribeAsync(pack, mods);
+    foreach (var m in mods) Console.WriteLine($"  {m.Path} -> {m.Title}{(m.ClientOnly ? " (client only)" : "")}");
+    Console.WriteLine($"mods: {mods.Count}, loaders: {string.Join(",", ModBrowser.LoadersFor(pack))}");
+    Console.WriteLine("last change: " + ModBrowser.ReadChanges(pack.Dir).LastChange);
+    Console.WriteLine("snapshots: " + History.ListModSnapshots(pack.Dir).Count);
+    Console.WriteLine("icon: " + (PackCreator.IconDataUrl(pack.Dir)?.Length ?? 0) + " chars");
+    var game = Path.Combine(tmp, "newpack-game");
+    await ClientPack.InstallIntoAsync(pack, game);
+    Console.WriteLine("client mods: " + string.Join(", ", Directory.GetFiles(Path.Combine(game, "mods")).Select(Path.GetFileName)));
+    Console.WriteLine("shared files: " + Directory.GetFiles(pack.Dir, "*", SearchOption.AllDirectories).Count(f => !PackSync.IsPersonal(Path.GetRelativePath(pack.Dir, f))));
+    var five = new[] { "Sinytra Connector", "Forgified Fabric API", "Sodium", "Iris", "Distant Horizons" };
+    var missing = five.Where(t => !mods.Any(m => m.Title.StartsWith(t))).ToList();
+    Console.WriteLine(missing.Count == 0 ? "all five starter mods in" : "MISSING: " + string.Join(", ", missing));
+    return missing.Count == 0 && mods.Count >= 5 && pack.Ready ? 0 : 1;
+}
+
 if (args.Length >= 1 && args[0] == "versions")
 {
     foreach (var (l, mc) in new[] { ("neoforge", "1.21.1"), ("fabric", "1.21.1"), ("forge", "1.20.1"), ("quilt", "1.20.1") })
@@ -409,7 +439,13 @@ Check("describe game", MinecraftClient.DescribeGame("Minecraft* 1.21.1 - Multipl
 // LocalLink v2 (FM): routed to the hook with the query parsed, same safety rules as v1.
 static bool LoopbackFree(int port) { try { var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port); l.Start(); l.Stop(); return true; } catch { return false; } }
 if (!LoopbackFree(LocalLink.Port))
-    Console.WriteLine($"SKIP LocalLink over loopback: port {LocalLink.Port} is in use (MCserver running?)");
+{
+    // A real MCserver holds the port: test on a spare one (the Host check follows the port).
+    Console.WriteLine($"note: port {LocalLink.Port} is in use (MCserver running?), testing LocalLink on 25683");
+    LocalLink.Port = 25683;
+}
+if (!LoopbackFree(LocalLink.Port))
+    Console.WriteLine($"SKIP LocalLink over loopback: port {LocalLink.Port} is in use");
 else
 {
     var core = new AppCore();
@@ -441,6 +477,18 @@ else
     Check("v2 bad json is 400", (await Send("POST", "/v2/settings", "{nope")).code == 400);
     var v1 = await Send("GET", "/v1/status?x=1", tag: false);
     Check("v1 status still answers", v1.code == 200 && (string?)v1.body?["app"] == "MCserver");
+    Check("v1 POST without the link header is still 403", (await Send("POST", "/v1/host", "{}", tag: false)).code == 403);
+    Check("v1 unknown route still 404", (await Send("POST", "/v1/nope", "{}")).code == 404);
+    Check("v1 host still answers (nobody hosting)", (await Send("POST", "/v1/host", "{}")) is { code: 200 } h1r && h1r.body?["ok"] is not null);
+
+    // New pack: create needs the link header like every POST; it may carry an icon (bigger body).
+    Check("v2 create without the link header is 403", (await Send("POST", "/v2/packs/create", "{\"title\":\"x\"}", tag: false)).code == 403);
+    var bigIcon = "data:image/png;base64," + new string('A', 600_000);
+    var cr = await Send("POST", "/v2/packs/create", $"{{\"title\":\"Big\",\"x\":\"y\",\"icon\":\"{bigIcon}\"}}");
+    Check("v2 create takes a body with a 512 KB icon", cr.code == 200 && (string?)cr.body?["p"] == "/v2/packs/create" && (string?)cr.body?["x"] == "y");
+    Check("other routes still refuse big bodies", Throws(() => Send("POST", "/v2/settings", $"{{\"x\":\"{bigIcon}\"}}").GetAwaiter().GetResult()));
+    var opt = await Send("GET", "/v2/packs/new/options?mc=1.21.1&loader=neoforge", tag: false);
+    Check("v2 options GET reaches the hook with its query", opt.code == 200 && (string?)opt.body?["p"] == "/v2/packs/new/options");
     LocalLink.V2 = null;
     Check("v2 without a hook is 404", (await Send("GET", "/v2/status", tag: false)).code == 404);
     link.Stop();
@@ -489,6 +537,83 @@ else
     Check("fm accent same as text falls back to green", parts.ElementAtOrDefault(2) == "True");
     Check("match FM off goes back to MCserver's look", parts.ElementAtOrDefault(3) == "True");
     if (themeResult?.StartsWith("error") == true) Console.WriteLine("  " + themeResult);
+}
+
+// New pack
+{
+    var o = await PackCreator.OptionsAsync(null, null);
+    Check("new pack options: ok", (bool?)o["ok"] == true);
+    Check("new pack options: defaults 1.21.1 / neoforge / 21.1.268", (string?)o["defaultMc"] == "1.21.1" && (string?)o["defaultLoader"] == "neoforge" && (string?)o["defaultLoaderVersion"] == "21.1.268");
+    Check("new pack options: 1.21.1 listed", o["mcVersions"]!.AsArray().Any(v => (string?)v == "1.21.1"));
+    Check("new pack options: four loaders", string.Join(",", o["loaders"]!.AsArray().Select(l => (string?)l!["id"])) == "neoforge,fabric,forge,quilt");
+    Check("new pack options: starter set offered on NeoForge 1.21.1", (bool?)o["starterAvailable"] == true
+        && string.Join(",", o["starter"]!.AsArray().Select(x => (string?)x!["title"])) == "Sinytra Connector,Sodium,Iris,Distant Horizons"
+        && o["starter"]!.AsArray().All(x => ((string?)x!["id"])?.Length == 8));
+    Check("new pack options: 21.1.268 in the list", o["loaderVersions"]!.AsArray().Any(v => (string?)v == "21.1.268"));
+    var of = await PackCreator.OptionsAsync("1.21.1", "fabric");
+    Check("new pack options: no starter set on Fabric", (bool?)of["starterAvailable"] == false && (string?)of["loader"] == "fabric");
+    Check("new pack options: unknown loader refused", (bool?)(await PackCreator.OptionsAsync("1.21.1", "rift"))["ok"] == false);
+    Check("new pack options: unknown version refused", (bool?)(await PackCreator.OptionsAsync("9.99.9", null))["ok"] == false);
+
+    NewPackRequest R(string? title, string? mc = "1.21.1", string? loader = "neoforge", string? lv = null, bool starter = true, byte[]? icon = null) => new(title, mc, loader, lv, starter, icon);
+    Check("new pack: empty title refused", (await PackCreator.CheckAsync(R(""))).error is { } e1 && e1.Contains("name"));
+    Check("new pack: blank title refused", (await PackCreator.CheckAsync(R("   "))).plan is null);
+    Check("new pack: no title refused", (await PackCreator.CheckAsync(R(null))).plan is null);
+    Check("new pack: too long title refused", (await PackCreator.CheckAsync(R(new string('a', 80)))).plan is null);
+    Check("new pack: control characters refused", (await PackCreator.CheckAsync(R("bad\u0001name"))).plan is null);
+
+    var fd = Path.Combine(Paths.Packs, "friday-builds");
+    Directory.CreateDirectory(fd);
+    Packs.WriteMeta(fd, new PackMeta { Slug = "friday-builds", Title = "Friday Builds", McVersion = "1.21.1", Loader = "neoforge", LoaderVersion = "21.1.268" });
+    Check("new pack: duplicate title refused (any case)", (await PackCreator.CheckAsync(R("friday  BUILDS"))).error is { } e2 && e2.Contains("already"));
+    var (plan, err) = await PackCreator.CheckAsync(R("Friday Builds!"));
+    Check("new pack: slug made unique", plan?.Slug == "friday-builds-2");
+    Check("new pack: defaults filled in", plan is { McVersion: "1.21.1", Loader: "neoforge", LoaderVersion: "21.1.268", Starter: true });
+    Check("new pack: letter icon is a 128px PNG", plan is not null && PngSize(plan.IconPng) == (128, 128));
+    var (evil, _) = await PackCreator.CheckAsync(R("../../Windows/System32"));
+    Check("new pack: slug made safe", evil is not null && SafePath.IsSafeSlug(evil.Slug) && evil.Slug == "windows-system32");
+    Check("new pack: odd title gets a fallback slug", PackCreator.UniqueSlug("✨✨") == "custom-pack");
+    Check("new pack: unknown loader refused", (await PackCreator.CheckAsync(R("Loader test", loader: "rift"))).plan is null);
+    Check("new pack: unknown loader version refused", (await PackCreator.CheckAsync(R("Loader test", lv: "99.9.9"))).plan is null);
+    Check("new pack: unsafe loader version refused", (await PackCreator.CheckAsync(R("Loader test", lv: "../x"))).plan is null);
+    Check("new pack: unknown Minecraft refused", (await PackCreator.CheckAsync(R("Loader test", mc: "1.99.9"))).plan is null);
+    Check("new pack: starter only on NeoForge 1.21.1", (await PackCreator.CheckAsync(R("Fabric test", loader: "fabric"))).plan is { Starter: false, Loader: "fabric" } fp && fp.LoaderVersion.Length > 0);
+    Check("new pack: starter off when asked", (await PackCreator.CheckAsync(R("Plain", starter: false))).plan is { Starter: false });
+
+    Check("new pack: bad icon refused", (await PackCreator.CheckAsync(R("Icon test", icon: new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 }))).error is { } e3 && e3.Contains("PNG"));
+    var fakePng = new byte[600 * 1024]; fakePng[0] = 0x89; fakePng[1] = 0x50; fakePng[2] = 0x4E; fakePng[3] = 0x47;
+    Check("new pack: icon over 512 KB refused", (await PackCreator.CheckAsync(R("Icon test", icon: fakePng))).error is { } e4 && e4.Contains("512"));
+    var brokenPng = new byte[100]; brokenPng[0] = 0x89; brokenPng[1] = 0x50; brokenPng[2] = 0x4E; brokenPng[3] = 0x47;
+    Check("new pack: broken PNG refused", (await PackCreator.CheckAsync(R("Icon test", icon: brokenPng))).plan is null);
+    var wide = MakeTestPng(300, 200);
+    var (ip, _) = await PackCreator.CheckAsync(R("Icon test", icon: wide));
+    Check("new pack: icon cut square and scaled to 128", ip is not null && PngSize(ip.IconPng) == (128, 128));
+    var url = "data:image/png;base64," + Convert.ToBase64String(wide);
+    Check("new pack: data URL read", PackCreator.FromDataUrl(url)?.Length == wide.Length && PackCreator.FromDataUrl("data:image/jpeg;base64,/9j/") is { Length: 3 });
+    Check("new pack: other data URLs refused", PackCreator.FromDataUrl("data:text/html;base64,PGI+") is null && PackCreator.FromDataUrl("https://x/y.png") is null && PackCreator.FromDataUrl(null) is null);
+
+    PackCreator.Reserve(ip!);
+    Check("new pack: slug reserved", Directory.Exists(Path.Combine(Paths.Packs, ip!.Slug)) && PackCreator.UniqueSlug("Icon test") == "icon-test-2");
+    Check("new pack: reserving twice refused", Throws(() => PackCreator.Reserve(ip!)));
+    File.WriteAllBytes(Path.Combine(Paths.Packs, ip!.Slug, PackCreator.IconFile), ip.IconPng);
+    Check("new pack: icon as a data URL for FM", PackCreator.IconDataUrl(Path.Combine(Paths.Packs, ip.Slug)) is { } du && du.StartsWith("data:image/png;base64,"));
+    Check("new pack: icon travels with the pack", !PackSync.IsPersonal(PackCreator.IconFile));
+    Check("no icon, no data URL", PackCreator.IconDataUrl(fd) is null);
+}
+
+static (int w, int h) PngSize(byte[] png) =>
+    png.Length > 24 && png[0] == 0x89 ? ((png[16] << 24) | (png[17] << 16) | (png[18] << 8) | png[19], (png[20] << 24) | (png[21] << 16) | (png[22] << 8) | png[23]) : (0, 0);
+
+static byte[] MakeTestPng(int w, int h)
+{
+    var px = new byte[w * h * 4];
+    for (int i = 0; i < px.Length; i += 4) { px[i] = 200; px[i + 1] = 80; px[i + 2] = 40; px[i + 3] = 255; }
+    var bmp = System.Windows.Media.Imaging.BitmapSource.Create(w, h, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, px, w * 4);
+    var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+    enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+    using var ms = new MemoryStream();
+    enc.Save(ms);
+    return ms.ToArray();
 }
 
 // History: world backups (last 5 kept, restore keeps an undo) and mod rollback.

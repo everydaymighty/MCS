@@ -32,6 +32,33 @@ public partial class PackVm : ObservableObject
     public string Mc => Pack.Meta?.McVersion is { } v ? $"Minecraft {v}" : "";
     public string Version => Pack.Meta?.VersionNumber is { } v ? $"v{v}" : Pack.Meta?.Revision is { } r && r > DateTimeOffset.MinValue ? $"Updated {r.LocalDateTime:MMM d, h:mm tt}" : "";
     public bool FromModrinth => Pack.Meta?.ModrinthProject is not null;
+    /// <summary>The pack's own icon (icon.png, e.g. from New pack), or null for the cube.</summary>
+    public ImageSource? IconImage { get; } 
+    public bool HasIcon => IconImage is not null;
+
+    public PackVm() { }
+    public PackVm(InstalledPack pack)
+    {
+        Pack = pack;
+        IconImage = LoadIcon(Path.Combine(pack.Dir, PackCreator.IconFile));
+    }
+
+    static ImageSource? LoadIcon(string file)
+    {
+        try
+        {
+            if (!File.Exists(file) || new FileInfo(file).Length > PackCreator.MaxIconBytes) return null;
+            var bmp = new System.Windows.Media.Imaging.BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;   // don't keep the file open
+            bmp.UriSource = new Uri(file);
+            bmp.DecodePixelWidth = 80;
+            bmp.EndInit();
+            bmp.Freeze();
+            return bmp;
+        }
+        catch { return null; }
+    }
     [ObservableProperty] bool _updating;
     public bool Ready => Pack.Ready;
     [ObservableProperty] bool _isRunning;
@@ -642,7 +669,7 @@ public partial class MainViewModel : ObservableObject
     {
         var keep = SelectedPack?.Pack.Slug ?? Core.Settings.LastPack;
         Packs.Clear();
-        foreach (var p in MCserver.Core.Packs.ListInstalled()) Packs.Add(new PackVm { Pack = p });
+        foreach (var p in MCserver.Core.Packs.ListInstalled()) Packs.Add(new PackVm(p));
         SelectedPack = Packs.FirstOrDefault(p => p.Pack.Slug == keep && p.Ready) ?? Packs.FirstOrDefault(p => p.Ready);
         HasPacks = Packs.Count > 0;
         LauncherPack = Packs.FirstOrDefault(p => p.Pack.Slug == LauncherPack?.Pack.Slug && p.Ready) ?? SelectedPack;
@@ -775,6 +802,144 @@ public partial class MainViewModel : ObservableObject
         if (Core.Server.CurrentSlug == pack.Slug) { Toast?.Invoke("Stop the server first", "You can't change a pack's version while you're hosting it.", "bad"); return; }
         await SnapshotAsync(pack, $"before {Launchers.LoaderName(pack.Meta.Loader)} {v}");
         await RunInstall($"{Launchers.LoaderName(pack.Meta.Loader)} {v}", p => MCserver.Core.Packs.ChangeLoaderVersionAsync(pack, v, p));
+    }
+
+    // ------------------------------------------------------------------ new pack
+
+    public record LoaderChoice(string Id, string Name);
+    public ObservableCollection<string> NewPackMcVersions { get; } = new();
+    public List<LoaderChoice> NewPackLoaders { get; } = PackCreator.Loaders.Select(l => new LoaderChoice(l.Id, l.Name)).ToList();
+    public ObservableCollection<string> NewPackLoaderVersions { get; } = new();
+    public string NewPackStarterText { get; } = $"Start with {string.Join(", ", PackCreator.Starter.Take(PackCreator.Starter.Length - 1).Select(s => s.Title))} and {PackCreator.Starter[^1].Title}";
+    [ObservableProperty] string _newPackName = "";
+    [ObservableProperty] string? _newPackMc;
+    [ObservableProperty] LoaderChoice? _newPackLoader;
+    [ObservableProperty] string? _newPackLoaderVersion;
+    [ObservableProperty] bool _newPackStarter = true;
+    [ObservableProperty] bool _newPackStarterVisible;
+    [ObservableProperty] bool _newPackLoadingVersions;
+    [ObservableProperty] bool _newPackCreating;
+    [ObservableProperty] string _newPackIconLabel = "None: the pack gets its first letter";
+    [ObservableProperty] ImageSource? _newPackIconPreview;
+    [ObservableProperty] bool _newPackHasIcon;
+    byte[]? _newPackIcon;
+    int _newPackVersionsSeq;
+    public event Action? ShowNewPackDialog;
+    public event Action? CloseNewPackDialog;
+
+    [RelayCommand]
+    async Task OpenNewPack()
+    {
+        NewPackName = "";
+        ClearNewPackIcon();
+        NewPackStarter = true;
+        ShowNewPackDialog?.Invoke();
+        if (NewPackMcVersions.Count <= 1)
+        {
+            var mcs = await PackCreator.McVersionsAsync();
+            NewPackMcVersions.Clear();
+            foreach (var v in mcs) NewPackMcVersions.Add(v);
+        }
+        var changed = NewPackLoader != NewPackLoaders[0] || NewPackMc != PackCreator.DefaultMc;
+        NewPackLoader = NewPackLoaders[0];
+        NewPackMc = PackCreator.DefaultMc;
+        if (!changed) await LoadNewPackVersionsAsync();
+    }
+
+    partial void OnNewPackMcChanged(string? value) => _ = LoadNewPackVersionsAsync();
+    partial void OnNewPackLoaderChanged(LoaderChoice? value) => _ = LoadNewPackVersionsAsync();
+
+    async Task LoadNewPackVersionsAsync()
+    {
+        var mc = NewPackMc; var loader = NewPackLoader?.Id;
+        NewPackStarterVisible = PackCreator.StarterFits(mc, loader);
+        if (mc is null || loader is null) return;
+        var seq = ++_newPackVersionsSeq;
+        NewPackLoadingVersions = true;
+        NewPackLoaderVersions.Clear();
+        NewPackLoaderVersion = null;
+        try
+        {
+            var list = await PackCreator.LoaderVersionsAsync(mc, loader);
+            if (seq != _newPackVersionsSeq) return;
+            foreach (var v in list) NewPackLoaderVersions.Add(v);
+            NewPackLoaderVersion = PackCreator.DefaultLoaderVersion(mc, loader, list);
+        }
+        finally { if (seq == _newPackVersionsSeq) NewPackLoadingVersions = false; }
+    }
+
+    [RelayCommand]
+    void ChooseNewPackIcon()
+    {
+        var dlg = new OpenFileDialog { Title = "Pick an image for the pack", Filter = "Images (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg" };
+        if (FmApi.ShowInFront(dlg) != true) return;
+        try
+        {
+            var raw = File.ReadAllBytes(dlg.FileName);
+            var png = PackCreator.MakeIcon(raw);
+            _newPackIcon = raw;
+            var bmp = new System.Windows.Media.Imaging.BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            bmp.StreamSource = new MemoryStream(png);
+            bmp.EndInit();
+            bmp.Freeze();
+            NewPackIconPreview = bmp;
+            NewPackHasIcon = true;
+            NewPackIconLabel = Path.GetFileName(dlg.FileName);
+        }
+        catch (Exception e) { Toast?.Invoke("Can't use that image", e.Message, "bad"); }
+    }
+
+    [RelayCommand]
+    void ClearNewPackIcon()
+    {
+        _newPackIcon = null;
+        NewPackIconPreview = null;
+        NewPackHasIcon = false;
+        NewPackIconLabel = "None: the pack gets its first letter";
+    }
+
+    [RelayCommand]
+    async Task CreateNewPack()
+    {
+        if (NewPackCreating) return;
+        NewPackCreating = true;
+        try
+        {
+            var (plan, error) = await PackCreator.CheckAsync(new NewPackRequest(NewPackName, NewPackMc, NewPackLoader?.Id, NewPackLoaderVersion,
+                NewPackStarter && NewPackStarterVisible, _newPackIcon));
+            if (plan is null) { Toast?.Invoke("Can't make that pack", error ?? "", "bad"); return; }
+            try { PackCreator.Reserve(plan); }
+            catch (Exception e) { Toast?.Invoke("Can't make that pack", e.Message, "bad"); return; }
+            CloseNewPackDialog?.Invoke();
+            await CreatePackAsync(plan);
+        }
+        finally { NewPackCreating = false; }
+    }
+
+    /// <summary>Make the pack (the window's Create, or FM's /v2/packs/create), then open it on the Mods tab.</summary>
+    public async Task CreatePackAsync(NewPackPlan plan)
+    {
+        ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Making {plan.Title}…";
+        try
+        {
+            var who = MyName.Length > 0 ? MyName : null;
+            await Task.Run(() => PackCreator.CreateAsync(plan, p => _ui(() => OnInstallProgress(p.Stage == "done" ? p with { Stage = "made" } : p)), who));
+            Toast?.Invoke("Pack made", $"{plan.Title} ({PackCreator.LoaderName(plan.Loader)} {plan.LoaderVersion}, Minecraft {plan.McVersion}). Add mods here; your friends get them too.", "good");
+        }
+        catch (Exception e) { Toast?.Invoke("Couldn't make the pack", e.Message, "bad"); }
+        finally
+        {
+            ShowProgress = false;
+            RefreshPacks(); Refresh();
+            if (Packs.FirstOrDefault(p => p.Pack.Slug == plan.Slug && p.Ready) is { } made)
+            {
+                SelectedPack = made;
+                ModsPack = made;
+                ShowModsTab?.Invoke();
+            }
+        }
     }
 
     // ------------------------------------------------------------------ mods
@@ -1626,6 +1791,7 @@ public partial class MainViewModel : ObservableObject
             "loader" => p.Detail is { } d ? char.ToUpper(d[0]) + d[1..] : "Setting up the mod loader",
             "java" => p.Detail ?? "Getting Java",
             "done" => "Installed",
+            "made" => "Pack made",
             _ => p.Stage,
         };
         ProgressText = label;

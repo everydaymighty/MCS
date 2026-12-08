@@ -77,6 +77,12 @@ public partial class MainWindow : FluentWindow
             SetUpAnimations();
             _vm.ShowVersionDialog += () => VersionOverlay.Visibility = Visibility.Visible;
             _vm.ShowHistoryDialog += () => HistoryOverlay.Visibility = Visibility.Visible;
+            _vm.ShowNewPackDialog += () =>
+            {
+                NewPackOverlay.Visibility = Visibility.Visible;
+                Dispatcher.BeginInvoke(() => NewPackNameBox.Focus(), System.Windows.Threading.DispatcherPriority.Input);
+            };
+            _vm.CloseNewPackDialog += () => NewPackOverlay.Visibility = Visibility.Collapsed;
             _vm.QuitForUpdate += () => QuitApp(true);
             if (Array.IndexOf(args, "--updated") >= 0) ShowToast("Updated", $"You're on the newest MCserver ({_vm.Version}).", "good");
             await _vm.InitAsync();
@@ -94,6 +100,7 @@ public partial class MainWindow : FluentWindow
                 if (args[show + 1] == "friend") AddFriend_Click(this, new RoutedEventArgs());
                 if (args[show + 1] == "launchers") Tabs.SelectedIndex = 2;
                 if (args[show + 1] == "mods") Tabs.SelectedIndex = 1;
+                if (args[show + 1] == "newpack") await _vm.OpenNewPackCommand.ExecuteAsync(null);
                 if (args[show + 1] == "history" && _vm.Packs.FirstOrDefault() is { } hp) _vm.OpenHistoryCommand.Execute(hp);
             }
             if (_snapshotPath is not null) await SnapshotAndExit(_snapshotPath);
@@ -251,7 +258,7 @@ public partial class MainWindow : FluentWindow
             if (e.OriginalSource != Tabs || Tabs.SelectedItem is not TabItem { Content: FrameworkElement content }) return;
             Enter(content, 10);
         };
-        foreach (var overlay in new FrameworkElement[] { HelpOverlay, SettingsOverlay, FriendOverlay, VersionOverlay, HistoryOverlay })
+        foreach (var overlay in new FrameworkElement[] { HelpOverlay, SettingsOverlay, FriendOverlay, VersionOverlay, HistoryOverlay, NewPackOverlay })
             overlay.IsVisibleChanged += (s, e) =>
             {
                 if (e.NewValue is not true) return;
@@ -269,6 +276,12 @@ public partial class MainWindow : FluentWindow
 
     void VersionClose_Click(object sender, RoutedEventArgs e) => VersionOverlay.Visibility = Visibility.Collapsed;
     void HistoryClose_Click(object sender, RoutedEventArgs e) => HistoryOverlay.Visibility = Visibility.Collapsed;
+    void NewPackClose_Click(object sender, RoutedEventArgs e) => NewPackOverlay.Visibility = Visibility.Collapsed;
+
+    void NewPackName_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) _vm.CreateNewPackCommand.Execute(null);
+    }
 
     void FindPack_Click(object sender, RoutedEventArgs e)
     {
