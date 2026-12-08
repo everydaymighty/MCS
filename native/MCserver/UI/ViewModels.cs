@@ -452,6 +452,15 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     static void OpenTailscaleAdmin() => Deps.OpenUrl("https://login.tailscale.com/admin/machines");
 
+    /// <summary>The host's pack has BlueMap and its map answers: show the Live map button.</summary>
+    [ObservableProperty] bool _hasMap;
+
+    [RelayCommand]
+    void OpenMap()
+    {
+        if (Core.OpenMap() is { } why) Toast?.Invoke("No live map", why, "info");
+    }
+
     [RelayCommand]
     void CopyMyIp()
     {
@@ -575,6 +584,7 @@ public partial class MainViewModel : ObservableObject
             : "Nobody is hosting";
         PlayLabel = Hero is HeroState.Hosting or HeroState.FriendHosting ? "Play and join" : "Play";
         PlayersLine = Core.HostPlayers.Count > 0 ? "On the server: " + string.Join(", ", Core.HostPlayers) : "";
+        HasMap = Core.CurrentMap() is { } map && (bool?)map["ready"] == true;
 
         // me
         if (lh is not null) { MyStatus = $"Hosting {Core.HostPackTitle}"; MyStatusBrush = Palette.Hosting; }

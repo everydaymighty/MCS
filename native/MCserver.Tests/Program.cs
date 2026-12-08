@@ -2,6 +2,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
+using System.Text.Json.Nodes;
 using MCserver.Core;
 
 // Small self-checking test runner for the engine (no test framework needed).
@@ -1096,6 +1097,147 @@ static byte[] MakeTestPng(int w, int h)
         Check("fake cli: used code says so", (await Tailscale.JoinAsync(code)) is { Ok: false, NeedsAdmin: false, Error: { } er } && er.Contains("already used"));
     }
     finally { Tailscale.CliOverride = null; Tailscale.JoinWaitSeconds = 30; }
+}
+
+// 0.9.8: BlueMap set up by itself for the host.
+{
+    var d = Path.Combine(tmp, "bm-pack");
+    Directory.CreateDirectory(Path.Combine(d, "mods"));
+    Check("bluemap: not there", !BlueMap.IsInstalled(d));
+    File.WriteAllText(Path.Combine(d, "mods", "BlueMap-5.7-neoforge.jar"), "jar");
+    Check("bluemap: found by its jar", BlueMap.IsInstalled(d));
+    var core = Path.Combine(d, "config", "bluemap", "core.conf");
+    Check("bluemap: core.conf made when missing", BlueMap.AcceptDownload(d) is not null && File.ReadAllText(core).Contains("accept-download: true"));
+    Check("bluemap: nothing to do when it's on", BlueMap.AcceptDownload(d) is null);
+    var original = "# BlueMap core\r\n# By changing this to true you accept Mojang's EULA\r\naccept-download: false\r\nrender-thread-count: 1\r\n";
+    File.WriteAllText(core, original);
+    BlueMap.AcceptDownload(d);
+    var after = File.ReadAllText(core);
+    Check("bluemap: false switched to true, the rest kept", after.Contains("accept-download: true\r\n") && !after.Contains("accept-download: false") && after.Contains("render-thread-count: 1") && after.Contains("# BlueMap core"));
+    Check("bluemap: original kept as a backup", File.ReadAllText(core + BlueMap.BackupSuffix) == original);
+    File.WriteAllText(core, "render-thread-count: 2\n");
+    BlueMap.AcceptDownload(d);
+    Check("bluemap: key added when missing", File.ReadAllText(core) == "render-thread-count: 2\naccept-download: true\n");
+    Check("bluemap: backup never overwritten", File.ReadAllText(core + BlueMap.BackupSuffix) == original);
+    Check("bluemap: port defaults to 8100", BlueMap.ReadPort(d) == 8100);
+    var web = Path.Combine(d, "config", "bluemap", "webserver.conf");
+    File.WriteAllText(web, "enabled: true\n# port: 9000\nwebroot: \"bluemap/web\"\nport: 8123\n");
+    Check("bluemap: port read from webserver.conf", BlueMap.ReadPort(d) == 8123);
+    File.WriteAllText(web, "port: 99999\n");
+    Check("bluemap: silly port ignored", BlueMap.ReadPort(d) == 8100);
+    Check("bluemap: firewall rule only for Tailscale", BlueMap.RuleArgs(8100).Contains("localport=8100") && BlueMap.RuleArgs(8100).Contains("remoteip=100.64.0.0/10,fd7a:115c:a1e0::/48"));
+}
+
+// 0.9.8: shared waypoints, kept in the world folder.
+{
+    var d = Path.Combine(Paths.Packs, "wp");
+    Directory.CreateDirectory(Path.Combine(d, "mods"));
+    File.WriteAllText(Path.Combine(d, "pack-meta.json"), System.Text.Json.JsonSerializer.Serialize(
+        new PackMeta { Slug = "wp", Title = "Waypoint Pack", McVersion = "1.21.1", Loader = "neoforge", LoaderVersion = "21.1.77", InstalledAt = "2026-01-01T00:00:00Z" }, Http.JsonOpts));
+    JsonObject O(string json) => JsonNode.Parse(json)!.AsObject();
+    var (w1, rev1, e1) = Waypoints.Add(d, O("{\"name\":\" Base \",\"x\":10.7,\"y\":64,\"z\":-20.2}"), "Steve");
+    Check("waypoints: added with defaults", e1 is null && w1 is { Name: "Base", X: 10, Y: 64, Z: -21, Dimension: "minecraft:overworld", Author: "Steve" } && w1.Color.StartsWith('#') && w1.CreatedAt > 0 && rev1 == 1);
+    Check("waypoints: kept in the world folder", File.Exists(Path.Combine(d, "world", Waypoints.FileName)));
+    var (w2, rev2, _) = Waypoints.Add(d, O("{\"name\":\"Nether hub\",\"x\":1,\"y\":70,\"z\":2,\"dimension\":\"minecraft:the_nether\",\"color\":\"#00FF00\"}"), "not a name!");
+    Check("waypoints: dimension, colour, bad author dropped", w2 is { Dimension: "minecraft:the_nether", Color: "#00ff00", Author: null } && rev2 == 2);
+    string? Err(string json) => Waypoints.Parse(O(json), null).error;
+    Check("waypoints: no name refused", Err("{\"x\":1,\"y\":1,\"z\":1}") is not null && Err("{\"name\":\"  \",\"x\":1,\"y\":1,\"z\":1}") is not null);
+    Check("waypoints: text coordinates refused", Err("{\"name\":\"a\",\"x\":\"1\",\"y\":1,\"z\":1}") is not null);
+    Check("waypoints: outside the world refused", Err("{\"name\":\"a\",\"x\":40000000,\"y\":1,\"z\":1}") is not null && Err("{\"name\":\"a\",\"x\":1,\"y\":9000,\"z\":1}") is not null);
+    Check("waypoints: odd dimension and colour refused", Err("{\"name\":\"a\",\"x\":1,\"y\":1,\"z\":1,\"dimension\":\"../x\"}") is not null && Err("{\"name\":\"a\",\"x\":1,\"y\":1,\"z\":1,\"color\":\"red\"}") is not null);
+    Check("waypoints: long name refused", Err("{\"name\":\"" + new string('a', 33) + "\",\"x\":1,\"y\":1,\"z\":1}") is not null);
+    var (list, rev) = Waypoints.Load(d);
+    Check("waypoints: load", list.Count == 2 && rev == 2 && list[0].Id == w1!.Id);
+    Check("waypoints: remove", Waypoints.Remove(d, w1!.Id) is (true, 3) && Waypoints.Load(d).list.Single().Id == w2!.Id);
+    Check("waypoints: remove unknown", Waypoints.Remove(d, "nope") is (false, 3) && !Waypoints.Remove(d, null).removed);
+    var dirty = JsonNode.Parse("[{\"id\":\"ok1\",\"name\":\"A\",\"x\":1,\"y\":2,\"z\":3,\"dimension\":\"minecraft:overworld\",\"color\":\"#112233\",\"author\":\"Bob\",\"createdAt\":5},{\"id\":\"../x\",\"name\":\"B\",\"x\":1,\"y\":2,\"z\":3},{\"id\":\"ok2\",\"name\":\"C\",\"x\":\"no\",\"y\":2,\"z\":3},5]");
+    var clean = Waypoints.FromJson(dirty);
+    Check("waypoints: a friend's list is checked again", clean.Count == 1 && clean[0] is { Id: "ok1", Author: "Bob", CreatedAt: 5 });
+
+    // The host answers friends' WAYPOINTS messages for the pack it hosts, if that pack is shared with them.
+    var host = new AppCore();
+    JsonObject Msg(string op, string slug, string ip, JsonObject? wp = null) => new()
+    {
+        ["type"] = "WAYPOINTS", ["op"] = op, ["packSlug"] = slug, ["remoteIp"] = ip, ["author"] = "Logan", ["waypoint"] = wp,
+    };
+    Check("waypoints msg: other types passed on", host.HandleWaypointsMessage(new() { ["type"] = "INVITE" }) is null);
+    var notHosting = host.HandleWaypointsMessage(Msg("list", "wp", "100.90.1.3"))!;
+    Check("waypoints msg: refused when not hosting", (string?)notHosting["type"] == "WAYPOINTS_RESP" && (bool?)notHosting["ok"] == false);
+    host.Handoff.SetLocalHost("wp");
+    var added = host.HandleWaypointsMessage(Msg("add", "wp", "100.90.1.3", O("{\"name\":\"Village\",\"x\":100,\"y\":70,\"z\":200}")))!;
+    Check("waypoints msg: friend adds on the host", (bool?)added["ok"] == true && (string?)added["waypoint"]?["author"] == "Logan" && added["waypoints"]!.AsArray().Count == 2 && (long?)added["rev"] == 4);
+    Check("waypoints msg: wrong pack refused", (bool?)host.HandleWaypointsMessage(Msg("list", "secret", "100.90.1.3"))!["ok"] == false);
+    PackSharing.Set(host.Settings, "wp", false, new[] { new ShareTarget { Name = "logan-pc", Ip = "100.90.1.2" } });
+    Check("waypoints msg: pack not shared with the asker refused", (bool?)host.HandleWaypointsMessage(Msg("list", "wp", "100.90.1.3"))!["ok"] == false);
+    Check("waypoints msg: shared friend allowed", (bool?)host.HandleWaypointsMessage(Msg("list", "wp", "100.90.1.2"))!["ok"] == true);
+    var pres = host.BuildPresence("100.90.1.2");
+    Check("presence: host says the waypoints' rev", (long?)pres["hosting"]?["waypointsRev"] == 4 && pres["hosting"]?["map"] is null);
+    Check("presence: private pack's rev hidden from others", host.BuildPresence("100.90.1.3")["hosting"]?["waypointsRev"] is null);
+    PackSharing.Set(host.Settings, "wp", true, Array.Empty<ShareTarget>());
+
+    // Locally (FM's /v2/waypoints): mine when hosting, refused for another pack while hosting.
+    var mine = await host.WaypointsAsync(null, "list");
+    Check("waypoints api: the hosted world", (bool?)mine["ok"] == true && (string?)mine["source"] == "here" && (string?)mine["pack"] == "wp" && mine["waypoints"]!.AsArray().Count == 2);
+    var other = await host.WaypointsAsync("secret", "add", O("{\"name\":\"x\",\"x\":1,\"y\":1,\"z\":1}"));
+    Check("waypoints api: another pack waits for its turn", (bool?)other["ok"] == false);
+    var bad = await host.WaypointsAsync(null, "add", O("{\"name\":\"x\"}"));
+    Check("waypoints api: bad waypoint says why", (bool?)bad["ok"] == false && ((string?)bad["error"] ?? "").Contains("number"));
+    var gone = await host.WaypointsAsync(null, "remove", id: (string?)added["waypoint"]?["id"]);
+    Check("waypoints api: remove", (bool?)gone["ok"] == true && gone["waypoints"]!.AsArray().Count == 1);
+    host.Handoff.ReleaseLocal();
+    var saved = await host.WaypointsAsync("wp", "list");
+    Check("waypoints api: nobody hosting reads the saved copy", (bool?)saved["ok"] == true && (string?)saved["source"] == "saved");
+    Check("waypoints api: nobody hosting needs a pack", (bool?)(await host.WaypointsAsync(null, "list"))["ok"] == false);
+    Check("waypoints api: bad slug refused", (bool?)(await host.WaypointsAsync("../x", "list"))["ok"] == false);
+
+    // A friend's MCserver asks the host over the coordination port (a stand-in listener here, as a real MCserver may hold 25580).
+    host.Handoff.SetLocalHost("wp");
+    var fake = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+    fake.Start();
+    AppCore.PeerPort = ((IPEndPoint)fake.LocalEndpoint).Port;
+    var serving = Task.Run(async () =>
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            using var c = await fake.AcceptTcpClientAsync();
+            var st = c.GetStream();
+            var line = await Handoff.ReadLineAsync(st, 64 * 1024, TimeSpan.FromSeconds(5));
+            var msg = JsonNode.Parse(line!)!.AsObject();
+            msg["remoteIp"] = "127.0.0.1";
+            var reply = host.HandleWaypointsMessage(msg) ?? new JsonObject { ["type"] = "ERROR" };
+            await st.WriteAsync(System.Text.Encoding.UTF8.GetBytes(reply.ToJsonString() + "\n"));
+        }
+    });
+    var friend = new AppCore();
+    friend.Handoff.MarkRemoteHost("127.0.0.1", "host-pc", "wp");
+    var viaHost = await friend.WaypointsAsync(null, "add", O("{\"name\":\"Friend's base\",\"x\":5,\"y\":60,\"z\":5}"));
+    Check("waypoints remote: add goes to the host", (bool?)viaHost["ok"] == true && (string?)viaHost["source"] == "host" && (string?)viaHost["pack"] == "wp"
+        && (string?)viaHost["waypoint"]?["name"] == "Friend's base" && Waypoints.Load(d).list.Any(w => w.Name == "Friend's base"));
+    var listed = await friend.WaypointsAsync("wp", "list");
+    Check("waypoints remote: list from the host", (bool?)listed["ok"] == true && listed["waypoints"]!.AsArray().Count == 2 && (long?)listed["rev"] == Waypoints.Load(d).rev);
+    var refusedRemote = await friend.WaypointsAsync(null, "remove", id: "nope");
+    Check("waypoints remote: host's no comes back", (bool?)refusedRemote["ok"] == false && ((string?)refusedRemote["error"] ?? "").Contains("isn't there"));
+    await serving;
+    fake.Stop();
+    var offline = await friend.WaypointsAsync(null, "list");
+    Check("waypoints remote: last list kept when the host doesn't answer", (bool?)offline["ok"] == true && (bool?)offline["stale"] == true && offline["waypoints"]!.AsArray().Count == 2);
+    Check("waypoints remote: no add when the host doesn't answer", (bool?)(await friend.WaypointsAsync(null, "add", O("{\"name\":\"x\",\"x\":1,\"y\":1,\"z\":1}")))["ok"] == false);
+    AppCore.PeerPort = Handoff.CoordPort;
+    host.Handoff.ReleaseLocal();
+
+    // Map for friends: only a Tailscale host address and a sane port.
+    Check("map: friend's map url", host.MapFor(false, "100.90.1.2", O("{\"port\":8100,\"ready\":true}")) is { } fm
+        && (string?)fm["url"] == "http://100.90.1.2:8100/" && (bool?)fm["ready"] == true);
+    Check("map: none from an older host", host.MapFor(false, "100.90.1.2", null) is null);
+    Check("map: bad port or address refused", host.MapFor(false, "100.90.1.2", O("{\"port\":70000}")) is null
+        && host.MapFor(false, "8.8.8.8", O("{\"port\":8100}")) is null
+        && host.MapFor(false, "100.90.1.2", O("{\"port\":\"8100; rm\"}")) is null);
+    Check("map: none when not hosting", host.MapFor(true, null, null) is null && host.CurrentMap() is null);
+
+    // Presence lines for FM's online list and pop-ups.
+    Check("presence line: playing", AppCore.PresenceLine(true, "Mono", true) == "Playing in Mono");
+    Check("presence line: game, app, closed", AppCore.PresenceLine(true, null, true) == "In Minecraft" && AppCore.PresenceLine(true, null, false) == "In MCserver" && AppCore.PresenceLine(false, "Mono", true) == "Offline");
+    Check("pack title: ours, else the slug", host.PackTitleFrom("wp", null) == "Waypoint Pack" && host.PackTitleFrom("unknown", null) == "unknown");
 }
 
 try { Directory.Delete(tmp, true); } catch { }

@@ -80,7 +80,7 @@ public class AppCore
         catch { }
 
         Link = new LocalLink(this, Note);
-        Handoff.ExtraMessage = Link.HandlePeerMessage;
+        Handoff.ExtraMessage = msg => Link.HandlePeerMessage(msg) ?? HandleWaypointsMessage(msg);
         try { if (listen) Link.Start(); }
         catch when (!OtherIsUs()) { Note("Game link unavailable", $"Port {LocalLink.Port} is in use by another program, so the Mono mod can't reach this app.", "bad"); }
         catch { }
@@ -150,9 +150,175 @@ public class AppCore
         RebuildFriends();
         RebuildPackOffers();
         Polled = true;
+        await RefreshMapAsync();
         NetworkChanged?.Invoke();
         _ = AutoUpdatePacksAsync();
     }
+
+    // ------------------------------------------------------------------ live map (BlueMap)
+
+    /// <summary>The live map of the pack I'm hosting, or null (not hosting, or no BlueMap in it).</summary>
+    public MapState? Map { get; private set; }
+    readonly Dictionary<int, string> _firewall = new();
+
+    async Task RefreshMapAsync()
+    {
+        if (Handoff.LocalHost is not { } lh || !Server.Running) { Map = null; return; }
+        var dir = Path.Combine(Paths.Packs, lh.PackSlug);
+        if (!BlueMap.IsInstalled(dir)) { Map = null; return; }
+        var port = BlueMap.ReadPort(dir);
+        var ready = Server.Ready && await BlueMap.ProbeAsync(port);
+        if (!_firewall.TryGetValue(port, out var fw))
+        {
+            fw = await BlueMap.RuleExistsAsync(port) switch { true => "ok", false => "missing", null => "unknown" };
+            _firewall[port] = fw;
+        }
+        var was = Map;
+        Map = new MapState(port, ready, fw);
+        if (ready && was is not { Ready: true })
+            Note("Live map is up", $"You and your friends can open it in FM, or at http://localhost:{port}/ on this PC.", "good");
+    }
+
+    /// <summary>Add the Windows firewall rule for the map port (asks for an admin's OK).</summary>
+    public async Task<(bool ok, string message)> AllowMapThroughFirewallAsync()
+    {
+        if (Map is not { } m) return (false, "No live map right now. Host a pack that has BlueMap.");
+        var r = await BlueMap.AddRuleAsync(m.Port);
+        _firewall.Remove(m.Port);
+        await RefreshMapAsync();
+        return r;
+    }
+
+    /// <summary>The map as this PC should open it: our own, or the host's over Tailscale. Null when there's none.</summary>
+    public JsonObject? MapFor(bool local, string? hostIp, JsonNode? presenceMap)
+    {
+        if (local)
+            return Map is { } m ? new JsonObject { ["url"] = $"http://127.0.0.1:{m.Port}/", ["port"] = m.Port, ["ready"] = m.Ready, ["firewall"] = m.Firewall } : null;
+        if (presenceMap is not JsonObject pm || hostIp is null || !SafePath.IsTrustedPeer(hostIp)) return null;
+        int port; bool ready;
+        try { port = (int?)pm["port"] ?? 0; ready = (bool?)pm["ready"] ?? false; } catch { return null; }
+        if (port is <= 0 or > 65535) return null;
+        var ip = SafePath.NormalizeIp(hostIp);
+        return new JsonObject { ["url"] = $"http://{(ip.Contains(':') ? $"[{ip}]" : ip)}:{port}/", ["port"] = port, ["ready"] = ready };
+    }
+
+    /// <summary>The live map of whoever is hosting, as this PC opens it (same as status host.map).</summary>
+    public JsonObject? CurrentMap()
+    {
+        if (Handoff.LocalHost is not null) return MapFor(local: true, null, null);
+        if (Handoff.RemoteHost is { } rh) return MapFor(local: false, rh.Ip, PresenceOf(rh.Ip)?["hosting"]?["map"]);
+        return null;
+    }
+
+    /// <summary>Open the live map in the browser. Null when opened, else why not.</summary>
+    public string? OpenMap()
+    {
+        if (CurrentMap() is not { } m) return "No live map right now. The host's pack needs BlueMap.";
+        if ((bool?)m["ready"] != true) return "The map is still starting. Try again in a minute.";
+        // Deps.OpenUrl is https only; this http URL is built here from loopback or a checked Tailscale address.
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo((string)m["url"]!) { UseShellExecute = true }); return null; }
+        catch (Exception e) { return "Couldn't open the browser: " + e.Message; }
+    }
+
+    // ------------------------------------------------------------------ shared waypoints
+
+    /// <summary>Where the host's coordination port is (tests move it when a real MCserver holds 25580).</summary>
+    internal static int PeerPort = Handoff.CoordPort;
+
+    /// <summary>The last list a host sent us, kept for when they don't answer.</summary>
+    (string slug, long rev, JsonArray list)? _waypointCache;
+
+    /// <summary>
+    /// List, add or remove waypoints (op "list" | "add" | "remove") on the world being played:
+    /// mine when I host it, the host's over the coordination port when a friend does, or the copy
+    /// on this PC when nobody is hosting that pack.
+    /// </summary>
+    public async Task<JsonObject> WaypointsAsync(string? slug, string op, JsonObject? waypoint = null, string? id = null)
+    {
+        if (slug is not null && !SafePath.IsSafeSlug(slug)) return WpFail("No pack with that name.");
+        if (Handoff.LocalHost is { } lh && (slug is null || slug == lh.PackSlug))
+            return WaypointsHere(lh.PackSlug, op, waypoint, id, Settings.MinecraftName, "here");
+
+        if (Handoff.RemoteHost is { PackSlug: { } rs } rh && (slug is null || slug == rs))
+        {
+            var reply = await Handoff.SendAsync(rh.Ip, new JsonObject
+            {
+                ["type"] = "WAYPOINTS", ["op"] = op, ["packSlug"] = rs, ["author"] = Settings.MinecraftName,
+                ["waypoint"] = waypoint?.DeepClone(), ["id"] = id,
+            }, timeoutMs: 4000, port: PeerPort);
+            var host = FriendlyName(rh.Ip, rh.Name);
+            if (reply is JsonObject r && r["type"] is JsonValue t && t.TryGetValue<string>(out var ts) && ts == "WAYPOINTS_RESP")
+            {
+                // The friend's answer is checked again, field by field, before FM sees it.
+                if (!(r["ok"] is JsonValue okv && okv.TryGetValue<bool>(out var ok) && ok))
+                    return WpFail(r["error"] is JsonValue ev && ev.TryGetValue<string>(out var es) ? es[..Math.Min(es.Length, 200)] : "The host said no.");
+                var list = Waypoints.ToJson(Waypoints.FromJson(r["waypoints"]));
+                var rev = Waypoints.Rev(r["rev"]);
+                _waypointCache = (rs, rev, (JsonArray)list.DeepClone());
+                var o = new JsonObject { ["ok"] = true, ["pack"] = rs, ["source"] = "host", ["hostName"] = host, ["rev"] = rev, ["waypoints"] = list };
+                if (op == "add" && r["waypoint"] is JsonObject added && Waypoints.FromJson(new JsonArray(added.DeepClone())).FirstOrDefault() is { } aw)
+                    o["waypoint"] = aw.ToJson();
+                return o;
+            }
+            if (op == "list" && _waypointCache is { } c && c.slug == rs)
+                return new JsonObject { ["ok"] = true, ["pack"] = rs, ["source"] = "host", ["hostName"] = host, ["stale"] = true, ["rev"] = c.rev, ["waypoints"] = c.list.DeepClone() };
+            return WpFail(reply is null ? $"{host}'s MCserver didn't answer." : $"{host}'s MCserver is too old for shared waypoints. Ask them to update.");
+        }
+
+        if (slug is null) return WpFail("Nobody is hosting. Waypoints live with the world, so say which pack (pack).");
+        if (!Packs.ListInstalled().Any(p => p.Slug == slug)) return WpFail("No pack with that name.");
+        if (Handoff.RemoteHost is not null || Handoff.LocalHost is not null)
+            return WpFail("Someone is hosting another pack right now. Waypoints of this one can change when it's hosted.");
+        return WaypointsHere(slug, op, waypoint, id, Settings.MinecraftName, "saved");
+    }
+
+    static JsonObject WpFail(string error) => new() { ["ok"] = false, ["error"] = error };
+
+    static JsonObject WaypointsHere(string slug, string op, JsonObject? waypoint, string? id, string? author, string source)
+    {
+        var dir = Path.Combine(Paths.Packs, slug);
+        JsonObject Done(JsonObject o)
+        {
+            var (list, rev) = Waypoints.Load(dir);
+            o["ok"] = true; o["pack"] = slug; o["source"] = source; o["rev"] = rev; o["waypoints"] = Waypoints.ToJson(list);
+            return o;
+        }
+        switch (op)
+        {
+            case "list": return Done(new JsonObject());
+            case "add":
+                if (waypoint is null) return WpFail("Send the waypoint: { name, x, y, z, dimension?, color? }.");
+                var (w, _, error) = Waypoints.Add(dir, waypoint, author);
+                return w is null ? WpFail(error ?? "Couldn't add it.") : Done(new JsonObject { ["waypoint"] = w.ToJson() });
+            case "remove":
+                var (removed, _) = Waypoints.Remove(dir, id);
+                return removed ? Done(new JsonObject()) : WpFail("That waypoint isn't there any more.");
+            default: return WpFail("op is list, add or remove.");
+        }
+    }
+
+    /// <summary>A friend's WAYPOINTS message: only the host answers, and only friends the pack is shared with.</summary>
+    internal JsonObject? HandleWaypointsMessage(JsonObject msg)
+    {
+        if ((string?)msg["type"] != "WAYPOINTS") return null;
+        JsonObject Resp(JsonObject o) { o["type"] = "WAYPOINTS_RESP"; return o; }
+        try
+        {
+            var slug = (string?)msg["packSlug"];
+            var from = (string?)msg["remoteIp"];
+            if (Handoff.LocalHost is not { } lh || lh.PackSlug != slug) return Resp(WpFail("I'm not hosting that pack."));
+            if (!PackSharing.Allows(Settings, lh.PackSlug, from, _peers)) return Resp(WpFail("That pack isn't shared with you."));
+            var op = (string?)msg["op"] ?? "list";
+            var wp = msg["waypoint"] as JsonObject;
+            var r = WaypointsHere(lh.PackSlug, op, wp, (string?)msg["id"], (string?)msg["author"], "host");
+            r.Remove("source");
+            return Resp(r);
+        }
+        catch { return Resp(WpFail("Bad waypoint message.")); }
+    }
+
+    /// <summary>The change counter of the world being hosted here, so friends know when to ask again.</summary>
+    public long HostWaypointsRev => Handoff.LocalHost is { } lh ? Waypoints.Load(Path.Combine(Paths.Packs, lh.PackSlug)).rev : 0;
 
     /// <summary>
     /// Tailscale's peers plus the friends added by hand that Tailscale doesn't list
@@ -295,6 +461,29 @@ public class AppCore
     static string? PackTitle(string? slug) =>
         slug is null ? null : Packs.ListInstalled().FirstOrDefault(p => p.Slug == slug)?.Title ?? slug;
 
+    /// <summary>A pack's name as best known: ours, or what the friend at <paramref name="ip"/> calls it.</summary>
+    public string PackTitleFrom(string slug, string? ip)
+    {
+        if (Packs.ListInstalled().FirstOrDefault(p => p.Slug == slug)?.Title is { } mine) return mine;
+        var pres = ip is null ? null : PresenceOf(ip);
+        try
+        {
+            if ((string?)pres?["hosting"]?["packSlug"] == slug && (string?)pres?["hosting"]?["packTitle"] is { Length: > 0 } ht) return Clip(ht);
+            if (pres?["packs"] is JsonArray arr && arr.OfType<JsonObject>().FirstOrDefault(n => (string?)n["slug"] == slug) is { } po
+                && (string?)po["title"] is { Length: > 0 } pt) return Clip(pt);
+        }
+        catch { }
+        return slug;
+        static string Clip(string s) => s.Length > 64 ? s[..64] : s;
+    }
+
+    /// <summary>
+    /// One Steam-style line for a friend (or me): "Playing in &lt;pack&gt;" while on a pack, "In Minecraft",
+    /// "In MCserver" with the app open, else "Offline" (MCserver closed counts as offline).
+    /// </summary>
+    public static string PresenceLine(bool appOpen, string? playingTitle, bool inGame) =>
+        !appOpen ? "Offline" : playingTitle is not null ? $"Playing in {playingTitle}" : inGame ? "In Minecraft" : "In MCserver";
+
     void RebuildPackOffers()
     {
         var mine = Packs.ListInstalled().Where(p => p.Ready).ToDictionary(p => p.Slug, p => p.Meta!);
@@ -429,6 +618,12 @@ public class AppCore
                 ["ready"] = Server.Ready,
                 ["players"] = new JsonArray(Server.Players.Select(p => (JsonNode)JsonValue.Create(p)!).ToArray()),
             };
+            if (shared)
+            {
+                // 0.9.8: the live map's port and whether it's up, and the waypoints' change counter.
+                if (Map is { } m) o["hosting"]!["map"] = new JsonObject { ["port"] = m.Port, ["ready"] = m.Ready };
+                o["hosting"]!["waypointsRev"] = HostWaypointsRev;
+            }
         }
         return o;
     }

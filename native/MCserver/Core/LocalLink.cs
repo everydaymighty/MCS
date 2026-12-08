@@ -16,6 +16,7 @@ public record GameInvite(string Id, string From, string FromIp, string? PackSlug
 ///   POST /v1/invite          { ip }    invite a friend to the server being hosted
 ///   POST /v1/invite/dismiss  { id }
 ///   POST /v1/handoff         { ip }    pass the host to a friend (we must be hosting)
+///   status host.map { url, port, ready, firewall? } and host.waypointsRev (0.9.8)
 ///   /v2/*                             the fuller API for FM (Praeco's app), answered by UI/FmApi.cs
 ///
 /// Browsers can't use it: requests carrying an Origin header, a Host header other
@@ -159,6 +160,9 @@ public class LocalLink
                 ["packTitle"] = _core.Server.CurrentTitle ?? Title(lh.PackSlug),
                 ["ready"] = _core.Server.Ready,
                 ["players"] = new JsonArray(_core.Server.Players.Select(p => (JsonNode)JsonValue.Create(p)!).ToArray()),
+                // The live map (BlueMap) when the pack has it, and the shared waypoints' change counter.
+                ["map"] = _core.MapFor(local: true, null, null),
+                ["waypointsRev"] = _core.HostWaypointsRev,
             };
         }
         else if (_core.Handoff.RemoteHost is { } rh)
@@ -176,6 +180,9 @@ public class LocalLink
                 // Older MCserver versions don't say; assume ready.
                 ["ready"] = (bool?)hosting?["ready"] ?? true,
                 ["players"] = new JsonArray(_core.HostPlayers.Select(p => (JsonNode)JsonValue.Create(p)!).ToArray()),
+                // Older MCserver hosts don't say: no map, rev 0.
+                ["map"] = _core.MapFor(local: false, rh.Ip, hosting?["map"]),
+                ["waypointsRev"] = Waypoints.Rev(hosting?["waypointsRev"]),
             };
         }
 

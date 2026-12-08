@@ -17,6 +17,9 @@ public record RemoteHostState(string Ip, string Name, string? PackSlug, long? Si
 ///   HANDOFF_DONE     { newHostIp, packSlug } → OK
 ///   PRESENCE (new)   → PRESENCE_RESP { mcName, game, hosting, packs, playing?, ... }
 ///                      0.9.6 adds playing {packSlug, hostIp} and lists only packs shared with the asker.
+///                      0.9.8 adds hosting.map {port, ready} and hosting.waypointsRev.
+///   WAYPOINTS (0.9.8) { op: list|add|remove, packSlug, author, waypoint?, id? } → WAYPOINTS_RESP { ok, rev, waypoints, waypoint?, error? }
+///                      answered by the host only (AppCore.HandleWaypointsMessage).
 /// Older apps answer PRESENCE with ERROR, which we treat as "MCserver open, no details".
 /// </summary>
 public class Handoff

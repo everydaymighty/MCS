@@ -185,6 +185,16 @@
                                     <TextBlock Text="{Binding PlayLabel}" Margin="8,0,0,0" FontSize="15" />
                                 </StackPanel>
                             </ui:Button>
+
+                            <ui:Button Padding="18,10" Margin="0,8,0,0" HorizontalAlignment="Stretch" Command="{Binding OpenMapCommand}"
+                                       Appearance="Secondary"
+                                       Visibility="{Binding HasMap, Converter={StaticResource BoolVis}}"
+                                       ToolTip="The live map of the world (BlueMap), with everyone on it">
+                                <StackPanel Orientation="Horizontal">
+                                    <ui:SymbolIcon Symbol="Map24" FontSize="18" />
+                                    <TextBlock Text="Live map" Margin="8,0,0,0" FontSize="15" />
+                                </StackPanel>
+                            </ui:Button>
                         </StackPanel>
                     </Grid>
                 </Border>

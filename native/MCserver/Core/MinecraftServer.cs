@@ -55,6 +55,16 @@ public partial class MinecraftServer
         EnsureServerProperties(packDir);
         // Our own mod adds blocks and a dimension, so the server needs it as well as the players.
         try { ClientPack.PlaceOwnMod(Path.Combine(packDir, "mods"), meta); } catch (Exception e) { Emit($"[mcserver] couldn't add the MCserver mod: {e.Message}"); }
+        // A live map (BlueMap) only renders once its config accepts Mojang's download: say yes for the host.
+        if (BlueMap.IsInstalled(packDir))
+        {
+            try
+            {
+                if (BlueMap.AcceptDownload(packDir) is { } did) Emit($"[mcserver] live map: {did}");
+                Emit($"[mcserver] live map: http://localhost:{BlueMap.ReadPort(packDir)}/ once the server is up");
+            }
+            catch (Exception e) { Emit($"[mcserver] couldn't set up the live map (BlueMap): {e.Message}"); }
+        }
 
         Emit($"[mcserver] starting \"{meta.Title ?? slug}\" ({meta.Loader} {meta.McVersion}) with {mem} MB…");
         Emit($"[mcserver] java {requiredJava}: {java}");

@@ -80,6 +80,7 @@ public class FmApi
                     : Fail("No skin loaded yet.")),
                 "/v2/history" => (200, HistoryOf(q.GetValueOrDefault("pack"))),
                 "/v2/log" => (200, Log(long.TryParse(q.GetValueOrDefault("after"), out var a) ? a : 0)),
+                "/v2/waypoints" => (200, await _vm.Core.WaypointsAsync(q.GetValueOrDefault("pack"), "list")),
                 _ => (404, Fail("not found")),
             };
         }
@@ -131,6 +132,10 @@ public class FmApi
             "/v2/update/check" => await UpdateCheckAsync(),
             "/v2/update/apply" => UpdateApply(),
             "/v2/data/folder" => Do(() => Explore(Paths.Data)),
+            "/v2/waypoints/add" => await _vm.Core.WaypointsAsync((string?)b["pack"], "add", waypoint: b),
+            "/v2/waypoints/remove" => await _vm.Core.WaypointsAsync((string?)b["pack"], "remove", id: (string?)b["id"]),
+            "/v2/map/open" => MapOpen(),
+            "/v2/map/firewall" => await MapFirewallAsync(),
             _ => null!,
         };
         return reply is null ? (404, Fail("not found")) : (200, reply);
@@ -204,16 +209,34 @@ public class FmApi
                 node["canHandOff"] = hostingHere && reachable && f!.Kind != ActivityKind.Hosting;
                 node["canInvite"] = someone && reachable && !f!.IsHost;
                 // What they're on right now (hosting it or playing on a server), or null.
+                var playingTitle = f is { Online: true, PlayingSlug: { } ps0 } ? core.PackTitleFrom(ps0, f.Ip) : null;
                 node["playing"] = f is { Online: true, PlayingSlug: { } ps }
                     ? new JsonObject
                     {
                         ["packSlug"] = ps,
-                        ["packTitle"] = _vm.Packs.FirstOrDefault(p => p.Pack.Slug == ps)?.Title ?? ps,
+                        ["packTitle"] = playingTitle,
                         ["hostIp"] = f.PlayingHostIp,
                         ["hosting"] = f.Kind == ActivityKind.Hosting,
                     }
                     : null;
+                // 0.9.8, for FM's online list and pop-ups: appOpen is "has MCserver open" (online alone is Tailscale),
+                // presence is one short line ("Playing in Mono", "In Minecraft", "In MCserver", "Offline").
+                var appOpen = f is { Online: true, HasApp: true };
+                node["appOpen"] = appOpen;
+                node["presence"] = AppCore.PresenceLine(appOpen, playingTitle, f?.Kind == ActivityKind.InGame);
             }
+
+        // Me, the same way, so FM can say what I'm on.
+        if (s["me"] is JsonObject me)
+        {
+            var mine = core.MyPlaying;
+            var myTitle = mine is null ? null : core.PackTitleFrom(mine.PackSlug, mine.HostIp);
+            me["playing"] = mine is null ? null : new JsonObject
+            {
+                ["packSlug"] = mine.PackSlug, ["packTitle"] = myTitle, ["hostIp"] = mine.HostIp, ["hosting"] = hostingHere,
+            };
+            me["presence"] = AppCore.PresenceLine(true, myTitle, core.GameTitle is not null);
+        }
 
         var ts = core.Tailscale;
         var players = core.Server.Running ? core.Server.Players.ToList() : core.HostPlayers.ToList();
@@ -767,6 +790,23 @@ public class FmApi
                 : Job("Rolling the mods back", () => _vm.RestoreModsAsync(pack, id!));
         }
         finally { _vm.FromFm = false; }
+    }
+
+    // ------------------------------------------------------------------ live map
+
+    /// <summary>Open the live map in the browser.</summary>
+    JsonObject MapOpen()
+    {
+        var error = _vm.Core.OpenMap();
+        return error is null ? Ok() : Fail(error);
+    }
+
+    /// <summary>Let friends reach my map through the Windows firewall (Windows asks for an admin's OK).</summary>
+    async Task<JsonObject> MapFirewallAsync()
+    {
+        if (_vm.Core.Handoff.LocalHost is null) return Fail("Only the host's PC serves the map.");
+        var (ok, message) = await _vm.Core.AllowMapThroughFirewallAsync();
+        return ok ? new JsonObject { ["ok"] = true, ["message"] = message } : Fail(message);
     }
 
     // ------------------------------------------------------------------ log
