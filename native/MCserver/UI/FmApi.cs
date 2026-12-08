@@ -454,7 +454,7 @@ public class FmApi
             var arr = new JsonArray(mods.OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).Select(m => (JsonNode)new JsonObject
             {
                 ["file"] = m.FileName, ["title"] = m.Title, ["version"] = null, ["projectId"] = m.ProjectId,
-                ["icon"] = SafeIcon(m.Icon), ["description"] = m.Description, ["clientOnly"] = m.ClientOnly,
+                ["icon"] = SafeIcon(m.Icon), ["description"] = m.Description, ["clientOnly"] = m.ClientOnly, ["source"] = m.Source,
             }).ToArray());
             cached = (key, arr);
             _modsCache[pack.Slug] = cached;
@@ -471,37 +471,105 @@ public class FmApi
         };
     }
 
+    /// <summary>Checks a search body's optional source, category and sort. Null when fine, else the error.</summary>
+    internal static string? CheckModSearch(JsonObject b, out string source, out string? category, out string? sort)
+    {
+        source = "modrinth"; category = null; sort = null;
+        if (b["source"] is { } src)
+        {
+            if (src.GetValueKind() != System.Text.Json.JsonValueKind.String || (string?)src is not ("modrinth" or "curseforge")) return "source is modrinth or curseforge.";
+            source = (string)src!;
+        }
+        if (b["category"] is { } cat)
+        {
+            if (cat.GetValueKind() != System.Text.Json.JsonValueKind.String) return "category is a category id or null.";
+            var c = (string?)cat ?? "";
+            if (c.Length > 0 && ModBrowser.NormalizeCategory(c) is null) return "Unknown category.";
+            category = ModBrowser.NormalizeCategory(c);
+        }
+        if (b["sort"] is { } so)
+        {
+            if (so.GetValueKind() != System.Text.Json.JsonValueKind.String || !ModBrowser.IsSort((string?)so))
+                return "sort is downloads, relevance, newest, updated or follows.";
+            sort = (string)so!;
+        }
+        return null;
+    }
+
     async Task<JsonObject> ModSearchAsync(JsonObject b)
     {
         if (FindPack((string?)b["slug"]) is not { Meta: not null } pack) return Fail("No pack with that name.");
-        var offset = (int?)b["offset"] ?? 0;
-        var hits = await ModBrowser.SearchAsync(pack, ((string?)b["q"] ?? "").Trim(), Math.Max(0, offset));
-        var have = ModBrowser.ListMods(pack).Select(m => m.ProjectId).OfType<string>().ToHashSet();
+        if (CheckModSearch(b, out var source, out var category, out var sort) is { } bad) return Fail(bad);
+        var offset = Math.Max(0, (int?)b["offset"] ?? 0);
+        var q = ((string?)b["q"] ?? "").Trim();
+        List<ModHit> hits; bool more; string? unavailable = null;
+        if (source == "curseforge")
+        {
+            try { (hits, more) = await CurseForge.SearchAsync(pack, q, offset, category, sort); }
+            catch (CurseForgeUnavailableException e) { (hits, more, unavailable) = (new(), false, e.Message); }
+        }
+        else
+        {
+            hits = await ModBrowser.SearchAsync(pack, q, offset, category, sort);
+            more = hits.Count == 30;
+        }
+        var mods = ModBrowser.ListMods(pack);
+        var have = mods.Select(m => m.ProjectId).OfType<string>().ToHashSet();
+        var haveCf = mods.Select(m => m.CurseForgeId).OfType<string>().ToHashSet();
         if (_modsCache.TryGetValue(pack.Slug, out var c))
             foreach (var m in c.mods.OfType<JsonObject>()) if ((string?)m["projectId"] is { } pid) have.Add(pid);
-        return new JsonObject
+        var chips = await ModBrowser.CategoriesAsync();
+        if (source == "curseforge")
+        {
+            Dictionary<string, int>? map = null;
+            try { map = await CurseForge.CategoriesAsync(); } catch { }
+            chips = map is null ? new() : chips.Where(x => map.ContainsKey(x.Id)).ToList();
+        }
+        var result = new JsonObject
         {
             ["ok"] = true,
-            ["hits"] = new JsonArray(hits.Select(h => (JsonNode)new JsonObject
+            ["source"] = source,
+            ["sort"] = ModBrowser.ResolveSort(sort, q),
+            ["category"] = category,
+            ["sources"] = new JsonArray(
+                new JsonObject { ["id"] = "modrinth", ["name"] = "Modrinth", ["available"] = true },
+                new JsonObject { ["id"] = "curseforge", ["name"] = "CurseForge", ["available"] = CurseForge.Available }),
+            ["categories"] = new JsonArray(chips.Select(x => (JsonNode)new JsonObject { ["id"] = x.Id, ["name"] = x.Name }).ToArray()),
+            ["hits"] = new JsonArray(hits.Select(h =>
             {
-                ["id"] = h.ProjectId, ["slug"] = h.Slug, ["title"] = h.Title, ["description"] = h.Description,
-                ["icon"] = SafeIcon(h.Icon), ["downloads"] = h.Downloads, ["added"] = have.Contains(h.ProjectId),
-                ["note"] = h.ServerSide == "unsupported" ? "Only on players' PCs" : h.ClientSide == "unsupported" ? "Server only"
-                    : !h.Loaders.Contains(pack.Meta.Loader!) && h.Loaders.Contains("fabric") && pack.Meta.Loader == "neoforge" ? "Fabric mod, runs through Connector" : null,
+                var o = new JsonObject
+                {
+                    ["id"] = h.ProjectId, ["slug"] = h.Slug, ["title"] = h.Title, ["description"] = h.Description,
+                    ["icon"] = SafeIcon(h.Icon), ["downloads"] = h.Downloads,
+                    ["added"] = h.Source == "curseforge" ? haveCf.Contains(h.ProjectId) : have.Contains(h.ProjectId),
+                    ["note"] = h.Blocked ? "The author blocks downloads from other apps. Get it on CurseForge."
+                        : h.ServerSide == "unsupported" ? "Only on players' PCs" : h.ClientSide == "unsupported" ? "Server only"
+                        : !h.Loaders.Contains(pack.Meta.Loader!) && h.Loaders.Contains("fabric") && pack.Meta.Loader == "neoforge" ? "Fabric mod, runs through Connector" : null,
+                    ["categories"] = new JsonArray(h.Categories.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()),
+                    ["source"] = h.Source,
+                };
+                if (h.Source == "curseforge") { o["blocked"] = h.Blocked; o["url"] = SafeIcon(h.Url); }
+                return (JsonNode)o;
             }).ToArray()),
-            ["more"] = hits.Count == 30,
+            ["more"] = more,
+            ["nextOffset"] = offset + 30,
         };
+        if (unavailable is not null) result["unavailable"] = unavailable;
+        return result;
     }
 
     JsonObject ModAdd(JsonObject b)
     {
         if (FindPack((string?)b["slug"]) is not { Meta: not null } pack) return Fail("No pack with that name.");
+        var source = b["source"] is null ? "modrinth" : (string?)b["source"];
+        if (source is not ("modrinth" or "curseforge")) return Fail("source is modrinth or curseforge.");
         var id = (string?)b["id"];
         if (string.IsNullOrWhiteSpace(id) || id.Length > 64 || !id.All(c => char.IsLetterOrDigit(c) || c is '-' or '_'))
-            return Fail("Which mod? Give its Modrinth id.");
+            return Fail(source == "curseforge" ? "Which mod? Give its CurseForge id." : "Which mod? Give its Modrinth id.");
+        if (source == "curseforge" && !id.All(char.IsAsciiDigit)) return Fail("A CurseForge mod id is a number.");
         if (_vm.Core.Server.CurrentSlug == pack.Slug) return Fail("Stop the server first. You can't change a pack's mods while you're hosting it.");
         var title = (string?)b["title"] ?? "the mod";
-        return Job($"Adding {title}", () => _vm.AddModAsync(pack, id, title));
+        return Job($"Adding {title}", () => _vm.AddModAsync(pack, id, title, null, source));
     }
 
     async Task<JsonObject> ModRemoveAsync(JsonObject b)

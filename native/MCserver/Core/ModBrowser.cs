@@ -13,10 +13,26 @@ public record ModEntry(string Path, string FileName, string? Sha1, bool ClientOn
     public string Title { get; set; } = FileName;
     public string? Description { get; set; }
     public string? Icon { get; set; }
+    /// <summary>Where it was added from: "modrinth" (also for mods that came with the pack) or "curseforge".</summary>
+    public string Source { get; set; } = "modrinth";
+    /// <summary>CurseForge mod id, for mods added from CurseForge.</summary>
+    public string? CurseForgeId { get; set; }
 }
 
-/// <summary>A mod found on Modrinth.</summary>
-public record ModHit(string ProjectId, string Slug, string Title, string Description, long Downloads, string? Icon, string ClientSide, string ServerSide, List<string> Loaders);
+/// <summary>A mod found on Modrinth or CurseForge.</summary>
+public record ModHit(string ProjectId, string Slug, string Title, string Description, long Downloads, string? Icon, string ClientSide, string ServerSide, List<string> Loaders)
+{
+    /// <summary>Category ids (Modrinth names, e.g. "optimization"), most relevant first.</summary>
+    public List<string> Categories { get; init; } = new();
+    public string Source { get; init; } = "modrinth";
+    /// <summary>CurseForge: the author blocks downloads from other apps, so it can only be opened on the website.</summary>
+    public bool Blocked { get; init; }
+    /// <summary>The mod's web page.</summary>
+    public string? Url { get; init; }
+}
+
+/// <summary>A mod category chip. Id is Modrinth's category name.</summary>
+public record ModCategory(string Id, string Name);
 
 /// <summary>
 /// Browse Modrinth's mods and add or remove them from a shared pack. Changes bump the pack's
@@ -47,26 +63,112 @@ public static class ModBrowser
         return Directory.Exists(mods) && Directory.EnumerateFiles(mods, "*.jar").Any(f => Regex.IsMatch(System.IO.Path.GetFileName(f), @"^connector-[\d.]", RegexOptions.IgnoreCase));
     }
 
-    // ------------------------------------------------------------------ search
+    // ------------------------------------------------------------------ categories and sorting
 
-    /// <summary>Search Modrinth mods that work with the pack. An empty query lists the most downloaded.</summary>
-    public static async Task<List<ModHit>> SearchAsync(InstalledPack pack, string query, int offset = 0)
+    /// <summary>The category chips, in this order. Ids are Modrinth's category names.</summary>
+    public static readonly IReadOnlyList<ModCategory> DefaultCategories = new ModCategory[]
     {
-        var meta = pack.Meta ?? throw new InvalidOperationException("That pack isn't fully installed.");
-        var loaders = LoadersFor(pack);
+        new("optimization", "Optimization"), new("utility", "Utility"), new("adventure", "Adventure"), new("technology", "Technology"),
+        new("magic", "Magic"), new("decoration", "Decoration"), new("storage", "Storage"), new("food", "Food"),
+        new("worldgen", "Worldgen"), new("mobs", "Mobs"), new("equipment", "Equipment"), new("library", "Library"),
+        new("transportation", "Transportation"), new("game-mechanics", "Game mechanics"), new("social", "Social"),
+        new("management", "Management"), new("economy", "Economy"), new("minigame", "Minigame"),
+    };
+
+    /// <summary>Sorts, by id: downloads (Popular), relevance, newest, updated, follows.</summary>
+    public static readonly IReadOnlyList<(string Id, string Name)> Sorts = new[]
+    {
+        ("downloads", "Popular"), ("relevance", "Relevance"), ("newest", "Newest"), ("updated", "Recently updated"), ("follows", "Most followed"),
+    };
+
+    static readonly HashSet<string> LoaderTags = new() { "fabric", "forge", "neoforge", "quilt", "liteloader", "modloader", "rift", "minecraft", "datapack" };
+    static List<ModCategory>? _categories;
+
+    /// <summary>The category chips. Taken from Modrinth's tag list when it answers (for mods), else the built-in list.</summary>
+    public static async Task<List<ModCategory>> CategoriesAsync()
+    {
+        if (_categories is not null) return _categories;
+        try
+        {
+            var tags = (await Http.GetJsonAsync($"{Api}/tag/category")).AsArray();
+            _categories = CategoriesFromTags(tags);
+        }
+        catch { return DefaultCategories.ToList(); }
+        return _categories;
+    }
+
+    /// <summary>Modrinth's /tag/category answer to chips: mod categories only, ours first in our order, then any new ones.</summary>
+    public static List<ModCategory> CategoriesFromTags(JsonArray tags)
+    {
+        var names = tags.OfType<JsonObject>()
+            .Where(t => (string?)t["project_type"] == "mod" && (string?)t["header"] == "categories" && (string?)t["name"] is { Length: > 0 } n && n != "cursed" && !LoaderTags.Contains(n))
+            .Select(t => (string)t["name"]!).Distinct().ToList();
+        if (names.Count == 0) return DefaultCategories.ToList();
+        var list = DefaultCategories.Where(c => names.Contains(c.Id)).ToList();
+        list.AddRange(names.Where(n => list.All(c => c.Id != n)).OrderBy(n => n).Select(n => new ModCategory(n, NiceName(n))));
+        return list;
+    }
+
+    public static string NiceName(string id) =>
+        DefaultCategories.FirstOrDefault(c => c.Id == id)?.Name ?? (id.Length == 0 ? id : char.ToUpper(id[0]) + id[1..].Replace('-', ' '));
+
+    /// <summary>A category id we know, or null for All (unknown or odd ids are dropped, never sent on).</summary>
+    public static string? NormalizeCategory(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return null;
+        id = id.Trim().ToLowerInvariant();
+        if (!Regex.IsMatch(id, "^[a-z0-9-]{1,40}$")) return null;
+        return DefaultCategories.Any(c => c.Id == id) || (_categories?.Any(c => c.Id == id) ?? false) ? id : null;
+    }
+
+    public static bool IsSort(string? sort) => sort is not null && Sorts.Any(s => s.Id == sort);
+
+    /// <summary>The sort to use. None (or an unknown one) means relevance when there's search text, else downloads.
+    /// Relevance without search text means nothing, so it's downloads then.</summary>
+    public static string ResolveSort(string? sort, string query)
+    {
+        var hasText = !string.IsNullOrWhiteSpace(query);
+        if (!IsSort(sort)) return hasText ? "relevance" : "downloads";
+        return sort == "relevance" && !hasText ? "downloads" : sort!;
+    }
+
+    /// <summary>Modrinth search facets: mods, for these loaders and this Minecraft version, in this category if any.</summary>
+    public static JsonArray Facets(IEnumerable<string> loaders, string mcVersion, string? category)
+    {
         var facets = new JsonArray
         {
             new JsonArray("project_type:mod"),
             new JsonArray(loaders.Select(l => (JsonNode)JsonValue.Create("categories:" + l)!).ToArray()),
-            new JsonArray("versions:" + meta.McVersion),
+            new JsonArray("versions:" + mcVersion),
         };
-        var url = $"{Api}/search?query={Uri.EscapeDataString(query)}&facets={Uri.EscapeDataString(facets.ToJsonString())}&limit=30&offset={offset}"
-                + (string.IsNullOrWhiteSpace(query) ? "&index=downloads" : "");
-        var data = await Http.GetJsonAsync(url);
-        return data["hits"]!.AsArray().Select(h => new ModHit(
-            (string)h!["project_id"]!, (string?)h["slug"] ?? "", (string?)h["title"] ?? "", (string?)h["description"] ?? "",
+        if (NormalizeCategory(category) is { } c) facets.Add(new JsonArray("categories:" + c));
+        return facets;
+    }
+
+    public static string SearchUrl(IEnumerable<string> loaders, string mcVersion, string query, string? category, string? sort, int offset) =>
+        $"{Api}/search?query={Uri.EscapeDataString(query)}&facets={Uri.EscapeDataString(Facets(loaders, mcVersion, category).ToJsonString())}"
+        + $"&limit=30&offset={Math.Max(0, offset)}&index={ResolveSort(sort, query)}";
+
+    // ------------------------------------------------------------------ search
+
+    /// <summary>Search Modrinth mods that work with the pack. An empty query lists the most downloaded.</summary>
+    public static async Task<List<ModHit>> SearchAsync(InstalledPack pack, string query, int offset = 0, string? category = null, string? sort = null)
+    {
+        var meta = pack.Meta ?? throw new InvalidOperationException("That pack isn't fully installed.");
+        var data = await Http.GetJsonAsync(SearchUrl(LoadersFor(pack), meta.McVersion, query, category, sort, offset));
+        return data["hits"]!.AsArray().Select(h => ParseHit(h!)).ToList();
+    }
+
+    internal static ModHit ParseHit(JsonNode h)
+    {
+        var cats = h["categories"]?.AsArray().Select(c => (string)c!).ToList() ?? new();
+        var shown = (h["display_categories"]?.AsArray().Select(c => (string)c!) ?? cats).Where(c => !LoaderTags.Contains(c)).Distinct().ToList();
+        var slug = (string?)h["slug"] ?? "";
+        return new ModHit(
+            (string)h["project_id"]!, slug, (string?)h["title"] ?? "", (string?)h["description"] ?? "",
             (long?)h["downloads"] ?? 0, (string?)h["icon_url"], (string?)h["client_side"] ?? "required", (string?)h["server_side"] ?? "required",
-            h["categories"]?.AsArray().Select(c => (string)c!).Where(c => c is "fabric" or "forge" or "neoforge" or "quilt").ToList() ?? new())).ToList();
+            cats.Where(c => c is "fabric" or "forge" or "neoforge" or "quilt").ToList())
+        { Categories = shown, Url = slug.Length > 0 ? $"https://modrinth.com/mod/{slug}" : null };
     }
 
     // ------------------------------------------------------------------ what's in the pack
@@ -82,6 +184,8 @@ public static class ModBrowser
             foreach (var f in Directory.EnumerateFiles(dir, "*.jar"))
                 list.Add(new ModEntry($"{folder}/{System.IO.Path.GetFileName(f)}", System.IO.Path.GetFileName(f), null, clientOnly, false));
         }
+        foreach (var m in list)
+            if (changes.Added.FirstOrDefault(a => a.Path == m.Path) is { Source: "curseforge" } a) { m.Source = "curseforge"; m.CurseForgeId = a.ProjectId; m.Title = a.Title ?? m.Title; }
         // Client-only files from the pack's .mrpack never reach the server folder; list them too.
         foreach (var f in MrpackFiles(pack.Dir))
         {
@@ -103,6 +207,12 @@ public static class ModBrowser
             if (sha is not null) byHash[sha] = m;
         }
         if (byHash.Count == 0) return;
+        try { await DescribeFromModrinthAsync(mods, byHash); } catch { }
+        await CurseForge.DescribeAsync(mods);
+    }
+
+    static async Task DescribeFromModrinthAsync(List<ModEntry> mods, Dictionary<string, ModEntry> byHash)
+    {
         var body = new JsonObject { ["hashes"] = new JsonArray(byHash.Keys.Select(k => (JsonNode)JsonValue.Create(k)!).ToArray()), ["algorithm"] = "sha1" };
         using var res = await Http.Client.PostAsync($"{Api}/version_files", new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"));
         if (!res.IsSuccessStatusCode) return;
@@ -192,7 +302,7 @@ public static class ModBrowser
     }
 
     /// <summary>Give the pack a new revision so friends and linked instances pick up the change.</summary>
-    static void Touch(InstalledPack pack)
+    internal static void Touch(InstalledPack pack)
     {
         if (pack.Meta is null) return;
         pack.Meta.InstalledAt = DateTime.UtcNow.ToString("o");
@@ -201,7 +311,8 @@ public static class ModBrowser
 
     // ------------------------------------------------------------------ bookkeeping
 
-    public record AddedMod(string Path, string ProjectId);
+    /// <summary>A mod added in MCserver. Source is null/"modrinth" or "curseforge" (then FileId is the CurseForge file id).</summary>
+    public record AddedMod(string Path, string ProjectId, string? Source = null, long? FileId = null, string? Title = null);
 
     public class Changes
     {

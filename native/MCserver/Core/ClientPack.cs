@@ -34,6 +34,12 @@ public static class ClientPack
         Directory.CreateDirectory(mods);
 
         var changes = ModBrowser.ReadChanges(pack.Dir);
+        // CurseForge mods whose jar didn't come along: get the exact file that was added.
+        if (changes.Added.Any(a => a.Source == "curseforge" && !File.Exists(SafePath.SafeJoin(pack.Dir, a.Path))))
+        {
+            onProgress(new("mods", "getting mods from CurseForge"));
+            await CurseForge.FetchMissingAsync(pack);
+        }
         var mrpack = Path.Combine(pack.Dir, MrpackName);
         if (File.Exists(mrpack))
         {
