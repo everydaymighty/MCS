@@ -81,6 +81,7 @@ public class FmApi
                 "/v2/history" => (200, HistoryOf(q.GetValueOrDefault("pack"))),
                 "/v2/log" => (200, Log(long.TryParse(q.GetValueOrDefault("after"), out var a) ? a : 0)),
                 "/v2/waypoints" => (200, await _vm.Core.WaypointsAsync(q.GetValueOrDefault("pack"), "list")),
+                "/v2/shaders" => (200, await ShadersAsync(q.GetValueOrDefault("pack"))),
                 _ => (404, Fail("not found")),
             };
         }
@@ -103,6 +104,11 @@ public class FmApi
             "/v2/mods/add" => ModAdd(b),
             "/v2/mods/remove" => await ModRemoveAsync(b),
             "/v2/mods/folder" => WithPack(b, p => Explore(Path.Combine(p.Dir, "mods"))),
+            "/v2/project" => await ProjectAsync(b),
+            "/v2/shaders/search" => await ShaderSearchAsync(b),
+            "/v2/shaders/add" => ShaderAdd(b),
+            "/v2/shaders/remove" => await ShaderRemoveAsync(b),
+            "/v2/shaders/folder" => WithPack(b, p => Explore(Shaders.DirOf(p))),
             "/v2/host/start" => HostStart(b),
             "/v2/host/stop" => Job("Stopping the server", () => _vm.StopHostingCommand.ExecuteAsync(null)),
             "/v2/handoff" => await HandOffAsync(b),
@@ -199,6 +205,8 @@ public class FmApi
         var core = _vm.Core;
         var s = core.Link?.BuildStatus() ?? new JsonObject { ["app"] = "MCserver", ["version"] = AppInfo.Version };
         s["api"] = 2;
+        // 0.9.9: what this MCserver can do beyond api 2, so FM shows only what works.
+        s["features"] = new JsonArray("packbrowse", "project", "shaders");
         var hostingHere = core.Handoff.LocalHost is not null;
         var someone = hostingHere || core.Handoff.RemoteHost is not null;
         if (s["friends"] is JsonArray fr)
@@ -377,20 +385,61 @@ public class FmApi
         };
     }
 
+    /// <summary>Checks a browse body's optional sort, offset and category against these categories. Null when fine, else the error.</summary>
+    internal static string? CheckBrowse(JsonObject b, IReadOnlyList<ModCategory> known, out string q, out int offset, out string? sort, out string? category)
+    {
+        q = ""; offset = 0; sort = null; category = null;
+        if (b["q"] is { } qn)
+        {
+            if (qn.GetValueKind() is not (System.Text.Json.JsonValueKind.String or System.Text.Json.JsonValueKind.Null)) return "q is text.";
+            q = ((string?)qn ?? "").Trim();
+            if (q.Length > 200) q = q[..200];
+        }
+        if (b["offset"] is { } on)
+        {
+            if (on.GetValueKind() != System.Text.Json.JsonValueKind.Number || !int.TryParse(on.ToJsonString(), out offset) || offset < 0 || offset > 10000) return "offset is a number from 0.";
+        }
+        if (b["sort"] is { } so && so.GetValueKind() != System.Text.Json.JsonValueKind.Null)
+        {
+            if (so.GetValueKind() != System.Text.Json.JsonValueKind.String || !ModBrowser.IsSort((string?)so)) return "sort is relevance, downloads, newest, updated or follows.";
+            sort = (string)so!;
+        }
+        if (b["category"] is { } cat && cat.GetValueKind() != System.Text.Json.JsonValueKind.Null)
+        {
+            if (cat.GetValueKind() != System.Text.Json.JsonValueKind.String || !Browse.CheckCategory((string?)cat, known, out category)) return "Unknown category.";
+        }
+        return null;
+    }
+
+    static JsonArray Strs(IEnumerable<string> list) => new(list.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray());
+    static JsonArray Chips(IEnumerable<ModCategory> list) => new(list.Select(x => (JsonNode)new JsonObject { ["id"] = x.Id, ["name"] = x.Name }).ToArray());
+
+    /// <summary>
+    /// { q, offset, sort, category } → Modrinth modpacks. An empty q lists the popular ones (most downloaded).
+    /// { ok, hits:[{id, slug, title, description, icon, downloads, follows, mcVersion, loader, categories, gallery}], more, nextOffset, sort, category, categories:[{id,name}] }
+    /// </summary>
     async Task<JsonObject> PackSearchAsync(JsonObject b)
     {
-        var text = ((string?)b["q"] ?? "").Trim();
-        if (text.Length == 0) return new JsonObject { ["ok"] = true, ["hits"] = new JsonArray() };
-        var hits = await Packs.SearchAsync(text);
-        foreach (var h in hits) _packHits[h.Id] = h;
+        var chips = await Browse.CategoriesAsync("modpack");
+        if (CheckBrowse(b, chips, out var text, out var offset, out var sort, out var category) is { } bad) return Fail(bad);
+        List<PackHit> hits; bool more;
+        try { (hits, more) = await Browse.SearchPacksAsync(text, offset, sort, category); }
+        catch (Exception e) { return Fail($"Modrinth didn't answer ({e.Message})."); }
+        foreach (var h in hits) _packHits[h.Id] = new SearchHit(h.Id, h.Slug, h.Title, h.Description, h.Downloads, h.Icon);
         return new JsonObject
         {
             ["ok"] = true,
+            ["sort"] = ModBrowser.ResolveSort(sort, text),
+            ["category"] = category,
             ["hits"] = new JsonArray(hits.Select(h => (JsonNode)new JsonObject
             {
                 ["id"] = h.Id, ["slug"] = h.Slug, ["title"] = h.Title, ["description"] = h.Description,
-                ["icon"] = SafeIcon(h.Icon), ["downloads"] = h.Downloads, ["mcVersion"] = null, ["loader"] = null,
+                ["icon"] = h.Icon, ["downloads"] = h.Downloads, ["follows"] = h.Follows, ["mcVersion"] = h.McVersion, ["loader"] = h.Loader,
+                ["categories"] = Strs(h.Categories), ["gallery"] = Strs(h.Gallery),
             }).ToArray()),
+            ["more"] = more,
+            ["nextOffset"] = offset + hits.Count,
+            ["categories"] = Chips(chips),
         };
     }
 
@@ -586,6 +635,8 @@ public class FmApi
                         : !h.Loaders.Contains(pack.Meta.Loader!) && h.Loaders.Contains("fabric") && pack.Meta.Loader == "neoforge" ? "Fabric mod, runs through Connector" : null,
                     ["categories"] = new JsonArray(h.Categories.Select(x => (JsonNode)JsonValue.Create(x)!).ToArray()),
                     ["source"] = h.Source,
+                    // 0.9.9
+                    ["gallery"] = Strs(h.Gallery), ["follows"] = h.Follows, ["updated"] = h.Updated, ["author"] = h.Author,
                 };
                 if (h.Source == "curseforge") { o["blocked"] = h.Blocked; o["url"] = SafeIcon(h.Url); }
                 return (JsonNode)o;
@@ -623,6 +674,109 @@ public class FmApi
         _vm.FromFm = true;
         try { await _vm.RemoveModAsync(pack, entry); }
         finally { _vm.FromFm = false; }
+        return Ok();
+    }
+
+    // ------------------------------------------------------------------ 0.9.9: one project's details
+
+    /// <summary>{ id, source: "modrinth"|"curseforge", slug? } → the project's details for FM's side panel (cached 10 minutes).</summary>
+    static async Task<JsonObject> ProjectAsync(JsonObject b)
+    {
+        string? id, source, slug;
+        try { id = ((string?)b["id"])?.Trim(); source = (string?)b["source"] ?? "modrinth"; slug = (string?)b["slug"]; }
+        catch { return Fail("id, source and slug are text."); }
+        if (source is not ("modrinth" or "curseforge")) return Fail("source is modrinth or curseforge.");
+        if (!Browse.IsProjectId(id, source)) return Fail(source == "curseforge" ? "id is a CurseForge project number." : "id is a Modrinth project id or slug.");
+        InstalledPack? pack = null;
+        if (slug is not null && (pack = FindPack(slug)) is null) return Fail("No pack with that name.");
+        try { return await Browse.ProjectAsync(id!, source, pack); }
+        catch (CurseForgeUnavailableException e) { return Fail(e.Message); }
+        catch (HttpRequestException e) when (e.Message.Contains("-> 404")) { return Fail("Modrinth doesn't know that project."); }
+        catch (Exception e) { return Fail($"Couldn't get that project ({e.Message})."); }
+    }
+
+    // ------------------------------------------------------------------ 0.9.9: shader packs
+
+    readonly Dictionary<string, (string key, JsonArray shaders)> _shadersCache = new();
+
+    /// <summary>?pack= → { ok, shaders:[{file, title, icon, projectId, description}], shaderLoader, locked }.</summary>
+    async Task<JsonObject> ShadersAsync(string? slug)
+    {
+        if (FindPack(slug) is not { Meta: not null } pack) return Fail("No pack with that name.");
+        var list = await Task.Run(() => Shaders.List(pack));
+        var key = $"{pack.Meta.InstalledAt}|{string.Join(",", list.Select(s => s.File))}";
+        if (!_shadersCache.TryGetValue(pack.Slug, out var cached) || cached.key != key)
+        {
+            try { await Task.Run(() => Shaders.DescribeAsync(pack, list)); } catch { }
+            cached = (key, new JsonArray(list.OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase).Select(s => (JsonNode)new JsonObject
+            {
+                ["file"] = s.File, ["title"] = s.Title, ["icon"] = Browse.SafeImage(s.Icon), ["projectId"] = s.ProjectId, ["description"] = s.Description,
+            }).ToArray()));
+            _shadersCache[pack.Slug] = cached;
+        }
+        return new JsonObject
+        {
+            ["ok"] = true,
+            ["shaders"] = cached.shaders.DeepClone(),
+            ["shaderLoader"] = await Task.Run(() => Shaders.LoaderIn(pack)),
+            ["locked"] = _vm.Core.Server.CurrentSlug == pack.Slug,
+        };
+    }
+
+    /// <summary>{ slug, q, offset, sort, category } → shader packs on Modrinth for the pack's Minecraft version and shader loader.</summary>
+    async Task<JsonObject> ShaderSearchAsync(JsonObject b)
+    {
+        if (FindPack((string?)b["slug"]) is not { Meta: not null } pack) return Fail("No pack with that name.");
+        var chips = await Browse.CategoriesAsync("shader");
+        if (CheckBrowse(b, chips, out var q, out var offset, out var sort, out var category) is { } bad) return Fail(bad);
+        var packLoader = await Task.Run(() => Shaders.LoaderIn(pack));
+        var loader = Browse.ShaderSearchLoader(packLoader);
+        List<ProjectHit> hits; bool more;
+        try { (hits, more) = await Browse.SearchShadersAsync(pack.Meta.McVersion, loader, q, offset, sort, category); }
+        catch (Exception e) { return Fail($"Modrinth didn't answer ({e.Message})."); }
+        var have = Shaders.ReadList(pack.Dir).Values.Select(k => k.ProjectId).ToHashSet();
+        if (_shadersCache.TryGetValue(pack.Slug, out var c))
+            foreach (var s in c.shaders.OfType<JsonObject>()) if ((string?)s["projectId"] is { } pid) have.Add(pid);
+        return new JsonObject
+        {
+            ["ok"] = true,
+            ["sort"] = ModBrowser.ResolveSort(sort, q),
+            ["category"] = category,
+            ["shaderLoader"] = packLoader,
+            ["searchLoader"] = loader,
+            ["hits"] = new JsonArray(hits.Select(h => (JsonNode)new JsonObject
+            {
+                ["id"] = h.Id, ["slug"] = h.Slug, ["title"] = h.Title, ["description"] = h.Description, ["icon"] = h.Icon,
+                ["downloads"] = h.Downloads, ["follows"] = h.Follows, ["categories"] = Strs(h.Categories), ["gallery"] = Strs(h.Gallery),
+                ["added"] = have.Contains(h.Id), ["updated"] = h.Updated, ["author"] = h.Author, ["source"] = "modrinth",
+            }).ToArray()),
+            ["more"] = more,
+            ["nextOffset"] = offset + hits.Count,
+            ["categories"] = Chips(chips),
+        };
+    }
+
+    /// <summary>{ slug, id, title } → a job that adds the shader pack (and Iris or Oculus first when the pack has no shader loader).</summary>
+    JsonObject ShaderAdd(JsonObject b)
+    {
+        if (FindPack((string?)b["slug"]) is not { Meta: not null } pack) return Fail("No pack with that name.");
+        string? id, title;
+        try { id = (string?)b["id"]; title = (string?)b["title"]; } catch { return Fail("id and title are text."); }
+        if (!Browse.IsProjectId(id, "modrinth") || id!.Contains('.')) return Fail("Which shader pack? Give its Modrinth id.");
+        if (_vm.Core.Server.CurrentSlug == pack.Slug) return Fail("Stop the server first. You can't change a pack while you're hosting it.");
+        title = string.IsNullOrWhiteSpace(title) ? "the shader pack" : title.Length > 80 ? title[..80] : title;
+        return Job($"Adding {title}", () => _vm.AddShaderAsync(pack, id, title));
+    }
+
+    async Task<JsonObject> ShaderRemoveAsync(JsonObject b)
+    {
+        if (FindPack((string?)b["slug"]) is not { Meta: not null } pack) return Fail("No pack with that name.");
+        string? file;
+        try { file = (string?)b["file"]; } catch { return Fail("file is text."); }
+        if (_vm.Core.Server.CurrentSlug == pack.Slug) return Fail("Stop the server first. You can't change a pack while you're hosting it.");
+        if (!Shaders.IsShaderFile(file) || Shaders.List(pack).All(s => s.File != file)) return Fail("That shader pack isn't in the pack.");
+        try { await _vm.RemoveShaderAsync(pack, file!); }
+        catch (Exception e) { return Fail(e.Message); }
         return Ok();
     }
 
@@ -730,7 +884,7 @@ public class FmApi
                 var linked = await Task.Run(() => Launchers.LinkedTo(pack.Slug).ToList());
                 foreach (var inst in linked)
                 {
-                    try { await Task.Run(() => ClientPack.InstallIntoAsync(pack, inst.GameDir)); }
+                    try { await Task.Run(() => Launchers.InstallPackAsync(pack, inst.GameDir)); }
                     catch (Exception e) { throw new InvalidOperationException($"{inst.Name}: {e.Message} Is Minecraft running from that instance?"); }
                 }
             }

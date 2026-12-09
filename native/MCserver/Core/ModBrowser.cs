@@ -29,6 +29,13 @@ public record ModHit(string ProjectId, string Slug, string Title, string Descrip
     public bool Blocked { get; init; }
     /// <summary>The mod's web page.</summary>
     public string? Url { get; init; }
+    /// <summary>0.9.9: up to six screenshots (Modrinth's or CurseForge's image hosts only).</summary>
+    public List<string> Gallery { get; init; } = new();
+    /// <summary>Modrinth follows (CurseForge has none: null).</summary>
+    public long? Follows { get; init; }
+    /// <summary>When it last changed (ISO date).</summary>
+    public string? Updated { get; init; }
+    public string? Author { get; init; }
 }
 
 /// <summary>A mod category chip. Id is Modrinth's category name.</summary>
@@ -168,7 +175,10 @@ public static class ModBrowser
             (string)h["project_id"]!, slug, (string?)h["title"] ?? "", (string?)h["description"] ?? "",
             (long?)h["downloads"] ?? 0, (string?)h["icon_url"], (string?)h["client_side"] ?? "required", (string?)h["server_side"] ?? "required",
             cats.Where(c => c is "fabric" or "forge" or "neoforge" or "quilt").ToList())
-        { Categories = shown, Url = slug.Length > 0 ? $"https://modrinth.com/mod/{slug}" : null };
+        {
+            Categories = shown, Url = slug.Length > 0 ? $"https://modrinth.com/mod/{slug}" : null,
+            Gallery = Browse.HitGallery(h), Follows = (long?)h["follows"] ?? 0, Updated = (string?)h["date_modified"], Author = (string?)h["author"],
+        };
     }
 
     // ------------------------------------------------------------------ what's in the pack

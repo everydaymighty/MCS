@@ -1335,6 +1335,35 @@ public partial class MainViewModel : ObservableObject
         finally { if (hit is not null) hit.Busy = false; ShowProgress = false; }
     }
 
+    /// <summary>0.9.9: add a Modrinth shader pack to the pack (and Iris or Oculus first if it has no shader loader).
+    /// Throws when it can't, so FM's job reports why.</summary>
+    public async Task AddShaderAsync(InstalledPack pack, string projectId, string title)
+    {
+        if (ModsLocked(pack)) throw new InvalidOperationException("Stop the server first. You can't change a pack while you're hosting it.");
+        await SnapshotAsync(pack, $"before adding {title}");
+        ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Adding {title}…";
+        try
+        {
+            Action<Progress> progress = p => _ui(() => ProgressText = p.Detail is { } d ? char.ToUpper(d[0]) + d[1..] : ProgressText);
+            var who = MyName.Length > 0 ? MyName : null;
+            var (name, loaderAdded) = await Task.Run(() => Shaders.AddAsync(pack, projectId, progress, who));
+            Toast?.Invoke("Shader pack added",
+                (loaderAdded.Count > 0 ? $"{string.Join(", ", loaderAdded)} came too, to run it. " : "") + $"{name} is in {pack.Title}. Your friends get it automatically. Pick it in Options, Video Settings, Shader Packs.", "good");
+            await AfterModsChanged(pack.Slug);
+        }
+        catch (Exception e) { Toast?.Invoke("Couldn't add the shader pack", e.Message, "bad"); throw; }
+        finally { ShowProgress = false; }
+    }
+
+    public async Task RemoveShaderAsync(InstalledPack pack, string file)
+    {
+        if (ModsLocked(pack)) throw new InvalidOperationException("Stop the server first. You can't change a pack while you're hosting it.");
+        await SnapshotAsync(pack, "before removing a shader pack");
+        var title = await Task.Run(() => Shaders.Remove(pack, file, MyName.Length > 0 ? MyName : null));
+        Toast?.Invoke("Shader pack removed", $"{title} is out of {pack.Title}.", "info");
+        await AfterModsChanged(pack.Slug);
+    }
+
     [RelayCommand]
     async Task RemoveMod(ModItemVm mod)
     {
@@ -1585,7 +1614,7 @@ public partial class MainViewModel : ObservableObject
         inst.Busy = true; ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Putting {pack.Title}'s mods into {inst.Name}…";
         try
         {
-            await Task.Run(() => ClientPack.InstallIntoAsync(pack, inst.Inst.GameDir, p => _ui(() => OnInstallProgress(p))));
+            await Task.Run(() => Launchers.InstallPackAsync(pack, inst.Inst.GameDir, p => _ui(() => OnInstallProgress(p))));
             Toast?.Invoke("Mods in place", $"{inst.Name} now has {pack.Title}'s mods. Your old mods folder was kept as mods.before-mcserver.", "good");
         }
         catch (Exception e) { Toast?.Invoke("Couldn't copy the mods", e.Message + " Is Minecraft running from that instance?", "bad"); }
@@ -1770,7 +1799,7 @@ public partial class MainViewModel : ObservableObject
             else if (inst.Linked?.installedAt != pack.Meta.InstalledAt)
             {
                 ProgressText = "Updating the mods first…";
-                await Task.Run(() => ClientPack.InstallIntoAsync(pack, inst.GameDir, p => _ui(() => OnInstallProgress(p))));
+                await Task.Run(() => Launchers.InstallPackAsync(pack, inst.GameDir, p => _ui(() => OnInstallProgress(p))));
             }
             // Always make sure our own mod is the current one (it updates with the app).
             try { ClientPack.PlaceOwnMod(Path.Combine(inst.GameDir, "mods"), pack.Meta); } catch { }

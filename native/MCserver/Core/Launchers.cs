@@ -160,8 +160,15 @@ public static partial class Launchers
                 "OverrideMemory=true", $"MaxMemAlloc={memMb}", "MinMemAlloc=1024", "notes=Set up by MCserver. It keeps the mods in sync with your friends.", ""));
         }
         var game = Directory.Exists(Path.Combine(inst, "minecraft")) ? Path.Combine(inst, "minecraft") : Path.Combine(inst, ".minecraft");
-        await ClientPack.InstallIntoAsync(pack, game, onProgress);
+        await InstallPackAsync(pack, game, onProgress);
         return new LauncherInstance(launcher.Kind, pack.Title, game, meta.McVersion, meta.Loader, meta.LoaderVersion);
+    }
+
+    /// <summary>Put the pack's client files into a game folder (ClientPack), then its shader packs (0.9.9).</summary>
+    public static async Task InstallPackAsync(InstalledPack pack, string gameDir, Action<Progress>? onProgress = null)
+    {
+        await ClientPack.InstallIntoAsync(pack, gameDir, onProgress);
+        Shaders.SyncInto(pack, gameDir);
     }
 
     /// <summary>Server packs may only know "bundled"; ask the loader's meta for its newest version then.</summary>
@@ -373,7 +380,7 @@ public static partial class Launchers
         }
 
         var gameDir = Path.Combine(root, "mcserver", pack.Slug);
-        await ClientPack.InstallIntoAsync(pack, gameDir, onProgress);
+        await InstallPackAsync(pack, gameDir, onProgress);
         AddOfficialProfile(root, pack, versionId, gameDir, meta.MemoryMb);
         return note ?? $"Open the Minecraft Launcher and pick the \"{pack.Title}\" profile. If the launcher was already open, restart it first.";
     }

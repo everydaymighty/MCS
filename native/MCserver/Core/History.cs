@@ -115,7 +115,7 @@ public static partial class History
 
     // ------------------------------------------------------------------ mods
 
-    static readonly string[] ModFolders = { "mods", ModBrowser.ClientModsFolder };
+    static readonly string[] ModFolders = { "mods", ModBrowser.ClientModsFolder, Shaders.Folder };
     static readonly string[] ModFiles = { ModBrowser.ChangesFile, "pack-meta.json" };
 
     /// <summary>Save the pack's mod set (mods, client-only mods, change list, pack info) before a change.</summary>
@@ -147,6 +147,10 @@ public static partial class History
                 var f = Path.Combine(pack.Dir, name);
                 if (File.Exists(f)) z.CreateEntryFromFile(f, name, CompressionLevel.Optimal);
             }
+            // 0.9.9: the shader list, always, so a rollback knows this snapshot has the shader packs too.
+            var sl = Path.Combine(pack.Dir, Shaders.ListFile);
+            if (File.Exists(sl)) z.CreateEntryFromFile(sl, Shaders.ListFile, CompressionLevel.Optimal);
+            else using (var w = new StreamWriter(z.CreateEntry(Shaders.ListFile).Open())) w.Write("{}");
         }
         File.Move(tmp, zip, true);
         Prune(dir);
@@ -197,13 +201,17 @@ public static partial class History
         using (var z = ZipFile.OpenRead(zip)) SafePath.SafeExtract(z, staging);
 
         SnapshotMods(pack, "before rollback");
+        // Snapshots from before 0.9.9 never saved shader packs: leave them as they are then.
+        var hasShaders = File.Exists(Path.Combine(staging, Shaders.ListFile));
         foreach (var folder in ModFolders)
         {
+            if (folder == Shaders.Folder && !hasShaders) continue;
             var d = Path.Combine(pack.Dir, folder);
             if (Directory.Exists(d)) Directory.Delete(d, true);
             var from = Path.Combine(staging, folder);
             if (Directory.Exists(from)) Directory.Move(from, d);
         }
+        if (hasShaders) File.Copy(Path.Combine(staging, Shaders.ListFile), Path.Combine(pack.Dir, Shaders.ListFile), true);
         var changes = Path.Combine(staging, ModBrowser.ChangesFile);
         var changesDest = Path.Combine(pack.Dir, ModBrowser.ChangesFile);
         if (File.Exists(changes)) File.Copy(changes, changesDest, true);
