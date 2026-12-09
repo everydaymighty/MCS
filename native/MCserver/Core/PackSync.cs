@@ -29,7 +29,7 @@ public partial class PackSync
     CancellationTokenSource? _cts;
 
     // Top-level things that are personal or live state, never sent or replaced.
-    [GeneratedRegex(@"^(world|world\.previous|logs|crash-reports|backups|_[^/]*)(/|$)|^(server\.properties|eula\.txt|ops\.json|whitelist\.json|banned-players\.json|banned-ips\.json|usercache\.json|installer\.log)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(world|world\.previous|logs|crash-reports|backups|\.mcserver-snapshots|_[^/]*)(/|$)|^(server\.properties|eula\.txt|ops\.json|whitelist\.json|banned-players\.json|banned-ips\.json|usercache\.json|installer\.log)$", RegexOptions.IgnoreCase)]
     private static partial Regex Personal();
 
     public static bool IsPersonal(string rel) => Personal().IsMatch(rel.Replace('\\', '/'));

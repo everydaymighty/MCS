@@ -477,6 +477,7 @@ public partial class MainViewModel : ObservableObject
         Core.HandoffPhase += t => _ = _ui(() => { ShowProgress = true; ProgressIndeterminate = true; ProgressText = t; });
         Core.WorldProgress += (stage, pct, detail) => _ = _ui(() => OnWorldProgress(stage, pct, detail));
         Core.Server.LogLine += l => _ = _ui(() => AppendLog(l));
+        InitModFix();
         Core.Server.StateChanged += () => _ = _ui(Refresh);
         Core.PacksChanged += () => _ = _ui(() => { RefreshPacks(); Refresh(); });
         Core.PackProgress += (stage, pct, detail) => _ = _ui(() => OnPackProgress(stage, pct, detail));
@@ -1788,6 +1789,14 @@ public partial class MainViewModel : ObservableObject
                 return;
             }
 
+            // 0.9.11: the game stopped on a mod version error last time? Fix the pack first.
+            if (inst is not null && await CheckLastGameAsync(inst.GameDir, pack))
+            {
+                ShowProgress = true; ProgressIndeterminate = true;
+                var fixedSlug = pack.Slug;
+                pack = MCserver.Core.Packs.ListInstalled().First(p => p.Slug == fixedSlug);
+            }
+
             // 4. The instance with the pack's mods, kept up to date.
             if (inst is null)
             {
@@ -1806,6 +1815,7 @@ public partial class MainViewModel : ObservableObject
 
             // 5. Start the game and join.
             Launchers.Launch(inst, server);
+            WatchGame(inst.GameDir, pack.Slug);
             Toast?.Invoke("Starting Minecraft", $"{pack.Title} is starting" + (server is not null ? " and joins the server when it loads." : ".") + " The first start takes a few minutes.", "good");
         }
         catch (Exception e) { Toast?.Invoke("Couldn't start the game", e.Message, "bad"); }

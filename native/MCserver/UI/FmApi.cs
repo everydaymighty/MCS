@@ -11,7 +11,7 @@ namespace MCserver.UI;
 /// window and FM always agree. Long jobs answer at once with a job id and report through
 /// /v2/status "busy". Only reachable from this PC (see LocalLink for the safety checks).
 /// </summary>
-public class FmApi
+public partial class FmApi
 {
     /// <summary>Started with --fm: hidden in the tray, closing the window hides it.</summary>
     public static bool FmMode { get; set; }
@@ -82,6 +82,9 @@ public class FmApi
                 "/v2/log" => (200, Log(long.TryParse(q.GetValueOrDefault("after"), out var a) ? a : 0)),
                 "/v2/waypoints" => (200, await _vm.Core.WaypointsAsync(q.GetValueOrDefault("pack"), "list")),
                 "/v2/shaders" => (200, await ShadersAsync(q.GetValueOrDefault("pack"))),
+                "/v2/mods/versions" => (200, await ModVersionsAsync(q.GetValueOrDefault("pack"), q.GetValueOrDefault("mod"))),
+                "/v2/mods/snapshots" => (200, ModSnapshotsOf(q.GetValueOrDefault("pack"))),
+                "/v2/mods/last-fix" => (200, LastFixOf(q.GetValueOrDefault("pack"))),
                 _ => (404, Fail("not found")),
             };
         }
@@ -104,6 +107,9 @@ public class FmApi
             "/v2/mods/add" => ModAdd(b),
             "/v2/mods/remove" => await ModRemoveAsync(b),
             "/v2/mods/folder" => WithPack(b, p => Explore(Path.Combine(p.Dir, "mods"))),
+            "/v2/mods/set-version" => ModSetVersion(b),
+            "/v2/mods/rollback" => ModRollback(b),
+            "/v2/mods/disable" => ModDisable(b),
             "/v2/project" => await ProjectAsync(b),
             "/v2/shaders/search" => await ShaderSearchAsync(b),
             "/v2/shaders/add" => ShaderAdd(b),

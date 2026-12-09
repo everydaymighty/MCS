@@ -671,10 +671,12 @@
                                         <ListBox.ItemTemplate>
                                             <DataTemplate DataType="{x:Type local:ModItemVm}">
                                                 <Border x:Name="Row" CornerRadius="{DynamicResource SmallCorner}" Padding="8,6" Background="Transparent" ToolTip="{Binding Description}">
+                                                    <StackPanel>
                                                     <Grid>
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="Auto" />
                                                             <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
                                                             <ColumnDefinition Width="Auto" />
                                                         </Grid.ColumnDefinitions>
                                                         <Border Width="32" Height="32" CornerRadius="6" Background="{DynamicResource TileBrush}" Margin="0,0,10,0" ClipToBounds="True">
@@ -684,12 +686,56 @@
                                                             <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
                                                             <TextBlock Text="{Binding Sub}" Foreground="{DynamicResource FaintBrush}" FontSize="11" TextTrimming="CharacterEllipsis" />
                                                         </StackPanel>
-                                                        <ui:Button Grid.Column="2" Appearance="Transparent" Padding="6,4" ToolTip="Remove from the pack"
+                                                        <!-- 0.9.11: pick another version from Modrinth -->
+                                                        <ui:Button Grid.Column="2" Appearance="Transparent" Padding="6,4" ToolTip="Pick another version from Modrinth"
+                                                                   IsEnabled="{Binding Busy, Converter={StaticResource Not}}"
+                                                                   Command="{Binding DataContext.ToggleModVersionsCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <TextBlock Text="Version" FontSize="12" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+                                                                <ui:SymbolIcon Symbol="ChevronDown16" FontSize="11" Margin="4,1,0,0" Foreground="{DynamicResource MutedBrush}" />
+                                                            </StackPanel>
+                                                        </ui:Button>
+                                                        <ui:Button Grid.Column="3" Appearance="Transparent" Padding="6,4" ToolTip="Remove from the pack"
                                                                    IsEnabled="{Binding Busy, Converter={StaticResource Not}}"
                                                                    Command="{Binding DataContext.RemoveModCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
                                                             <ui:SymbolIcon Symbol="Delete24" FontSize="15" />
                                                         </ui:Button>
                                                     </Grid>
+                                                    <!-- The Version menu, opened in place under the mod -->
+                                                    <Border Background="{DynamicResource TileBrush}" CornerRadius="{DynamicResource SmallCorner}" Padding="10,8" Margin="42,8,0,2"
+                                                            Visibility="{Binding VersionsOpen, Converter={StaticResource BoolVis}}">
+                                                        <StackPanel>
+                                                            <ui:ProgressRing IsIndeterminate="True" Width="20" Height="20" HorizontalAlignment="Left" Margin="0,2,0,4"
+                                                                             Visibility="{Binding VersionsLoading, Converter={StaticResource BoolVis}}" />
+                                                            <TextBlock Text="{Binding VersionsNote}" Foreground="{DynamicResource FaintBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4"
+                                                                       Visibility="{Binding VersionsNote, Converter={StaticResource EmptyCollapsed}}" />
+                                                            <ItemsControl ItemsSource="{Binding Versions}">
+                                                                <ItemsControl.ItemTemplate>
+                                                                    <DataTemplate DataType="{x:Type local:ModVersionVm}">
+                                                                        <Grid Margin="0,2">
+                                                                            <Grid.ColumnDefinitions>
+                                                                                <ColumnDefinition Width="*" />
+                                                                                <ColumnDefinition Width="Auto" />
+                                                                            </Grid.ColumnDefinitions>
+                                                                            <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                                                                                <Run Text="{Binding Number, Mode=OneWay}" FontWeight="SemiBold" />
+                                                                                <Run Text="  " /><Run Text="{Binding Detail, Mode=OneWay}" Foreground="{DynamicResource FaintBrush}" FontSize="11" />
+                                                                            </TextBlock>
+                                                                            <Border Grid.Column="1" Style="{StaticResource Chip}" Background="#244A2A" Padding="8,2"
+                                                                                    Visibility="{Binding IsCurrent, Converter={StaticResource BoolVis}}">
+                                                                                <TextBlock Text="Installed" FontSize="11" Foreground="{DynamicResource GrassBrush}" />
+                                                                            </Border>
+                                                                            <ui:Button Grid.Column="1" Content="Use" Padding="10,2" FontSize="12"
+                                                                                       Visibility="{Binding CanUse, Converter={StaticResource BoolVis}}"
+                                                                                       IsEnabled="{Binding Owner.Busy, Converter={StaticResource Not}}"
+                                                                                       Command="{Binding DataContext.UseModVersionCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
+                                                                        </Grid>
+                                                                    </DataTemplate>
+                                                                </ItemsControl.ItemTemplate>
+                                                            </ItemsControl>
+                                                        </StackPanel>
+                                                    </Border>
+                                                    </StackPanel>
                                                 </Border>
                                                 <DataTemplate.Triggers>
                                                     <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
@@ -868,14 +914,59 @@
                     </TabItem>
                 </TabControl>
 
+                <StackPanel Grid.Row="3">
+                <!-- 0.9.11: "Fixed it" note after an auto-fix or a version switch, with Undo -->
+                <Border Margin="0,12,0,0" Padding="14,12"
+                        Visibility="{Binding FixNoteVisible, Converter={StaticResource BoolVis}}">
+                    <Border.Style>
+                        <Style TargetType="Border" BasedOn="{StaticResource Card}">
+                            <Setter Property="BorderBrush" Value="#7A5A2E" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding FixNoteGood}" Value="True">
+                                    <Setter Property="BorderBrush" Value="#2F6B36" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ui:SymbolIcon Symbol="WrenchScrewdriver24" FontSize="20" Margin="0,1,12,0" VerticalAlignment="Top" Foreground="{DynamicResource GrassBrush}" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding FixNoteTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding FixNoteText}" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                            <ui:Button Padding="10,5" Margin="0,0,6,0" Command="{Binding UndoFixCommand}"
+                                       IsEnabled="{Binding FixNoteBusy, Converter={StaticResource Not}}"
+                                       Visibility="{Binding FixNoteCanUndo, Converter={StaticResource BoolVis}}">
+                                <StackPanel Orientation="Horizontal">
+                                    <ui:SymbolIcon Symbol="ArrowUndo24" FontSize="14" />
+                                    <TextBlock Text="Undo" Margin="6,0,0,0" />
+                                </StackPanel>
+                            </ui:Button>
+                            <ui:Button Padding="10,5" Margin="0,0,6,0" Command="{Binding TurnOffFromNoteCommand}" Content="{Binding FixNoteTurnOffText}"
+                                       IsEnabled="{Binding FixNoteBusy, Converter={StaticResource Not}}"
+                                       Visibility="{Binding FixNoteCanTurnOff, Converter={StaticResource BoolVis}}" />
+                            <ui:Button Appearance="Transparent" Padding="6,5" Command="{Binding DismissFixCommand}" ToolTip="Hide">
+                                <ui:SymbolIcon Symbol="Dismiss16" FontSize="13" />
+                            </ui:Button>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
                 <!-- Progress strip -->
-                <Border Grid.Row="3" Style="{StaticResource Card}" Margin="0,12,0,0"
+                <Border Style="{StaticResource Card}" Margin="0,12,0,0"
                         Visibility="{Binding ShowProgress, Converter={StaticResource BoolVis}}">
                     <StackPanel>
                         <TextBlock Text="{Binding ProgressText}" Margin="0,0,0,8" />
                         <ProgressBar Height="4" Maximum="100" Value="{Binding ProgressValue}" IsIndeterminate="{Binding ProgressIndeterminate}" />
                     </StackPanel>
                 </Border>
+                </StackPanel>
             </Grid>
 
             <!-- ============ Right: me + friends ============ -->

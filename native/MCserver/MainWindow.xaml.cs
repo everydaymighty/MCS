@@ -107,6 +107,12 @@ public partial class MainWindow : FluentWindow
                 if (args[show + 1] == "friend") AddFriend_Click(this, new RoutedEventArgs());
                 if (args[show + 1] == "launchers") Tabs.SelectedIndex = 2;
                 if (args[show + 1] == "mods") Tabs.SelectedIndex = 1;
+                if (args[show + 1] == "modfix")
+                {
+                    Tabs.SelectedIndex = 1;
+                    for (int t = 0; t < 60 && (_vm.PackMods.Count == 0 || _vm.ModsLoading); t++) await Task.Delay(250);
+                    await _vm.ShowModFixDemoAsync();
+                }
                 if (args[show + 1] == "newpack") await _vm.OpenNewPackCommand.ExecuteAsync(null);
                 if (args[show + 1] == "history" && _vm.Packs.FirstOrDefault() is { } hp) _vm.OpenHistoryCommand.Execute(hp);
                 if (args[show + 1] == "share" && (_vm.Packs.FirstOrDefault(p => !_vm.Core.ShareOf(p.Pack.Slug).Everyone) ?? _vm.Packs.FirstOrDefault()) is { } sp) _vm.OpenShareCommand.Execute(sp);

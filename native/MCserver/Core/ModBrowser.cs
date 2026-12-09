@@ -346,7 +346,7 @@ public static class ModBrowser
     internal static void WriteChanges(string packDir, Changes c) =>
         File.WriteAllText(System.IO.Path.Combine(packDir, ChangesFile), JsonSerializer.Serialize(c, Http.JsonOpts));
 
-    static IEnumerable<JsonNode> MrpackFiles(string packDir)
+    internal static IEnumerable<JsonNode> MrpackFiles(string packDir)
     {
         var mrpack = System.IO.Path.Combine(packDir, ClientPack.MrpackName);
         if (!File.Exists(mrpack)) return Enumerable.Empty<JsonNode>();
