@@ -71,6 +71,8 @@ if (args.Length >= 2 && args[0] == "play")
     return 0;
 }
 
+if (args.Length >= 1 && args[0] == "modfix-live") return await ModFixTests.LiveAsync(tmp) == 0 ? 0 : 1;
+
 if (args.Length >= 2 && args[0] == "makemono")
 {
     // Build the group's "Mono" pack in the real app data folder: NeoForge 1.21.1 + Connector and friends,
@@ -1594,6 +1596,9 @@ static byte[] MakeTestPng(int w, int h)
     Skins.Use(null);
     Skins.ResetForTests();
 }
+
+// 0.9.11: mod versions, snapshots, crash auto-fix
+await ModFixTests.RunAsync(Check, tmp);
 
 try { Directory.Delete(tmp, true); } catch { }
 Console.WriteLine($"\n{passed} passed, {failed} failed");

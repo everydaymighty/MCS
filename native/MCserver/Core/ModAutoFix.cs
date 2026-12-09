@@ -72,7 +72,8 @@ public static partial class ModFix
             return true;
         }
 
-        foreach (var p in problems)
+        // Version wishes of other mods first, so a swap picks a version they can use too.
+        foreach (var p in problems.OrderBy(p => p.Kind switch { ProblemKind.WrongDependency => 0, ProblemKind.MissingDependency => 1, _ => 2 }))
         {
             var who = Find(installed, p.ModId, p.ModName, p.Kind == ProblemKind.WrongFile ? p.File : null);
             var whoTitle = TitleOf(who, p.ModName, p.ModId);
@@ -93,7 +94,15 @@ public static partial class ModFix
                     var dep = Find(installed, p.DepId, p.DepName);
                     var depTitle = TitleOf(dep, p.DepName, p.DepId!);
                     var range = VersionRange.Parse(p.Range);
-                    if (dep is not null && await TrySwap(dep, range, $"{whoTitle} needs {depTitle} {range?.Text ?? p.Range}".TrimEnd(), p.DepName)) break;
+                    if (dep is not null && await TrySwap(dep, range, $"{whoTitle} needs that version", p.DepName))
+                    {
+                        // Already being swapped for another reason, to a version this mod can't use: update this mod too.
+                        var planned = plan.Steps.FirstOrDefault(s => s.Mod == dep)?.Version;
+                        if (planned is null || range is null || range.Contains(planned.Short)) break;
+                        if (who is not null && await TrySwap(who, null, $"to work with {depTitle} {planned.Short}", p.ModName)) break;
+                        CannotOff(who, whoTitle, $"it needs {depTitle} {p.Range}, which doesn't fit with the rest");
+                        break;
+                    }
                     // No version of the dependency fits: a newer (or older) build of the mod that asked may want what's there.
                     if (who is not null && await TrySwap(who, null, $"to work with {depTitle} {p.Present}".TrimEnd(), p.ModName)) break;
                     CannotOff(who, whoTitle, $"it needs {depTitle} {p.Range}, and no version of either fits {loaderName} on Minecraft {mc}");

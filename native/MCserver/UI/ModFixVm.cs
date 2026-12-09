@@ -263,8 +263,9 @@ public partial class MainViewModel
     }
 
     /// <summary>For --show modfix (screenshots): open the first mod's Version menu and show the last fix note.</summary>
-    internal async Task ShowModFixDemoAsync()
+    internal async Task ShowModFixDemoAsync(string? filter = null)
     {
+        if (filter is not null) ModsFilter = filter;
         if (PackMods.FirstOrDefault() is { } first) await ToggleModVersions(first);
         foreach (var p in MCserver.Core.Packs.ListInstalled())
             if (ModFix.ReadLastFix(p.Dir) is { } f) { ShowFixNote(f); break; }
