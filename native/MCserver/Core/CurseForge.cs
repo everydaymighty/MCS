@@ -60,6 +60,9 @@ public static class CurseForge
         catch (CurseForgeUnavailableException e) { Unavailable = e.Message; throw; }
     }
 
+    /// <summary>A GET through the proxy (paths only made from checked ids), keeping track of availability.</summary>
+    public static Task<JsonNode> GetAsync(string path) => CallAsync(path);
+
     /// <summary>For tests: forget the availability state and the cached categories.</summary>
     internal static void Reset() { Unavailable = null; _categories = null; }
 
@@ -204,6 +207,10 @@ public static class CurseForge
             Categories = cats, Source = "curseforge",
             Blocked = (bool?)h["allowModDistribution"] == false,
             Url = SafeHttps((string?)h["links"]?["websiteUrl"]),
+            Gallery = Browse.Gallery((h["screenshots"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Select(x => (string?)x["url"] ?? (string?)x["thumbnailUrl"])),
+            Follows = null,
+            Updated = (string?)h["dateModified"],
+            Author = (string?)(h["authors"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault()?["name"],
         };
     }
 

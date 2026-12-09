@@ -550,7 +550,7 @@ public class AppCore
             foreach (var inst in linked)
             {
                 if (inst.Linked?.installedAt == pack.Meta.InstalledAt) continue;
-                try { await Task.Run(() => ClientPack.InstallIntoAsync(pack, inst.GameDir)); n++; }
+                try { await Task.Run(() => Launchers.InstallPackAsync(pack, inst.GameDir)); n++; }
                 catch (Exception e) { Note("Couldn't update your game's mods", $"{Launchers.DisplayName(inst.Launcher)} · {inst.Name}: {e.Message} Close Minecraft and use Put the mods in on the Launchers tab.", "bad"); }
             }
         }

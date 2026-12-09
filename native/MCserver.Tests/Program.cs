@@ -1240,6 +1240,207 @@ static byte[] MakeTestPng(int w, int h)
     Check("pack title: ours, else the slug", host.PackTitleFrom("wp", null) == "Waypoint Pack" && host.PackTitleFrom("unknown", null) == "unknown");
 }
 
+// 0.9.9: browsing (packs, shaders, project details) and shader packs kept in the pack.
+{
+    JsonObject O(string json) => JsonNode.Parse(json)!.AsObject();
+
+    // Images only from Modrinth's and CurseForge's image hosts.
+    Check("image: modrinth cdn kept", Browse.SafeImage("https://cdn.modrinth.com/data/x/images/a.webp") == "https://cdn.modrinth.com/data/x/images/a.webp");
+    Check("image: forgecdn kept", Browse.SafeImage("https://media.forgecdn.net/attachments/1/2/a.png") is not null);
+    Check("image: others dropped", Browse.SafeImage("http://cdn.modrinth.com/a.png") is null && Browse.SafeImage("https://evil.example/a.png") is null
+        && Browse.SafeImage("https://cdn.modrinth.com.evil.example/a.png") is null && Browse.SafeImage("https://user@cdn.modrinth.com/a.png") is null
+        && Browse.SafeImage("https://cdn.modrinth.com:8443/a.png") is null && Browse.SafeImage("data:image/png;base64,AAAA") is null && Browse.SafeImage(null) is null);
+    var many = Enumerable.Range(1, 9).Select(i => (string?)$"https://cdn.modrinth.com/g{i}.webp").Append("https://elsewhere.net/x.png").ToList();
+    var gal = Browse.Gallery(many, "https://cdn.modrinth.com/g3.webp");
+    Check("gallery: up to 6, featured first, no repeats, bad hosts dropped", gal.Count == 6 && gal[0].EndsWith("g3.webp") && gal.Distinct().Count() == 6 && gal.All(u => u.StartsWith("https://cdn.modrinth.com/")));
+
+    // Versions and loaders from search hits.
+    Check("versions: newest release, numbers not letters", Browse.NewestVersion(new[] { "1.21.10", "1.21.2", "1.21.11", "26.2-rc-1", "1.9" }) == "1.21.11"
+        && Browse.NewestVersion(new[] { "1.20.1", "26.1", "26.1.2" }) == "26.1.2" && Browse.NewestVersion(new[] { "24w14a" }) == "24w14a" && Browse.NewestVersion(Array.Empty<string>()) is null);
+    Check("versions: releases sorted, snapshots out", string.Join(",", Browse.Releases(new[] { "1.21.10", "1.21.2", "24w14a", "1.21", "26.3-rc-1" })) == "1.21,1.21.2,1.21.10");
+    var ph = Browse.ParsePackHit(O("""
+        {"project_id":"1KVo5zza","slug":"fabulously-optimized","title":"Fabulously Optimized","description":"d","downloads":5,"follows":7,
+         "icon_url":"https://cdn.modrinth.com/data/1KVo5zza/icon.png","categories":["fabric","optimization","lightweight"],
+         "display_categories":["fabric","optimization"],"versions":["1.21.1","1.21.10","1.20.1"],
+         "gallery":["https://cdn.modrinth.com/a.webp","https://bad.example/b.png"],"featured_gallery":"https://cdn.modrinth.com/f.webp"}
+        """));
+    Check("pack hit: loader, newest version, categories", ph is { Loader: "fabric", McVersion: "1.21.10", Follows: 7, Downloads: 5 } && string.Join(",", ph.Categories) == "optimization");
+    Check("pack hit: gallery featured first, safe only", string.Join(",", ph.Gallery) == "https://cdn.modrinth.com/f.webp,https://cdn.modrinth.com/a.webp");
+    Check("pack hit: bad icon dropped", Browse.ParsePackHit(O("""{"project_id":"x","icon_url":"https://evil.example/i.png"}""")).Icon is null);
+    Check("loader of: neoforge before forge", Browse.LoaderOf(new[] { "forge", "neoforge" }) == "neoforge" && Browse.LoaderOf(new[] { "magic" }) is null);
+
+    // Modrinth's tag list: modpack categories (header categories only), shader categories and features.
+    var tg9 = JsonNode.Parse("""
+        [{"name":"adventure","project_type":"modpack","header":"categories"},{"name":"kitchen-sink","project_type":"modpack","header":"categories"},
+         {"name":"fabric","project_type":"modpack","header":"loaders"},{"name":"adventure","project_type":"mod","header":"categories"},
+         {"name":"realistic","project_type":"shader","header":"categories"},{"name":"shadows","project_type":"shader","header":"features"},
+         {"name":"high","project_type":"shader","header":"performance impact"},{"name":"iris","project_type":"shader","header":"loaders"},
+         {"name":"cursed","project_type":"shader","header":"categories"}]
+        """)!.AsArray();
+    var packChips = Browse.CategoriesFromTags(tg9, "modpack");
+    Check("pack categories: modpack header categories only", string.Join(",", packChips.Select(c => c.Id)) == "adventure,kitchen-sink" && packChips[1].Name == "Kitchen sink");
+    var shaderChips = Browse.CategoriesFromTags(tg9, "shader");
+    Check("shader categories: categories then features, no loaders or cursed", string.Join(",", shaderChips.Select(c => c.Id)) == "realistic,shadows");
+    Check("category check: known taken, unknown and odd refused", Browse.CheckCategory("Realistic", shaderChips, out var cc) && cc == "realistic"
+        && !Browse.CheckCategory("potato", shaderChips, out _) && !Browse.CheckCategory("../x", Array.Empty<ModCategory>(), out _)
+        && Browse.CheckCategory(null, shaderChips, out var none) && none is null && Browse.CheckCategory("anything", Array.Empty<ModCategory>(), out _));
+
+    // Facets and urls.
+    Check("pack facets: modpacks, category", Browse.PackFacets(null).ToJsonString() == """[["project_type:modpack"]]"""
+        && Browse.PackFacets("magic").ToJsonString() == """[["project_type:modpack"],["categories:magic"]]""");
+    Check("shader facets: version, loader, category", Browse.ShaderFacets("1.21.1", "iris", "realistic").ToJsonString()
+        == """[["project_type:shader"],["versions:1.21.1"],["categories:iris"],["categories:realistic"]]""");
+    Check("shader search loader: iris unless only OptiFine", Browse.ShaderSearchLoader(null) == "iris" && Browse.ShaderSearchLoader("oculus") == "iris"
+        && Browse.ShaderSearchLoader("iris") == "iris" && Browse.ShaderSearchLoader("optifine") == "optifine");
+    var purl = Browse.SearchUrl(Browse.PackFacets(null), "", null, 40);
+    Check("pack search: empty q is popular (downloads), paged", purl.Contains("index=downloads") && purl.Contains("offset=40") && purl.Contains("limit=20") && purl.Contains("query=&"));
+    Check("pack search: text is relevance unless sorted", Browse.SearchUrl(Browse.PackFacets(null), "create", null, 0).Contains("index=relevance")
+        && Browse.SearchUrl(Browse.PackFacets(null), "create", "updated", 0).Contains("index=updated"));
+
+    // Search body checks.
+    Check("browse body: fine", MCserver.UI.FmApi.CheckBrowse(O("""{"q":" sky ","offset":20,"sort":"follows","category":"adventure"}"""), packChips, out var bq, out var bo, out var bs, out var bc) is null
+        && bq == "sky" && bo == 20 && bs == "follows" && bc == "adventure");
+    Check("browse body: empty is fine", MCserver.UI.FmApi.CheckBrowse(O("{}"), packChips, out var eq, out var eo, out var es, out var ec) is null && eq == "" && eo == 0 && es is null && ec is null);
+    Check("browse body: bad ones refused", MCserver.UI.FmApi.CheckBrowse(O("""{"sort":"price"}"""), packChips, out _, out _, out _, out _) is not null
+        && MCserver.UI.FmApi.CheckBrowse(O("""{"offset":-1}"""), packChips, out _, out _, out _, out _) is not null
+        && MCserver.UI.FmApi.CheckBrowse(O("""{"offset":"5"}"""), packChips, out _, out _, out _, out _) is not null
+        && MCserver.UI.FmApi.CheckBrowse(O("""{"category":"technology"}"""), packChips, out _, out _, out _, out _) is not null
+        && MCserver.UI.FmApi.CheckBrowse(O("""{"q":5}"""), packChips, out _, out _, out _, out _) is not null);
+
+    // Mod hits get gallery, follows, updated, author.
+    var mh = ModBrowser.ParseHit(JsonNode.Parse("""
+        {"project_id":"AANobbMI","slug":"sodium","title":"Sodium","follows":12,"date_modified":"2026-12-01T00:00:00Z","author":"jellysquid3",
+         "gallery":["https://cdn.modrinth.com/s.webp","javascript:alert(1)"],"categories":["fabric"]}
+        """)!);
+    Check("mod hit: gallery, follows, updated, author", string.Join(",", mh.Gallery) == "https://cdn.modrinth.com/s.webp" && mh.Follows == 12
+        && mh.Updated == "2026-12-01T00:00:00Z" && mh.Author == "jellysquid3");
+    var cfh = CurseForge.ParseHit(O("""
+        {"id":238222,"slug":"jei","name":"JEI","summary":"s","downloadCount":9,"dateModified":"2026-11-01T00:00:00Z","authors":[{"name":"mezz"}],
+         "screenshots":[{"url":"https://media.forgecdn.net/attachments/1/a.png","thumbnailUrl":"https://media.forgecdn.net/attachments/thumbnails/1/a.png"},{"url":"https://evil.example/b.png"}]}
+        """), new Dictionary<int, string>());
+    Check("curseforge hit: screenshots, updated, author, no follows", string.Join(",", cfh.Gallery) == "https://media.forgecdn.net/attachments/1/a.png"
+        && cfh.Updated == "2026-11-01T00:00:00Z" && cfh.Author == "mezz" && cfh.Follows is null);
+
+    // Shader hits.
+    var sh = Browse.ParseProjectHit(O("""
+        {"project_id":"HVnmMxH1","slug":"complementary-reimagined","title":"Complementary","author":"EminGT","follows":3,"downloads":4,
+         "display_categories":["colored-lighting","iris","optifine","vanilla-like"],"date_modified":"2026-12-03T00:00:00Z",
+         "icon_url":"https://cdn.modrinth.com/i.webp","gallery":["https://cdn.modrinth.com/1.webp"]}
+        """));
+    Check("shader hit: categories without loaders, author, gallery", string.Join(",", sh.Categories) == "colored-lighting,vanilla-like" && sh.Author == "EminGT"
+        && sh.Gallery.Count == 1 && sh.Updated is not null && sh.Icon is not null);
+
+    // Project details: Modrinth.
+    var mp = Browse.ParseModrinthProject(O("""
+        {"id":"AANobbMI","slug":"sodium","project_type":"mod","title":"Sodium","description":"fast","body":"# Sodium\nIt is fast.",
+         "icon_url":"https://cdn.modrinth.com/data/AANobbMI/icon.webp","downloads":10,"followers":20,"categories":["optimization"],"additional_categories":["fabric","utility"],
+         "license":{"id":"LicenseRef-Polyform-Shield-1.0.0","name":"","url":"https://github.com/x/LICENSE"},"updated":"2026-12-08T00:00:00Z","published":"2021-01-03T00:00:00Z",
+         "source_url":"https://github.com/CaffeineMC/sodium","issues_url":"javascript:alert(1)","wiki_url":null,"discord_url":"https://caffeinemc.net/discord",
+         "client_side":"required","server_side":"unsupported",
+         "game_versions":["1.16.5","1.20.1","1.21","1.21.1","1.21.2","1.21.10","1.21.11","26.1","26.2-rc-1","26.2","26.3"],
+         "gallery":[{"url":"https://cdn.modrinth.com/g1_350.webp","raw_url":"https://cdn.modrinth.com/g1.webp","featured":false,"title":"One","ordering":1},
+                    {"url":"https://cdn.modrinth.com/g2_350.webp","raw_url":"https://cdn.modrinth.com/g2.webp","featured":true,"title":"Two","description":"d","ordering":2},
+                    {"url":"https://evil.example/g3.png","featured":false,"ordering":0}]}
+        """));
+    Check("project: basics", (string?)mp["id"] == "AANobbMI" && (string?)mp["body"] == "# Sodium\nIt is fast." && (long?)mp["follows"] == 20 && (string?)mp["clientSide"] == "required");
+    Check("project: gallery featured first, raw urls, bad host dropped", mp["gallery"]!.AsArray().Count == 2 && (string?)mp["gallery"]![0]!["url"] == "https://cdn.modrinth.com/g2.webp"
+        && (string?)mp["gallery"]![0]!["title"] == "Two");
+    Check("project: categories without loaders", mp["categories"]!.ToJsonString() == """["optimization","utility"]""");
+    Check("project: last 8 game versions, releases, newest last", mp["gameVersions"]!.ToJsonString() == """["1.21","1.21.1","1.21.2","1.21.10","1.21.11","26.1","26.2","26.3"]""");
+    Check("project: links https only, page made", (string?)mp["links"]!["page"] == "https://modrinth.com/mod/sodium" && (string?)mp["links"]!["issues"] is null
+        && (string?)mp["links"]!["source"] == "https://github.com/CaffeineMC/sodium");
+    Check("project: license name falls back to id", (string?)mp["license"]!["name"] == "LicenseRef-Polyform-Shield-1.0.0");
+    var big = Browse.ParseModrinthProject(O("{\"id\":\"x\",\"body\":\"" + new string('a', 70000) + "\"}"));
+    Check("project: body capped at 60000", ((string?)big["body"])!.Length == Browse.BodyMax);
+    Check("project ids: checked", Browse.IsProjectId("AANobbMI", "modrinth") && Browse.IsProjectId("sodium", "modrinth") && !Browse.IsProjectId("../x/y", "modrinth")
+        && !Browse.IsProjectId("a b", "modrinth") && Browse.IsProjectId("238222", "curseforge") && !Browse.IsProjectId("jei", "curseforge") && !Browse.IsProjectId("", "modrinth"));
+
+    // CurseForge HTML description to plain markdown-ish text.
+    var cfHtml = """
+        <h2>About <b>JEI</b></h2><p>Shows&nbsp;items &amp; recipes.<br>Second line.</p>
+        <script>alert(1)</script><style>p{}</style><!-- note -->
+        <ul><li>One <i>thing</i></li><li><a href="https://example.com/a?x=1&amp;y=2">the wiki</a></li></ul>
+        <p>See <a href='javascript:alert(1)'>this</a> and <a href="https://x.example/(p)">parens</a>.</p>
+        <p><img src="https://media.forgecdn.net/a.png"><iframe src="https://youtube.com/x"></iframe>Done</p>
+        """;
+    var cfText = Browse.HtmlToText(cfHtml);
+    Check("html: heading as #", cfText.StartsWith("## About JEI\n\n"));
+    Check("html: paragraphs, br, entities", cfText.Contains("Shows items & recipes.\nSecond line."));
+    Check("html: list items as -", cfText.Contains("- One thing\n- [the wiki](https://example.com/a?x=1&y=2)"));
+    Check("html: only http(s) links kept, parens escaped", cfText.Contains("See this and [parens](https://x.example/(p%29).") && !cfText.Contains("javascript"));
+    Check("html: scripts, styles, comments, images, iframes gone", !cfText.Contains("alert") && !cfText.Contains("p{}") && !cfText.Contains("note") && !cfText.Contains("<") && cfText.EndsWith("Done"));
+    Check("html: no runs of blank lines", !cfText.Contains("\n\n\n"));
+    var cp = Browse.ParseCurseForgeProject(O("""
+        {"id":238222,"slug":"jei","name":"JEI","summary":"Items","downloadCount":5,"thumbsUpCount":3,"classId":6,"logo":{"thumbnailUrl":"https://media.forgecdn.net/avatars/thumbnails/1/a.png"},
+         "screenshots":[{"url":"https://media.forgecdn.net/attachments/1/s.png","title":"S"},{"url":"https://evil.example/x.png"}],
+         "categories":[{"name":"API and Library"}],"dateModified":"2026-11-01T00:00:00Z","dateReleased":"2015-11-01T00:00:00Z","authors":[{"name":"mezz"}],
+         "links":{"websiteUrl":"https://www.curseforge.com/minecraft/mc-mods/jei","sourceUrl":"https://github.com/mezz/JustEnoughItems","issuesUrl":null},
+         "latestFilesIndexes":[{"gameVersion":"1.21.1","modLoader":6},{"gameVersion":"1.20.1","modLoader":1}]}
+        """), "<p>Hello <b>there</b></p>");
+    Check("curseforge project: details", (string?)cp["id"] == "238222" && (string?)cp["body"] == "Hello there" && (string?)cp["author"] == "mezz"
+        && cp["gallery"]!.AsArray().Count == 1 && (string?)cp["icon"] is not null && (string?)cp["links"]!["page"] == "https://www.curseforge.com/minecraft/mc-mods/jei"
+        && cp["gameVersions"]!.ToJsonString() == """["1.20.1","1.21.1"]""" && (string?)cp["projectType"] == "mod");
+    Check("curseforge project: no description falls back to the summary", (string?)Browse.ParseCurseForgeProject(O("""{"id":1,"summary":"Sum"}"""), null)["body"] == "Sum");
+
+    // Shader loader from the pack's mods.
+    Check("shader loader: iris", Shaders.LoaderFrom(new[] { "sodium-fabric-0.6.jar", "iris-fabric-1.8.1+mc1.21.1.jar" }) == "iris");
+    Check("shader loader: oculus", Shaders.LoaderFrom(new[] { "oculus-mc1.20.1-1.8.0.jar" }) == "oculus");
+    Check("shader loader: optifine", Shaders.LoaderFrom(new[] { "OptiFine_1.20.1_HD_U_I6.jar" }) == "optifine");
+    Check("shader loader: by project id", Shaders.LoaderFrom(new[] { "renamed.jar" }, new[] { Shaders.IrisId }) == "iris");
+    Check("shader loader: none (irisflowers isn't iris)", Shaders.LoaderFrom(new[] { "irisflowers-1.0.jar", "sodium.jar" }) is null);
+    Check("shader file names checked", Shaders.IsShaderFile("Complementary_r5.zip") && !Shaders.IsShaderFile("../x.zip") && !Shaders.IsShaderFile("a.jar")
+        && !Shaders.IsShaderFile("sub/a.zip") && !Shaders.IsShaderFile(".zip") && !Shaders.IsShaderFile(null));
+
+    // Shader packs in a pack: listed, synced into a launcher's game folder, removed, kept in mod snapshots.
+    var sd = Path.Combine(Paths.Packs, "shady");
+    Directory.CreateDirectory(Path.Combine(sd, "shaderpacks"));
+    Directory.CreateDirectory(Path.Combine(sd, "client-mods"));
+    File.WriteAllText(Path.Combine(sd, "client-mods", "iris-fabric-1.8.1+mc1.21.1.jar"), "iris");
+    File.WriteAllText(Path.Combine(sd, "shaderpacks", "BSL_v8.zip"), "bsl");
+    File.WriteAllText(Path.Combine(sd, "shaderpacks", "Complementary_r5.zip"), "comp");
+    File.WriteAllText(Path.Combine(sd, "shaderpacks", "notes.txt"), "x");
+    File.WriteAllText(Path.Combine(sd, Shaders.ListFile), """{"Complementary_r5.zip":{"projectId":"HVnmMxH1","title":"Complementary Reimagined"}}""");
+    var sm = new PackMeta { Slug = "shady", Title = "Shady", McVersion = "1.21.1", Loader = "fabric", LoaderVersion = "0.16.5", InstalledAt = "2026-01-01T00:00:00Z" };
+    Packs.WriteMeta(sd, sm);
+    var sp = new InstalledPack("shady", sd, true, sm);
+    var sl = Shaders.List(sp);
+    Check("shaders: zips listed, names from the list", sl.Count == 2 && sl.Any(s => s is { File: "Complementary_r5.zip", ProjectId: "HVnmMxH1", Title: "Complementary Reimagined" })
+        && sl.Any(s => s.File == "BSL_v8.zip" && s.Title == "BSL v8"));
+    Check("shaders: pack's loader found in client-mods", Shaders.LoaderIn(sp) == "iris");
+
+    var sgame = Path.Combine(tmp, "shader-game");
+    Directory.CreateDirectory(Path.Combine(sgame, "shaderpacks"));
+    File.WriteAllText(Path.Combine(sgame, "shaderpacks", "MyOwn.zip"), "mine");
+    await Launchers.InstallPackAsync(sp, sgame);
+    Check("shaders: put into the instance with the mods", File.Exists(Path.Combine(sgame, "shaderpacks", "BSL_v8.zip")) && File.Exists(Path.Combine(sgame, "shaderpacks", "Complementary_r5.zip"))
+        && File.Exists(Path.Combine(sgame, "mods", "iris-fabric-1.8.1+mc1.21.1.jar")));
+
+    var snapS = History.SnapshotMods(sp, "before removing BSL")!;
+    var removedTitle = Shaders.Remove(sp, "BSL_v8.zip", "Logan");
+    Check("shaders: removed, change recorded, pack bumped", removedTitle == "BSL v8" && !File.Exists(Path.Combine(sd, "shaderpacks", "BSL_v8.zip"))
+        && ModBrowser.ReadChanges(sd).LastChange == "Logan removed BSL v8" && Packs.ReadMeta(sd)!.Revision > DateTimeOffset.Parse("2026-01-02"));
+    Check("shaders: remove refuses odd names", Throws(() => Shaders.Remove(sp, "../pack-meta.json")) && Throws(() => Shaders.Remove(sp, "gone.zip")));
+    Shaders.SyncInto(sp, sgame);
+    Check("shaders: removed one leaves the instance, player's own stays", !File.Exists(Path.Combine(sgame, "shaderpacks", "BSL_v8.zip"))
+        && File.Exists(Path.Combine(sgame, "shaderpacks", "Complementary_r5.zip")) && File.Exists(Path.Combine(sgame, "shaderpacks", "MyOwn.zip")));
+
+    History.RestoreMods(new InstalledPack("shady", sd, true, Packs.ReadMeta(sd)), snapS.Id);
+    Check("shaders: rollback brings the shader pack back", File.Exists(Path.Combine(sd, "shaderpacks", "BSL_v8.zip")) && File.Exists(Path.Combine(sd, "client-mods", "iris-fabric-1.8.1+mc1.21.1.jar")));
+
+    // A snapshot from before 0.9.9 (no shader list in it) leaves shader packs alone.
+    var oldSnap = Path.Combine(sd, "backups", "mods", "20250101-000000_old.zip");
+    using (var z = new ZipArchive(File.Create(oldSnap), ZipArchiveMode.Create))
+        using (var w = new StreamWriter(z.CreateEntry("client-mods/iris-fabric-1.8.1+mc1.21.1.jar").Open())) w.Write("iris");
+    History.RestoreMods(new InstalledPack("shady", sd, true, Packs.ReadMeta(sd)), "20250101-000000_old");
+    Check("shaders: old snapshot leaves shader packs alone", File.Exists(Path.Combine(sd, "shaderpacks", "BSL_v8.zip")) && File.Exists(Path.Combine(sd, "shaderpacks", "Complementary_r5.zip")));
+
+    // Pack sharing sends shaderpacks (and the shader list) to friends.
+    var szip = Path.Combine(tmp, "shady.zip");
+    PackSync.ZipPack(sd, szip);
+    using (var z = ZipFile.OpenRead(szip))
+        Check("shaders: pack sharing sends shaderpacks and the list", z.GetEntry("shaderpacks/Complementary_r5.zip") is not null && z.GetEntry(Shaders.ListFile) is not null && z.GetEntry("backups/mods/20250101-000000_old.zip") is null);
+}
+
 try { Directory.Delete(tmp, true); } catch { }
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
