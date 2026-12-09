@@ -1441,6 +1441,160 @@ static byte[] MakeTestPng(int w, int h)
         Check("shaders: pack sharing sends shaderpacks and the list", z.GetEntry("shaderpacks/Complementary_r5.zip") is not null && z.GetEntry(Shaders.ListFile) is not null && z.GetEntry("backups/mods/20250101-000000_old.zip") is null);
 }
 
+// ------------------------------------------------------------------ skins (0.9.10)
+{
+    static byte[] Png(int w, int h, Func<int, int, uint> color)
+    {
+        var px = new byte[w * h * 4];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                var c = color(x, y); int i = (y * w + x) * 4;
+                px[i] = (byte)c; px[i + 1] = (byte)(c >> 8); px[i + 2] = (byte)(c >> 16); px[i + 3] = (byte)(c >> 24);
+            }
+        var bmp = System.Windows.Media.Imaging.BitmapSource.Create(w, h, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, px, w * 4);
+        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+        using var ms = new MemoryStream(); enc.Save(ms); return ms.ToArray();
+    }
+    static uint At(byte[] px, int x, int y) { int i = (y * 64 + x) * 4; return (uint)(px[i + 3] << 24 | px[i + 2] << 16 | px[i + 1] << 8 | px[i]); }
+
+    // Old 64x32 skins: left arm and leg are mirrored copies of the right ones, an all-opaque hat goes clear.
+    var legacyPng = Png(64, 32, (x, y) => (x, y) switch
+    {
+        (44, 20) => 0xFFFF0000u, (47, 20) => 0xFF00FF00u, (4, 20) => 0xFF0000FFu, (40, 20) => 0xFFFFFF00u,
+        _ => 0xFF808080u,
+    });
+    var conv = SkinImage.Decode(legacyPng, out var wasLegacy);
+    Check("skin 64x32: decodes and is converted", conv is not null && wasLegacy);
+    Check("skin 64x32: left arm front is the right arm mirrored", At(conv!, 39, 52) == 0xFFFF0000 && At(conv, 36, 52) == 0xFF00FF00);
+    Check("skin 64x32: left leg front is the right leg mirrored", At(conv, 23, 52) == 0xFF0000FF);
+    Check("skin 64x32: arm outer side lands on the left arm's outer side", At(conv, 43, 52) == 0xFFFFFF00);
+    Check("skin 64x32: all-opaque hat made clear (Notch's hack)", (At(conv, 40, 8) >> 24) == 0);
+    var keepHat = SkinImage.Decode(Png(64, 32, (x, y) => x == 33 && y == 1 ? 0u : 0xFF808080u))!;
+    Check("skin 64x32: hat with a clear pixel is kept", (At(keepHat, 40, 8) >> 24) == 255);
+    var holed = SkinImage.Decode(Png(64, 32, (x, y) => (x, y) == (10, 10) ? 0x00000000u : 0xFF808080u))!;
+    Check("skin 64x32: base layer forced opaque", (At(holed, 10, 10) >> 24) == 255);
+    var full = Png(64, 64, (x, y) => (x, y) == (5, 60) ? 0xFF123456u : 0x80808080u);
+    Check("skin 64x64: decodes unchanged", SkinImage.Decode(full, out var l2) is { } fp && !l2 && At(fp, 5, 60) == 0xFF123456 && At(fp, 0, 0) == 0x80808080);
+    Check("skin: other sizes refused", !SkinImage.IsValidPng(Png(32, 32, (_, _) => 0xFF000000u)) && !SkinImage.IsValidPng(Png(128, 128, (_, _) => 0xFF000000u)));
+    Check("skin: not a png refused", !SkinImage.IsValidPng(System.Text.Encoding.ASCII.GetBytes("GIF89a nope")) && !SkinImage.IsValidPng(null));
+    var noisy = Png(64, 64, (x, y) => (uint)(x * 7919 + y * 104729) * 2654435761u | 0xFF000000u);
+    var huge = noisy.Concat(new byte[SkinImage.MaxPngBytes]).ToArray();
+    Check("skin: over 64 KB refused", huge.Length > SkinImage.MaxPngBytes && !SkinImage.IsValidPng(huge));
+    Check("skin: encode/decode round trip", SkinImage.Decode(SkinImage.Encode(SkinImage.Decode(full)!)) is { } rt && At(rt, 5, 60) == 0xFF123456);
+
+    // Mirror painting: the matching pixel on the other arm/leg, or the other half of the head/body.
+    Check("mirror: right arm front → left arm front", SkinLayout.Mirror(44, 20, false) == (39, 52) && SkinLayout.Mirror(47, 25, false) == (36, 57));
+    Check("mirror: arm outer sides swap", SkinLayout.Mirror(40, 20, false) == (43, 52) && SkinLayout.Mirror(48, 21, false) == (35, 53));
+    Check("mirror: arm top and back", SkinLayout.Mirror(44, 16, false) == (39, 48) && SkinLayout.Mirror(52, 20, false) == (47, 52));
+    Check("mirror: legs", SkinLayout.Mirror(4, 20, false) == (23, 52) && SkinLayout.Mirror(0, 20, false) == (27, 52));
+    Check("mirror: sleeves and pants", SkinLayout.Mirror(44, 36, false) == (55, 52) && SkinLayout.Mirror(4, 36, false) == (7, 52));
+    Check("mirror: slim arms (3 wide)", SkinLayout.Mirror(44, 20, true) == (38, 52) && SkinLayout.Mirror(46, 20, true) == (36, 52));
+    Check("mirror: head and body halves", SkinLayout.Mirror(8, 8, false) == (15, 8) && SkinLayout.Mirror(20, 20, false) == (27, 20) && SkinLayout.Mirror(0, 8, false) == (23, 8));
+    Check("mirror: unused texture has none", SkinLayout.Mirror(0, 0, false) is null && SkinLayout.Mirror(60, 20, false) is null);
+    var involutive = true;
+    foreach (var slimArms in new[] { false, true })
+        for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++)
+            if (SkinLayout.Mirror(x, y, slimArms) is { } m && SkinLayout.Mirror(m.x, m.y, slimArms) != (x, y)) involutive = false;
+    Check("mirror: mirroring twice gets back to the same pixel", involutive);
+    Check("layout: parts and unused space", SkinLayout.PartAt(10, 10, false)?.Name == "Head" && SkinLayout.PartAt(42, 10, false)?.Name == "Hat"
+        && !SkinLayout.IsUsed(0, 0, false) && SkinLayout.IsUsed(55, 20, false) && !SkinLayout.IsUsed(55, 20, true));
+    Check("layout: face of a pixel", SkinLayout.FaceAt(21, 25, false) is { } bf && bf.part.Name == "Body" && bf.face == "front" && (bf.x, bf.y, bf.w, bf.h) == (20, 20, 8, 12));
+
+    // A ray hit on the 3D model: texture coordinates (and barycentric mixes) to the pixel.
+    Check("uv → pixel", SkinLayout.UvToPixel(44.5 / 64, 20.5 / 64) == (44, 20) && SkinLayout.UvToPixel(0, 0) == (0, 0) && SkinLayout.UvToPixel(1, 1) == (63, 63));
+    Check("uv → pixel: clamped", SkinLayout.UvToPixel(-0.2, 1.7) == (0, 63));
+    Check("hit → pixel: barycentric", SkinLayout.HitToPixel((8.02 / 64, 8.02 / 64), (15.98 / 64, 8.02 / 64), (15.98 / 64, 15.98 / 64), 0.75, 0.125, 0.125) == (10, 9));
+    Check("hit → pixel: a vertex", SkinLayout.HitToPixel((20.02 / 64, 20.02 / 64), (27.98 / 64, 20.02 / 64), (27.98 / 64, 31.98 / 64), 0, 0, 1) == (27, 31));
+
+    // Saved skins and wearing one.
+    Skins.ResetForTests();
+    var redPng = Png(64, 64, (x, y) => SkinLayout.IsUsed(x, y, false) && !(SkinLayout.PartAt(x, y, false)?.Outer ?? true) ? 0xFFC62828u : 0u);
+    var id1 = Skins.Save(null, "Red hoodie", redPng, false);
+    var id2 = Skins.Save(null, "  ", full, true);
+    Check("skins: saved with short ids", id1.Length == 8 && id2.Length == 8 && Skins.List().Count == 2 && Skins.List()[1].Name == "My skin" && Skins.List()[1].Slim);
+    Check("skins: index file", File.Exists(Path.Combine(Paths.Skins, "saved", "skins.json")) && File.Exists(Path.Combine(Paths.Skins, "saved", id1 + ".png")));
+    Check("skins: none worn yet", Skins.Current() is null && Skins.PresenceField() is null);
+    Skins.Rename(id2, "Grey");
+    var dup = Skins.Duplicate(id1);
+    Check("skins: rename, duplicate", Skins.List().Any(s => s.Name == "Grey") && dup is not null && Skins.List().Any(s => s.Id == dup && s.Name == "Red hoodie copy"));
+    Skins.Use(id1);
+    Check("skins: wearing one", Skins.Current() is { } cur && cur.hash == SkinImage.Sha1(redPng) && Skins.PresenceField() is { } pf && (string?)pf["hash"] == cur.hash && (bool?)pf["slim"] == false);
+    Check("skins: refuses a non-skin", Throws(() => Skins.Save(null, "x", new byte[] { 1, 2, 3 }, false)));
+    Skins.Delete(dup!);
+    Check("skins: delete", Skins.List().Count == 2 && !File.Exists(Path.Combine(Paths.Skins, "saved", dup + ".png")));
+
+    // SKIN between friends.
+    JsonObject Ask(string? ip, string? name) => Skins.HandlePeerMessage(new JsonObject { ["type"] = "SKIN", ["name"] = name, ["remoteIp"] = ip }, "Billhe")!;
+    Check("SKIN: other messages ignored", Skins.HandlePeerMessage(new JsonObject { ["type"] = "PRESENCE", ["remoteIp"] = "100.64.0.2" }, "Billhe") is null);
+    var good = Ask("100.70.1.2", "billhe");
+    Check("SKIN: trusted friend gets the png", (bool?)good["ok"] == true && (string?)good["type"] == "SKIN_RESP" && (string?)good["hash"] == SkinImage.Sha1(redPng)
+        && Convert.FromBase64String((string)good["png"]!).SequenceEqual(redPng));
+    Check("SKIN: untrusted address refused", (bool?)Ask("192.168.1.20", "Billhe")["ok"] == false && (bool?)Ask("8.8.8.8", "Billhe")["ok"] == false && (bool?)Ask(null, "Billhe")["ok"] == false);
+    Check("SKIN: someone else's name refused", (bool?)Ask("100.70.1.2", "Steve")["ok"] == false);
+    Check("SKIN reply: valid one accepted", Skins.ValidateReply(good, SkinImage.Sha1(redPng)) is { } vr && vr.SequenceEqual(redPng));
+    Check("SKIN reply: wrong hash refused", Skins.ValidateReply(good, new string('0', 40)) is null);
+    JsonObject Reply(byte[] png) => new() { ["type"] = "SKIN_RESP", ["ok"] = true, ["png"] = Convert.ToBase64String(png), ["slim"] = false, ["hash"] = SkinImage.Sha1(png) };
+    Check("SKIN reply: too big refused", Skins.ValidateReply(Reply(huge), SkinImage.Sha1(huge)) is null);
+    var bad = Png(32, 32, (_, _) => 0xFF000000u);
+    Check("SKIN reply: not a skin refused", Skins.ValidateReply(Reply(bad), SkinImage.Sha1(bad)) is null
+        && Skins.ValidateReply(Reply(new byte[] { 0x89, 0x50, 0x4E, 0x47, 1, 2, 3, 4, 5 }), SkinImage.Sha1(new byte[] { 0x89, 0x50, 0x4E, 0x47, 1, 2, 3, 4, 5 })) is null);
+    Check("SKIN reply: junk refused", Skins.ValidateReply(JsonNode.Parse("{\"type\":\"SKIN_RESP\",\"ok\":true,\"png\":\"%%%\"}"), "x") is null && Skins.ValidateReply(null, "x") is null);
+    Skins.Use(null);
+    Check("SKIN: no custom skin, no answer", (bool?)Ask("100.70.1.2", "Billhe")["ok"] == false && Skins.Current() is null);
+
+    // Fetching a friend's skin: a fake friend on loopback answers SKIN; the hash in presence decides.
+    var friendPng = Png(64, 64, (x, y) => SkinLayout.IsUsed(x, y, false) ? 0xFF1E60C8u : 0u);
+    var fl = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+    fl.Start();
+    Skins.PeerPort = ((IPEndPoint)fl.LocalEndpoint).Port;
+    var asked = 0;
+    var serving = Task.Run(async () =>
+    {
+        while (true)
+        {
+            System.Net.Sockets.TcpClient c;
+            try { c = await fl.AcceptTcpClientAsync(); } catch { return; }
+            using (c)
+            {
+                var st = c.GetStream();
+                var line = await Handoff.ReadLineAsync(st, 64 * 1024, TimeSpan.FromSeconds(5));
+                asked++;
+                var req = JsonNode.Parse(line!)!.AsObject();
+                var reply = (string?)req["name"] == "Friend" ? Reply(friendPng) : new JsonObject { ["type"] = "SKIN_RESP", ["ok"] = false };
+                reply["type"] = "SKIN_RESP";
+                await st.WriteAsync(System.Text.Encoding.UTF8.GetBytes(reply.ToJsonString() + "\n"));
+            }
+        }
+    });
+    var fHash = SkinImage.Sha1(friendPng);
+    JsonNode Pres(string name, string? hash) => JsonNode.Parse($"{{\"mcName\":\"{name}\"" + (hash is null ? "" : $",\"skin\":{{\"hash\":\"{hash}\",\"slim\":true}}") + "}")!;
+    await Skins.SyncFriendsAsync(new[] { ("127.0.0.1", (JsonNode?)Pres("Friend", fHash)), ("127.0.0.1", (JsonNode?)Pres("NoSkin", null)) });
+    Check("friend skins: fetched once and cached", asked == 1 && File.Exists(Skins.FriendPng(fHash)) && Skins.FriendSkins().TryGetValue("friend", out var fs) && fs.hash == fHash && fs.slim);
+    await Skins.SyncFriendsAsync(new[] { ("127.0.0.1", (JsonNode?)Pres("Friend", fHash)) });
+    Check("friend skins: same hash isn't fetched again", asked == 1);
+    var liar = new string('a', 40);
+    await Skins.SyncFriendsAsync(new[] { ("127.0.0.1", (JsonNode?)Pres("Friend", fHash)), ("127.0.0.1", (JsonNode?)Pres("Liar", liar)) });
+    Check("friend skins: png that doesn't match the hash is dropped", asked == 2 && !File.Exists(Skins.FriendPng(liar)) && !Skins.FriendSkins().ContainsKey("Liar"));
+    await Skins.SyncFriendsAsync(new[] { ("192.168.1.9", (JsonNode?)Pres("Lan", new string('b', 40))), ("127.0.0.1", (JsonNode?)Pres("Friend", "../../evil")) });
+    Check("friend skins: untrusted address or bad hash never asked", asked == 2 && !Skins.FriendSkins().ContainsKey("Lan") && !Skins.FriendSkins().ContainsKey("Friend"));
+    await Skins.SyncFriendsAsync(new[] { ("127.0.0.1", (JsonNode?)Pres("Friend", fHash)) });
+    Skins.Use(id1);
+    var st2 = Skins.StatusJson("Billhe");
+    Check("/v2/skins: me and friends", (bool?)st2["ok"] == true && (string?)st2["skins"]?["Friend"]?["hash"] == fHash && (bool?)st2["skins"]?["Friend"]?["slim"] == true
+        && (string?)st2["skins"]?["Billhe"]?["hash"] == SkinImage.Sha1(redPng));
+    Check("/v2/skins/<name>: pngs", Skins.PngFor("Friend", "Billhe")!.SequenceEqual(friendPng) && Skins.PngFor("billhe", "Billhe")!.SequenceEqual(redPng)
+        && Skins.PngFor("Nobody", "Billhe") is null && Skins.PngFor("../x", "Billhe") is null);
+    Check("/v2/skins/<name>: path parsing", LocalLink.SkinName("/v2/skins/Friend") == "Friend" && LocalLink.SkinName("/v2/skins/Friend.png?x=1") == "Friend"
+        && LocalLink.SkinName("/v2/skins/../../x") is null && LocalLink.SkinName("/v2/skins/") is null && LocalLink.SkinName("/v2/skinsX") is null);
+    fl.Stop();
+    await serving;
+    Skins.PeerPort = Handoff.CoordPort;
+    Skins.Use(null);
+    Skins.ResetForTests();
+}
+
 try { Directory.Delete(tmp, true); } catch { }
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

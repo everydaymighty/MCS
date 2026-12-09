@@ -1,0 +1,337 @@
+<ui:FluentWindow x:Class="MCserver.UI.SkinEditor"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        xmlns:local="clr-namespace:MCserver.UI"
+        Title="Skin editor" Width="1280" Height="760" MinWidth="1100" MinHeight="680"
+        WindowStartupLocation="CenterOwner"
+        ExtendsContentIntoTitleBar="True"
+        WindowBackdropType="Mica"
+        WindowCornerPreference="Round"
+        Background="{DynamicResource WindowBrush}">
+
+    <ui:FluentWindow.Resources>
+        <Style x:Key="ToolButton" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
+            <Setter Property="Width" Value="40" />
+            <Setter Property="Height" Value="40" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="Chip" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="Margin" Value="0,0,4,0" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style x:Key="Swatch" TargetType="Border">
+            <Setter Property="Width" Value="22" />
+            <Setter Property="Height" Value="22" />
+            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="Margin" Value="0,0,5,5" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="#30FFFFFF" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+    </ui:FluentWindow.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ui:TitleBar Grid.Row="0" Title="Skin editor" Height="44">
+            <ui:TitleBar.Icon>
+                <ui:ImageIcon Source="pack://application:,,,/Assets/app.ico" />
+            </ui:TitleBar.Icon>
+        </ui:TitleBar>
+
+        <!-- Top bar: start from, import/export, use -->
+        <Grid Grid.Row="1" Margin="16,2,16,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="Start from" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <ui:Button Content="My current skin" Padding="10,5" Margin="0,0,6,0" Click="StartCurrent_Click" />
+                <ui:Button Content="Steve" Padding="10,5" Margin="0,0,6,0" Click="StartSteve_Click" />
+                <ui:Button Content="Alex" Padding="10,5" Margin="0,0,6,0" Click="StartAlex_Click" />
+                <ui:Button Content="Blank" Padding="10,5" Margin="0,0,14,0" Click="StartBlank_Click" />
+                <ui:Button Padding="10,5" Margin="0,0,6,0" Click="Import_Click" ToolTip="Open a 64x64 or old 64x32 skin PNG">
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon Symbol="ArrowImport24" FontSize="14" />
+                        <TextBlock Text="Import PNG" Margin="6,0,0,0" />
+                    </StackPanel>
+                </ui:Button>
+                <ui:Button Padding="10,5" Click="Export_Click" ToolTip="Save this skin as a PNG file">
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon Symbol="ArrowExportLtr24" FontSize="14" />
+                        <TextBlock Text="Export PNG" Margin="6,0,0,0" />
+                    </StackPanel>
+                </ui:Button>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:Button x:Name="AccountSkinButton" Appearance="Transparent" Padding="10,5" Margin="0,0,6,0" Click="UseAccount_Click"
+                           Content="Use my Minecraft account skin" ToolTip="Go back to the skin on your Minecraft account" />
+                <ui:Button Appearance="Primary" Padding="14,6" Click="Use_Click" ToolTip="Save it and wear it: the Me panel, FM and your friends see it">
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon Symbol="Checkmark24" FontSize="14" />
+                        <TextBlock Text="Use this skin" Margin="6,0,0,0" FontWeight="SemiBold" />
+                    </StackPanel>
+                </ui:Button>
+            </StackPanel>
+        </Grid>
+
+        <!-- Main: tools | texture | 3D | colour -->
+        <Grid Grid.Row="2" Margin="16,0,16,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="264" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Tools -->
+            <Border Style="{StaticResource Card}" Padding="8,10" Margin="0,0,12,0">
+                <StackPanel>
+                    <ToggleButton x:Name="PencilTool" Style="{StaticResource ToolButton}" ToolTip="Pencil (B)" Click="Tool_Click" Tag="Pencil">
+                        <ui:SymbolIcon Symbol="Edit24" FontSize="18" />
+                    </ToggleButton>
+                    <ToggleButton x:Name="EraserTool" Style="{StaticResource ToolButton}" ToolTip="Eraser (E): clears the outer layer" Click="Tool_Click" Tag="Eraser">
+                        <ui:SymbolIcon Symbol="EraserTool24" FontSize="18" />
+                    </ToggleButton>
+                    <ToggleButton x:Name="FillTool" Style="{StaticResource ToolButton}" ToolTip="Fill (G): one face at a time" Click="Tool_Click" Tag="Fill">
+                        <ui:SymbolIcon Symbol="PaintBucket24" FontSize="18" />
+                    </ToggleButton>
+                    <ToggleButton x:Name="PickerTool" Style="{StaticResource ToolButton}" ToolTip="Eyedropper (I, or Alt+click)" Click="Tool_Click" Tag="Picker">
+                        <ui:SymbolIcon Symbol="Eyedropper24" FontSize="18" />
+                    </ToggleButton>
+                    <Rectangle Height="1" Fill="{DynamicResource LineBrush}" Margin="2,4,2,10" />
+                    <ToggleButton x:Name="MirrorToggle" Style="{StaticResource ToolButton}" ToolTip="Mirror (M): paints the other arm, leg or half too" Click="Mirror_Click">
+                        <ui:SymbolIcon Symbol="FlipHorizontal24" FontSize="18" />
+                    </ToggleButton>
+                    <Rectangle Height="1" Fill="{DynamicResource LineBrush}" Margin="2,4,2,10" />
+                    <ui:Button x:Name="UndoButton" Width="40" Height="40" Padding="0" Margin="0,0,0,6" ToolTip="Undo (Ctrl+Z)" Click="Undo_Click">
+                        <ui:SymbolIcon Symbol="ArrowUndo24" FontSize="18" />
+                    </ui:Button>
+                    <ui:Button x:Name="RedoButton" Width="40" Height="40" Padding="0" ToolTip="Redo (Ctrl+Y)" Click="Redo_Click">
+                        <ui:SymbolIcon Symbol="ArrowRedo24" FontSize="18" />
+                    </ui:Button>
+                </StackPanel>
+            </Border>
+
+            <!-- Texture -->
+            <Border Grid.Column="1" Style="{StaticResource Card}" Padding="12,10">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid Margin="2,0,2,8">
+                        <TextBlock Text="Texture" Style="{StaticResource SectionTitle}" />
+                        <TextBlock x:Name="HoverLabel" HorizontalAlignment="Right" Foreground="{DynamicResource MutedBrush}" FontSize="12" />
+                    </Grid>
+                    <local:SkinCanvas x:Name="Canvas" Grid.Row="1" />
+                </Grid>
+            </Border>
+
+            <!-- 3D -->
+            <Border Grid.Column="3" Style="{StaticResource Card}" Padding="12,10">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <WrapPanel Margin="0,0,0,6">
+                        <ToggleButton x:Name="OuterShow" Style="{StaticResource Chip}" IsChecked="True" Click="OuterShow_Click" ToolTip="Show the outer layer (hat, jacket, sleeves, pants)">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="Layer24" FontSize="13" />
+                                <TextBlock Text="Outer" Margin="5,0,0,0" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <TextBlock Text="Paint" Foreground="{DynamicResource FaintBrush}" FontSize="12" VerticalAlignment="Center" Margin="8,0,6,0" />
+                        <ToggleButton x:Name="PaintBase" Style="{StaticResource Chip}" Content="Base" Click="PaintLayer_Click" Tag="base" ToolTip="In 3D, paint the skin underneath" />
+                        <ToggleButton x:Name="PaintOuter" Style="{StaticResource Chip}" Content="Outer" Click="PaintLayer_Click" Tag="outer" ToolTip="In 3D, paint the outer layer" />
+                        <TextBlock Text="Arms" Foreground="{DynamicResource FaintBrush}" FontSize="12" VerticalAlignment="Center" Margin="8,0,6,0" />
+                        <ToggleButton x:Name="ClassicArms" Style="{StaticResource Chip}" Content="Classic" Click="Arms_Click" Tag="classic" />
+                        <ToggleButton x:Name="SlimArms" Style="{StaticResource Chip}" Content="Slim" Click="Arms_Click" Tag="slim" />
+                    </WrapPanel>
+                    <WrapPanel x:Name="PartToggles" Grid.Row="1" Margin="0,0,0,4" />
+                    <local:SkinViewer x:Name="Preview" Grid.Row="2" Margin="0,4,0,4" />
+                    <TextBlock Grid.Row="3" Text="Left drag paints · right drag or Space spins · wheel zooms" Foreground="{DynamicResource FaintBrush}" FontSize="12" HorizontalAlignment="Center" />
+                </Grid>
+            </Border>
+
+            <!-- Colour -->
+            <Border Grid.Column="5" Style="{StaticResource Card}" Padding="14,12">
+                <StackPanel>
+                    <TextBlock Text="Colour" Style="{StaticResource SectionTitle}" Margin="0,0,0,8" />
+                    <Grid Height="168">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="18" />
+                        </Grid.ColumnDefinitions>
+                        <Grid x:Name="SvBox" ClipToBounds="True" Cursor="Cross" Background="Transparent"
+                              MouseLeftButtonDown="Sv_Down" MouseMove="Sv_Move" MouseLeftButtonUp="Sv_Up">
+                            <Rectangle x:Name="SvHue" RadiusX="6" RadiusY="6" Fill="Red" />
+                            <Rectangle RadiusX="6" RadiusY="6">
+                                <Rectangle.Fill>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                        <GradientStop Color="#FFFFFFFF" Offset="0" />
+                                        <GradientStop Color="#00FFFFFF" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Rectangle.Fill>
+                            </Rectangle>
+                            <Rectangle RadiusX="6" RadiusY="6">
+                                <Rectangle.Fill>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Color="#00000000" Offset="0" />
+                                        <GradientStop Color="#FF000000" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Rectangle.Fill>
+                            </Rectangle>
+                            <Canvas IsHitTestVisible="False">
+                                <Ellipse x:Name="SvDot" Width="12" Height="12" Stroke="White" StrokeThickness="2" />
+                            </Canvas>
+                        </Grid>
+                        <Grid x:Name="HueBar" Grid.Column="2" Cursor="Hand" Background="Transparent"
+                              MouseLeftButtonDown="Hue_Down" MouseMove="Hue_Move" MouseLeftButtonUp="Hue_Up">
+                            <Rectangle RadiusX="5" RadiusY="5">
+                                <Rectangle.Fill>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Color="#FF0000" Offset="0" />
+                                        <GradientStop Color="#FFFF00" Offset="0.1667" />
+                                        <GradientStop Color="#00FF00" Offset="0.3333" />
+                                        <GradientStop Color="#00FFFF" Offset="0.5" />
+                                        <GradientStop Color="#0000FF" Offset="0.6667" />
+                                        <GradientStop Color="#FF00FF" Offset="0.8333" />
+                                        <GradientStop Color="#FF0000" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Rectangle.Fill>
+                            </Rectangle>
+                            <Canvas IsHitTestVisible="False">
+                                <Border x:Name="HueMark" Width="18" Height="6" CornerRadius="3" BorderBrush="White" BorderThickness="2" />
+                            </Canvas>
+                        </Grid>
+                    </Grid>
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="CurrentSwatch" Width="36" Height="34" CornerRadius="6" BorderBrush="#40FFFFFF" BorderThickness="1" Background="Red" />
+                        <ui:TextBox x:Name="HexBox" Grid.Column="1" Margin="8,0,0,0" FontFamily="{StaticResource Mono}" MaxLength="7"
+                                    KeyDown="HexBox_KeyDown" LostFocus="HexBox_LostFocus" PlaceholderText="#RRGGBB" />
+                    </Grid>
+                    <TextBlock Text="Recent" Foreground="{DynamicResource FaintBrush}" FontSize="12" Margin="0,12,0,6" />
+                    <WrapPanel x:Name="RecentPanel" MinHeight="27" />
+                    <TextBlock Text="Palette" Foreground="{DynamicResource FaintBrush}" FontSize="12" Margin="0,8,0,6" />
+                    <WrapPanel x:Name="PalettePanel" />
+                    <TextBlock Foreground="{DynamicResource FaintBrush}" FontSize="11.5" TextWrapping="Wrap" Margin="0,8,0,0"
+                               Text="Shift+click darkens a pixel, Ctrl+click lightens it, Alt+click picks its colour." />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Saved skins -->
+        <Border Grid.Row="3" Style="{StaticResource Card}" Margin="16,12,16,16" Padding="12,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <StackPanel Orientation="Horizontal" Margin="2,0,0,6">
+                        <TextBlock Text="Saved skins" Style="{StaticResource SectionTitle}" />
+                        <TextBlock x:Name="SavedHint" Foreground="{DynamicResource FaintBrush}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Bottom" />
+                    </StackPanel>
+                    <ListBox x:Name="SavedList" Grid.Row="1" Height="92" Background="Transparent" BorderThickness="0"
+                             SelectionChanged="SavedList_SelectionChanged"
+                             ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <VirtualizingStackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Margin" Value="0,0,8,0" />
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="Bd" Width="84" CornerRadius="8" Background="{DynamicResource TileBrush}" BorderBrush="Transparent" BorderThickness="2" Padding="4">
+                                                <ContentPresenter />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource LineHover}" />
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource GrassBrush}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="{x:Type local:SavedSkinItem}">
+                                <Grid>
+                                    <Image Source="{Binding Thumb}" Height="62" RenderOptions.BitmapScalingMode="NearestNeighbor" HorizontalAlignment="Center" />
+                                    <Border Background="{DynamicResource GrassBrush}" CornerRadius="4" Padding="4,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                            Visibility="{Binding InUse, Converter={StaticResource BoolVis}}">
+                                        <TextBlock Text="In use" FontSize="10" Foreground="#101114" FontWeight="SemiBold" />
+                                    </Border>
+                                    <TextBlock Text="{Binding Name}" FontSize="11" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,64,0,0" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <ui:TextBox x:Name="NameBox" PlaceholderText="Skin name" MaxLength="40" Margin="0,0,0,8" />
+                    <StackPanel Orientation="Horizontal">
+                        <ui:Button Appearance="Secondary" Padding="10,5" Margin="0,0,6,0" Click="Save_Click" ToolTip="Save (Ctrl+S)">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="Save24" FontSize="14" />
+                                <TextBlock Text="Save" Margin="5,0,0,0" />
+                            </StackPanel>
+                        </ui:Button>
+                        <ui:Button Padding="10,5" Margin="0,0,6,0" Click="Rename_Click" ToolTip="Give the selected skin the name above">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="Rename24" FontSize="14" />
+                                <TextBlock Text="Rename" Margin="5,0,0,0" />
+                            </StackPanel>
+                        </ui:Button>
+                        <ui:Button Padding="10,5" Margin="0,0,6,0" Click="Duplicate_Click" ToolTip="Make a copy of the selected skin">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="Copy24" FontSize="14" />
+                                <TextBlock Text="Duplicate" Margin="5,0,0,0" />
+                            </StackPanel>
+                        </ui:Button>
+                        <ui:Button Padding="10,5" Click="Delete_Click" ToolTip="Delete the selected skin">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:SymbolIcon Symbol="Delete24" FontSize="14" />
+                                <TextBlock Text="Delete" Margin="5,0,0,0" />
+                            </StackPanel>
+                        </ui:Button>
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+    </Grid>
+</ui:FluentWindow>

@@ -142,6 +142,7 @@ public class FmApi
             "/v2/waypoints/remove" => await _vm.Core.WaypointsAsync((string?)b["pack"], "remove", id: (string?)b["id"]),
             "/v2/map/open" => MapOpen(),
             "/v2/map/firewall" => await MapFirewallAsync(),
+            "/v2/skin/edit" => SkinEdit(),
             _ => null!,
         };
         return reply is null ? (404, Fail("not found")) : (200, reply);
@@ -206,7 +207,8 @@ public class FmApi
         var s = core.Link?.BuildStatus() ?? new JsonObject { ["app"] = "MCserver", ["version"] = AppInfo.Version };
         s["api"] = 2;
         // 0.9.9: what this MCserver can do beyond api 2, so FM shows only what works.
-        s["features"] = new JsonArray("packbrowse", "project", "shaders");
+        // 0.9.10 adds "skins": the skin editor (POST /v2/skin/edit) and friends' custom skins (GET /v2/skins).
+        s["features"] = new JsonArray("packbrowse", "project", "shaders", "skins");
         var hostingHere = core.Handoff.LocalHost is not null;
         var someone = hostingHere || core.Handoff.RemoteHost is not null;
         if (s["friends"] is JsonArray fr)
@@ -1132,6 +1134,15 @@ public class FmApi
 
     static string? SafeIcon(string? url) =>
         url is not null && (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase)) ? url : null;
+
+    /// <summary>POST /v2/skin/edit: bring MCserver up with the skin editor open in front.</summary>
+    JsonObject SkinEdit()
+    {
+        _showWindow(null);
+        var w = SkinEditor.Open(_vm, Application.Current.MainWindow);
+        w.Topmost = true; w.Topmost = false;
+        return Ok();
+    }
 
     JsonObject ShowWindow(JsonObject b)
     {

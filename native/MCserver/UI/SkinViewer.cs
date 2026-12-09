@@ -68,6 +68,9 @@ public class SkinViewer : ContentControl
 
     public bool HasSkin => _root.Content is not null;
 
+    /// <summary>Turn to face mostly forward (the skin demo's screenshot).</summary>
+    internal void FaceFront() { _spin.Angle = -25; _velocity = 0; }
+
     // ------------------------------------------------------------------ editor mode
 
     /// <summary>The skin editor's preview: no idle turn or arm swing, paintable, right drag spins, wheel zooms.</summary>

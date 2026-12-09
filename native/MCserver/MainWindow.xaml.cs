@@ -111,6 +111,9 @@ public partial class MainWindow : FluentWindow
                 if (args[show + 1] == "history" && _vm.Packs.FirstOrDefault() is { } hp) _vm.OpenHistoryCommand.Execute(hp);
                 if (args[show + 1] == "share" && (_vm.Packs.FirstOrDefault(p => !_vm.Core.ShareOf(p.Pack.Slug).Everyone) ?? _vm.Packs.FirstOrDefault()) is { } sp) _vm.OpenShareCommand.Execute(sp);
             }
+            // --skin-demo <dir> (with --snapshot): paint a demo skin in the editor and save screenshots there.
+            var demo = Array.IndexOf(args, "--skin-demo");
+            if (_snapshotPath is not null && demo >= 0 && demo + 1 < args.Length) { await SkinDemo.RunAsync(this, _vm, args[demo + 1]); return; }
             if (_snapshotPath is not null) await SnapshotAndExit(_snapshotPath);
         };
         Closing += async (_, e) =>
@@ -200,6 +203,10 @@ public partial class MainWindow : FluentWindow
     }
 
     void Help_Click(object sender, RoutedEventArgs e) => HelpOverlay.Visibility = Visibility.Visible;
+    void EditSkin_Click(object sender, RoutedEventArgs e) => SkinEditor.Open(_vm, this);
+    /// <summary>The Me panel (3D character, name, Edit skin), for the skin demo's screenshot.</summary>
+    internal FrameworkElement MePanel => (FrameworkElement)Skin.Parent;
+    internal SkinViewer MeSkin => Skin;
 
     void Settings_Click(object sender, RoutedEventArgs e)
     {
