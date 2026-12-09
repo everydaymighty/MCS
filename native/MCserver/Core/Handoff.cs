@@ -20,6 +20,8 @@ public record RemoteHostState(string Ip, string Name, string? PackSlug, long? Si
 ///                      0.9.8 adds hosting.map {port, ready} and hosting.waypointsRev.
 ///   WAYPOINTS (0.9.8) { op: list|add|remove, packSlug, author, waypoint?, id? } → WAYPOINTS_RESP { ok, rev, waypoints, waypoint?, error? }
 ///                      answered by the host only (AppCore.HandleWaypointsMessage).
+///   PRESENCE_RESP 0.9.10 adds skin {hash (sha1 of the png), slim} when wearing a skin made in the editor.
+///   SKIN (0.9.10) { name } → SKIN_RESP { ok, png (base64, ≤ 64 KB), slim, hash, error? } (Skins.HandlePeerMessage).
 /// Older apps answer PRESENCE with ERROR, which we treat as "MCserver open, no details".
 /// </summary>
 public class Handoff

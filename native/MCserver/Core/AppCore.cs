@@ -80,7 +80,7 @@ public class AppCore
         catch { }
 
         Link = new LocalLink(this, Note);
-        Handoff.ExtraMessage = msg => Link.HandlePeerMessage(msg) ?? HandleWaypointsMessage(msg);
+        Handoff.ExtraMessage = msg => Link.HandlePeerMessage(msg) ?? HandleWaypointsMessage(msg) ?? Skins.HandlePeerMessage(msg, Settings.MinecraftName);
         try { if (listen) Link.Start(); }
         catch when (!OtherIsUs()) { Note("Game link unavailable", $"Port {LocalLink.Port} is in use by another program, so the Mono mod can't reach this app.", "bad"); }
         catch { }
@@ -153,6 +153,8 @@ public class AppCore
         await RefreshMapAsync();
         NetworkChanged?.Invoke();
         _ = AutoUpdatePacksAsync();
+        // 0.9.10: fetch friends' custom skins whose hash changed (for the game mod's /v2/skins).
+        _ = Skins.SyncFriendsAsync(results.Where(r => r.pres is not null).Select(r => (r.peer.Ip!, r.pres)));
     }
 
     // ------------------------------------------------------------------ live map (BlueMap)
@@ -604,6 +606,8 @@ public class AppCore
                 ["mcVersion"] = p.Meta.McVersion, ["loader"] = p.Meta.Loader, ["version"] = p.Meta.VersionNumber,
             }).ToArray()),
         };
+        // 0.9.10: the skin I made in the editor, {hash, slim}; friends fetch the PNG with SKIN when the hash changes.
+        if (Skins.PresenceField() is { } skin) o["skin"] = skin;
         // What I'm playing, for friends allowed to see that pack (older apps ignore it).
         if (MyPlaying is { } mp && Shared(mp.PackSlug))
             o["playing"] = new JsonObject { ["packSlug"] = mp.PackSlug, ["hostIp"] = mp.HostIp };

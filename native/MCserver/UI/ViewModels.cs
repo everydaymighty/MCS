@@ -1600,8 +1600,17 @@ public partial class MainViewModel : ObservableObject
 
     // ------------------------------------------------------------------ skin
 
+    /// <summary>Show the skin again after the skin editor saved or chose one.</summary>
+    public void RefreshSkin() => _ = LoadSkinAsync();
+
     async Task LoadSkinAsync()
     {
+        // 0.9.10: a skin made in the skin editor wins over the Minecraft account's.
+        if (Skins.Current() is { } mine)
+        {
+            await _ui(() => { SkinPng = mine.png; SkinSlim = mine.slim; SkinMissing = false; SkinLoaded?.Invoke(mine.png, mine.slim); });
+            return;
+        }
         var name = Core.Settings.MinecraftName;
         if (string.IsNullOrWhiteSpace(name))
         {

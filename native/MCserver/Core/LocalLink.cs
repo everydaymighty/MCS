@@ -17,6 +17,8 @@ public record GameInvite(string Id, string From, string FromIp, string? PackSlug
 ///   POST /v1/invite/dismiss  { id }
 ///   POST /v1/handoff         { ip }    pass the host to a friend (we must be hosting)
 ///   status host.map { url, port, ready, firewall? } and host.waypointsRev (0.9.8)
+///   GET  /v2/skins           { ok, skins: { "&lt;mcName&gt;": { hash, slim } } }  custom skins: mine and friends' (0.9.10)
+///   GET  /v2/skins/&lt;mcName&gt;  the skin PNG (image/png), 404 when that player has no custom skin
 ///   /v2/*                             the fuller API for FM (Praeco's app), answered by UI/FmApi.cs
 ///
 /// Browsers can't use it: requests carrying an Origin header, a Host header other
@@ -304,7 +306,14 @@ public class LocalLink
             if (method is null) return;
             var (code, reply) = await RouteAsync(method, path!, headers, body);
             var bytes = Encoding.UTF8.GetBytes(reply.ToJsonString());
-            var head = $"HTTP/1.1 {code} {(code == 200 ? "OK" : "Error")}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {bytes.Length}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+            var type = "application/json; charset=utf-8";
+            // A skin PNG for the game mod: the one route that isn't JSON (same safety checks, GET only).
+            if (code == 200 && method == "GET" && SkinName(path!) is { } skinName)
+            {
+                if (Skins.PngFor(skinName, _core.Settings.MinecraftName) is { } png) { bytes = png; type = "image/png"; }
+                else { code = 404; bytes = Encoding.UTF8.GetBytes(Fail("no custom skin").ToJsonString()); }
+            }
+            var head = $"HTTP/1.1 {code} {(code == 200 ? "OK" : "Error")}\r\nContent-Type: {type}\r\nContent-Length: {bytes.Length}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
             await s.WriteAsync(Encoding.ASCII.GetBytes(head));
             await s.WriteAsync(bytes);
         }
@@ -330,6 +339,10 @@ public class LocalLink
             }
             path = path[..qi];
         }
+
+        // Custom skins (0.9.10), answered here so the game mod gets them whatever the UI is doing.
+        if (path == "/v2/skins") return method == "GET" ? (200, Skins.StatusJson(_core.Settings.MinecraftName)) : (404, Fail("not found"));
+        if (path.StartsWith("/v2/skins/")) return method == "GET" && SkinName(path) is not null ? (200, Ok(null)) : (404, Fail("not found"));
 
         if (path.StartsWith("/v2/"))
         {
@@ -359,6 +372,16 @@ public class LocalLink
             "/v1/handoff" => (200, HandOff(req)),
             _ => (404, Fail("not found")),
         };
+    }
+
+    /// <summary>The player name in /v2/skins/&lt;name&gt; (query dropped, ".png" allowed), or null.</summary>
+    internal static string? SkinName(string path)
+    {
+        var p = path.Split('?')[0];
+        if (!p.StartsWith("/v2/skins/")) return null;
+        var name = p["/v2/skins/".Length..];
+        if (name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
+        return Skins.IsValidName(name) ? name : null;
     }
 
     static async Task<(string? method, string? path, Dictionary<string, string> headers, string body)> ReadRequestAsync(Stream s, CancellationToken ct)
