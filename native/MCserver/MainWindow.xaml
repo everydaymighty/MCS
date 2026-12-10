@@ -65,7 +65,7 @@
             <!-- ============ Left: hosting (a tall panel, turned to mirror the right one) ============ -->
             <local:TiltPanel x:Name="LeftTilt" Grid.Column="0" Hinge="Left">
             <Grid>
-                <Border x:Name="HeroPanel" CornerRadius="14" Padding="20,22,20,20" BorderThickness="1">
+                <Border x:Name="HeroPanel" CornerRadius="14" Padding="20,22,20,20" BorderThickness="0">
                     <Border.Style>
                         <Style TargetType="Border">
                             <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
@@ -986,7 +986,7 @@
             <!-- ============ Right: me + friends ============ -->
             <!-- 0.9.13: turned in 3D, its window-side edge stays put -->
             <local:TiltPanel x:Name="RightTilt" Grid.Column="4" Hinge="Right">
-            <Border x:Name="RightPanel" Background="{DynamicResource PanelBrush}" CornerRadius="14" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+            <Border x:Name="RightPanel" Background="{DynamicResource PanelBrush}" CornerRadius="14" BorderThickness="0">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
