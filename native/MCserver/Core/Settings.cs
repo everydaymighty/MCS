@@ -28,6 +28,11 @@ public class Settings
     public bool MatchFm { get; set; } = true;
     /// <summary>0.9.12: MCserver's own look: "night" (dark), "day" (light) or "auto" (day from 7 AM to 7 PM).</summary>
     public string Look { get; set; } = "night";
+    /// <summary>0.9.13: side panel widths (null = the default) and whether each is folded away.</summary>
+    public double? LeftPanelWidth { get; set; }
+    public double? RightPanelWidth { get; set; }
+    public bool LeftFolded { get; set; }
+    public bool RightFolded { get; set; }
     /// <summary>When I stop hosting (or close MCserver) while friends are playing, pass the host to the best friend's PC.</summary>
     public bool AutoPassHost { get; set; } = true;
     /// <summary>Tailscale API key for making invites, encrypted for this Windows user (see TailscaleInvites).</summary>

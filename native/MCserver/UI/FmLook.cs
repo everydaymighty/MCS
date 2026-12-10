@@ -78,10 +78,11 @@ public static class FmLook
     /// dark text, a deeper green that reads on white.
     /// </summary>
     static Look Day() => new(
-        Window: Color.FromRgb(0xE1, 0xE4, 0xE8), Panel: Color.FromRgb(0xF4, 0xF5, 0xF7),
-        Card: Color.FromRgb(0xFF, 0xFF, 0xFF), CardHover: Color.FromRgb(0xF2, 0xF3, 0xF5),
+        // 0.9.13: panels and cards are a little see-through, so the fog behind the whole window shows.
+        Window: Color.FromRgb(0xE1, 0xE4, 0xE8), Panel: Color.FromArgb(0xB8, 0xF4, 0xF5, 0xF7),
+        Card: Color.FromArgb(0xD0, 0xFF, 0xFF, 0xFF), CardHover: Color.FromArgb(0xF0, 0xFF, 0xFF, 0xFF),
         Line: Color.FromRgb(0xD2, 0xD6, 0xDB), LineHover: Color.FromRgb(0xB8, 0xBE, 0xC6),
-        Tile: Color.FromRgb(0xE8, 0xEA, 0xED),
+        Tile: Color.FromArgb(0xA8, 0xE2, 0xE5, 0xE9),
         Muted: Color.FromRgb(0x5B, 0x62, 0x70), Faint: Color.FromRgb(0x84, 0x8B, 0x97),
         Text: Color.FromRgb(0x1B, 0x1E, 0x24), Accent: Color.FromRgb(0x3A, 0x9A, 0x45), Corners: 10, Light: true);
 
@@ -119,7 +120,7 @@ public static class FmLook
         Set(res, "MutedBrush", l.Muted);
         Set(res, "FaintBrush", l.Faint);
         Set(res, "GrassBrush", l.Accent);
-        ApplyScenery(res, l.Light);
+        ApplyScenery(res, l.Light, l.Window);
         res["CardCorner"] = new CornerRadius(l.Corners);
         res["SmallCorner"] = new CornerRadius(Math.Max(0, l.Corners * 0.8));
 
@@ -143,8 +144,10 @@ public static class FmLook
     /// The gradients behind the hosting panel and the skin (0.9.12): a dark green glow at night;
     /// by day, grey fog fading down to a white floor. Light FM themes get the day ones too.
     /// </summary>
-    static void ApplyScenery(ResourceDictionary res, bool day)
+    static void ApplyScenery(ResourceDictionary res, bool day, Color window)
     {
+        // 0.9.13: by day the whole window stands in the fog, on the white floor.
+        res["BackdropBrush"] = day ? Fog("#C3C8CE", 0.86) : Solid(window);
         // The skin stands on the floor: its feet are about three quarters of the way down.
         res["SkyBrush"] = day ? Fog("#BCC2C9", 0.74) : Radial((0, Hex("#2A3B2C")), (1, Hex("#141519")));
         // The hosting panel is tall: fog most of the way, floor at the bottom. State colours tint the fog.
@@ -161,6 +164,8 @@ public static class FmLook
     }
 
     static Color Hex(string h) => Parse(h)!.Value;
+
+    static Brush Solid(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
 
     /// <summary>The plain fog grey with just a touch (12%) of a colour.</summary>
     static Color Hint(string tint) => Mix(Hex("#C6CBD1"), Hex(tint), 0.12);
