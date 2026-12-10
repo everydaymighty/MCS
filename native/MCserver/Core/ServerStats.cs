@@ -1,0 +1,107 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace MCserver.Core;
+
+/// <summary>
+/// 0.9.16: the hosted server's TPS (ticks per second, 20 is perfect). Minecraft has no TPS line of its own,
+/// so MCserver asks every few seconds with the loader's command and reads the answer out of the log:
+/// NeoForge "neoforge tps", Forge "forge tps", vanilla and Fabric 1.20.3+ "tick query".
+/// </summary>
+public static partial class ServerStats
+{
+    /// <summary>The console command that prints TPS on this server, or null when there's none (Fabric before 1.20.3).</summary>
+    public static string? TpsCommand(string? loader, string? mcVersion)
+    {
+        var mc = mcVersion ?? "";
+        return loader switch
+        {
+            "neoforge" => ModVersions.Compare(mc, "1.20.2") >= 0 ? "neoforge tps" : "forge tps",
+            "forge" => "forge tps",
+            _ => ModVersions.Compare(mc, "1.20.3") >= 0 ? "tick query" : null,
+        };
+    }
+
+    // Forge:    "Overall: Mean tick time: 1.234 ms. Mean TPS: 20.000"
+    // NeoForge: "Overall: 20.000 TPS (1.234 ms/tick)"
+    // Vanilla:  "Average time per tick: 1.2ms (Target: 50.0ms)"
+    [GeneratedRegex(@"Overall:.*?Mean TPS:\s*([0-9]+(?:[.,][0-9]+)?)")] private static partial Regex ForgeRx();
+    [GeneratedRegex(@"Overall:\s*([0-9]+(?:[.,][0-9]+)?)\s*TPS")] private static partial Regex NeoRx();
+    [GeneratedRegex(@"Average time per tick:\s*([0-9]+(?:[.,][0-9]+)?)\s*ms(?:\s*\(Target:\s*([0-9]+(?:[.,][0-9]+)?)\s*ms\))?")] private static partial Regex TickRx();
+    // Every line those commands print, so they can stay out of the console.
+    [GeneratedRegex(@"Mean TPS:|\bTPS \(|ms/tick|Target tick rate|Average time per tick|Percentiles: P50|The game is running normally|The game is (?:frozen|sprinting|stepping)", RegexOptions.IgnoreCase)]
+    private static partial Regex ReplyRx();
+
+    static double Num(string s) => double.Parse(s.Replace(',', '.'), CultureInfo.InvariantCulture);
+
+    /// <summary>The TPS in a line of the server log, or null when the line isn't a TPS answer.</summary>
+    public static double? ParseTps(string line)
+    {
+        if (ForgeRx().Match(line) is { Success: true } f) return Math.Min(20, Num(f.Groups[1].Value));
+        if (NeoRx().Match(line) is { Success: true } n) return Math.Min(20, Num(n.Groups[1].Value));
+        if (TickRx().Match(line) is { Success: true } t)
+        {
+            var ms = Num(t.Groups[1].Value);
+            var target = t.Groups[2].Success ? Num(t.Groups[2].Value) : 50;
+            var max = target > 0 ? 1000 / target : 20;
+            return ms <= 0 ? max : Math.Min(max, 1000 / ms);
+        }
+        return null;
+    }
+
+    /// <summary>Is this line part of a TPS answer (to keep out of the console when MCserver asked)?</summary>
+    public static bool IsTpsReply(string line) => ReplyRx().IsMatch(line);
+}
+
+/// <summary>The last N numbers, oldest first, for a small graph.</summary>
+public sealed class Series
+{
+    readonly double[] _buf;
+    int _start, _count;
+    public Series(int size) => _buf = new double[size];
+    public int Count => _count;
+    public double Last => _count == 0 ? 0 : _buf[(_start + _count - 1) % _buf.Length];
+    public void Add(double v)
+    {
+        if (_count < _buf.Length) _buf[(_start + _count++) % _buf.Length] = v;
+        else { _buf[_start] = v; _start = (_start + 1) % _buf.Length; }
+    }
+    public void Clear() { _start = 0; _count = 0; }
+    public double[] ToArray()
+    {
+        var a = new double[_count];
+        for (int i = 0; i < _count; i++) a[i] = _buf[(_start + i) % _buf.Length];
+        return a;
+    }
+}
+
+/// <summary>0.9.16: a short "what's new" for each version, shown once after the app updates.</summary>
+public static class WhatsNew
+{
+    public record Note(string Version, string[] Items);
+
+    public static readonly Note[] Notes =
+    {
+        new("0.9.16", new[]
+        {
+            "Mod updates: the Mods tab checks Modrinth for newer versions of your pack's mods. Update one or all in a click. Only versions for your Minecraft version and loader are offered, and anything that would clash with another mod is held back.",
+            "Every update is saved first, so Undo puts the old mods back.",
+            "Automatic world backups every 30 minutes while you host (turn it off in a pack's History). Restore any backup in one click.",
+            "Console: small live graphs of the server's RAM, CPU and TPS while you host.",
+            "This window, after each update.",
+        }),
+        new("0.9.15", new[] { "Tidier download box, garbled text fixed, and MCserver opens again by itself after an update." }),
+        new("0.9.14", new[] { "Cleaner side panels: no outlines, smooth edges and a soft fog." }),
+        new("0.9.13", new[] { "Side panels tilt in 3D and fold away. Click a mod to see what it is." }),
+    };
+
+    /// <summary>
+    /// The notes to show now: versions after lastSeen up to current. With no lastSeen, an existing user
+    /// (they've seen the welcome) gets this version's note; a brand-new one gets nothing.
+    /// </summary>
+    public static List<Note> ToShow(string? lastSeen, string current, bool existingUser)
+    {
+        if (lastSeen is null) return existingUser ? Notes.Where(n => n.Version == current).ToList() : new();
+        return Notes.Where(n => AppCore.IsNewer(n.Version, lastSeen) && !AppCore.IsNewer(n.Version, current)).ToList();
+    }
+}

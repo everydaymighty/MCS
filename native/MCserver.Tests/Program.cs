@@ -1620,6 +1620,9 @@ static byte[] MakeTestPng(int w, int h)
 // 0.9.11: mod versions, snapshots, crash auto-fix
 await ModFixTests.RunAsync(Check, tmp);
 
+// 0.9.16: mod updates, backups while hosting, TPS, what's new
+HostingTests.Run(Check, tmp);
+
 try { Directory.Delete(tmp, true); } catch { }
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

@@ -509,7 +509,8 @@ public partial class MainViewModel : ObservableObject
         Core.NetworkChanged += () => _ = _ui(Refresh);
         Core.HandoffPhase += t => _ = _ui(() => { ShowProgress = true; ProgressIndeterminate = true; ProgressText = t; });
         Core.WorldProgress += (stage, pct, detail) => _ = _ui(() => OnWorldProgress(stage, pct, detail));
-        Core.Server.LogLine += l => _ = _ui(() => AppendLog(l));
+        // 0.9.16: the answers to MCserver's own TPS question feed the graph instead of the console.
+        Core.Server.LogLine += l => _ = _ui(() => { if (!SwallowStatLine(l)) AppendLog(l); });
         InitModFix();
         Core.Server.StateChanged += () => _ = _ui(Refresh);
         Core.PacksChanged += () => _ = _ui(() => { RefreshPacks(); Refresh(); });
@@ -528,6 +529,7 @@ public partial class MainViewModel : ObservableObject
         RefreshLaunchers();
         _ = LoadSkinAsync();
         _ = UpdateLoopAsync();
+        _ = HostingLoopAsync();
         await Core.StartAsync();
         Refresh();
     }
@@ -1250,6 +1252,7 @@ public partial class MainViewModel : ObservableObject
             if (_modsSlug != pack.Slug) return;
             _allMods = mods.OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).Select(m => new ModItemVm { Entry = m }).ToList();
             ApplyModsFilter();
+            MaybeAutoCheckModUpdates(pack);
             await RefreshBrowseAsync();
         }
         finally { ModsLoading = false; }
@@ -1733,6 +1736,7 @@ public partial class MainViewModel : ObservableObject
         SkinHint = "Loading your character…";
         _ = LoadSkinAsync();
         _ = UpdateLoopAsync();
+        _ = HostingLoopAsync();
     }
 
     // ------------------------------------------------------------------ hosting

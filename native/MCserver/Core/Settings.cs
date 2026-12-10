@@ -47,6 +47,10 @@ public class Settings
     public Dictionary<string, PackShare> PackShares { get; set; } = new();
     /// <summary>Steam-style pop-ups when a friend starts playing, starts hosting, or joins my server.</summary>
     public bool NotifyFriends { get; set; } = true;
+    /// <summary>0.9.16: back the world up every 30 minutes while hosting (with players on since the last one).</summary>
+    public bool AutoBackup { get; set; } = true;
+    /// <summary>0.9.16: the version whose "what's new" was last shown.</summary>
+    public string? LastSeenVersion { get; set; }
     [System.Text.Json.Serialization.JsonIgnore]
     public int? MemoryMb => MemoryGb is int g && g > 0 ? g * 1024 : null;
 
