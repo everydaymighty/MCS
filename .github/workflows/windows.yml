@@ -33,3 +33,36 @@ jobs:
           name: MCserver-Setup
           path: dist/MCserver-Setup-*.exe
           if-no-files-found: error
+
+  # The native Windows app (native/MCserver): build it, run its self-checks, and offer the
+  # single MCserver.exe as a download in the run's "Artifacts" (MCserver-native).
+  native:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      # MCserver ships our own game mod (mod/), so build it first and put its jars in mod/dist.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Build the game mod
+        shell: bash
+        run: |
+          cd mod && ./gradlew build --no-daemon
+          mkdir -p dist
+          for l in neoforge fabric; do
+            cp "$(ls $l/build/libs/mono-$l-1.21.1-*.jar | grep -v -e sources -e javadoc | head -1)" dist/mono-$l-1.21.1.jar
+          done
+          ls -l dist
+      - name: Tests
+        run: dotnet run --project native/MCserver.Tests -c Release
+      - name: Build MCserver.exe
+        run: dotnet publish native/MCserver -c Release -o out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MCserver-native
+          path: out/MCserver.exe
+          if-no-files-found: error

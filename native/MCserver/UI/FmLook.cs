@@ -8,7 +8,8 @@ namespace MCserver.UI;
 
 /// <summary>
 /// Re-skins MCserver's window with FM's (Praeco's) theme, so it looks like the rest of the
-/// person's FM. Without a theme (or with "Match FM's look" off) it's MCserver's own dark look.
+/// person's FM. Without a theme (or with "Match FM's look" off) it's MCserver's own look:
+/// night (dark), day (light), or auto, which is day from 7 AM to 7 PM (0.9.12).
 /// Everything in the window reads these brushes as DynamicResource, so this applies live.
 /// </summary>
 public static class FmLook
@@ -20,12 +21,32 @@ public static class FmLook
     /// <summary>The colours that were applied last (tests read this).</summary>
     public static bool IsLight => _wasLight;
 
+    /// <summary>The clock Auto follows (tests set it).</summary>
+    public static Func<DateTime> Now = () => DateTime.Now;
+
+    /// <summary>Day lasts from 7 AM to 7 PM.</summary>
+    public static bool IsDaytime(DateTime t) => t.Hour >= 7 && t.Hour < 19;
+
+    /// <summary>True when the window uses MCserver's own look (not FM's) and that look is Auto.</summary>
+    public static bool FollowsClock(Settings settings) => !UsesFm(settings) && settings.Look == "auto";
+
+    /// <summary>Whether MCserver's own look is the day one right now.</summary>
+    public static bool WantsDay(Settings settings) => settings.Look switch
+    {
+        "day" => true,
+        "auto" => IsDaytime(Now()),
+        _ => false,
+    };
+
+    static bool UsesFm(Settings settings) =>
+        settings.MatchFm && settings.FmTheme is { } t && Parse(t.Bg) is not null && Parse(t.Text) is not null;
+
     public static void Apply(Settings settings)
     {
         var t = settings.MatchFm ? settings.FmTheme : null;
         if (t is null || Parse(t.Bg) is not { } bg || Parse(t.Text) is not { } text)
         {
-            ApplyColors(Default());
+            ApplyColors(WantsDay(settings) ? Day() : Default());
             return;
         }
         var accent = Parse(t.Accent) ?? Green;
@@ -45,11 +66,24 @@ public static class FmLook
             Text: text,
             Accent: accent,
             Corners: t.Corners ?? 10,
-            Light: light));
+            Light: light,
+            Fm: true));
     }
 
     record Look(Color Window, Color Panel, Color Card, Color CardHover, Color Line, Color LineHover, Color Tile,
-        Color Muted, Color Faint, Color? Text, Color Accent, double Corners, bool Light);
+        Color Muted, Color Faint, Color? Text, Color Accent, double Corners, bool Light, bool Fm = false);
+
+    /// <summary>
+    /// 0.9.12: MCserver's own day look: a white floor under a grey fog. Fog-grey window, white cards,
+    /// dark text, a deeper green that reads on white.
+    /// </summary>
+    static Look Day() => new(
+        Window: Color.FromRgb(0xE1, 0xE4, 0xE8), Panel: Color.FromRgb(0xF4, 0xF5, 0xF7),
+        Card: Color.FromRgb(0xFF, 0xFF, 0xFF), CardHover: Color.FromRgb(0xF2, 0xF3, 0xF5),
+        Line: Color.FromRgb(0xD2, 0xD6, 0xDB), LineHover: Color.FromRgb(0xB8, 0xBE, 0xC6),
+        Tile: Color.FromRgb(0xE8, 0xEA, 0xED),
+        Muted: Color.FromRgb(0x5B, 0x62, 0x70), Faint: Color.FromRgb(0x84, 0x8B, 0x97),
+        Text: Color.FromRgb(0x1B, 0x1E, 0x24), Accent: Color.FromRgb(0x3A, 0x9A, 0x45), Corners: 10, Light: true);
 
     static Look Default() => new(
         Window: Color.FromRgb(0x10, 0x11, 0x14), Panel: Color.FromRgb(0x14, 0x15, 0x19),
@@ -85,6 +119,7 @@ public static class FmLook
         Set(res, "MutedBrush", l.Muted);
         Set(res, "FaintBrush", l.Faint);
         Set(res, "GrassBrush", l.Accent);
+        ApplyScenery(res, l.Light);
         res["CardCorner"] = new CornerRadius(l.Corners);
         res["SmallCorner"] = new CornerRadius(Math.Max(0, l.Corners * 0.8));
 
@@ -99,9 +134,60 @@ public static class FmLook
         var inter = Fonts.SystemFontFamilies.Any(f => f.Source.Equals("Inter", StringComparison.OrdinalIgnoreCase));
         if (app.MainWindow is { } w)
         {
-            if (l.Text is not null && inter) w.FontFamily = new FontFamily("Inter");
+            if (l.Fm && inter) w.FontFamily = new FontFamily("Inter");
             else w.ClearValue(System.Windows.Controls.Control.FontFamilyProperty);
         }
+    }
+
+    /// <summary>
+    /// The gradients behind the hosting panel and the skin (0.9.12): a dark green glow at night;
+    /// by day, grey fog fading down to a white floor. Light FM themes get the day ones too.
+    /// </summary>
+    static void ApplyScenery(ResourceDictionary res, bool day)
+    {
+        // The skin stands on the floor: its feet are about three quarters of the way down.
+        res["SkyBrush"] = day ? Fog("#BCC2C9", 0.74) : Radial((0, Hex("#2A3B2C")), (1, Hex("#141519")));
+        // The hosting panel is tall: fog most of the way, floor at the bottom. State colours tint the fog.
+        res["HeroBrush"] = day ? Fog("#C6CBD1", 0.84) : Diagonal("#22252D", "#1A1C22");
+        // By day the state colours are only a very light hint in the fog.
+        res["HeroHostingBrush"] = day ? Fog(Hint("#7FC774"), 0.84) : Diagonal("#24402A", "#1A231C");
+        res["HeroFriendBrush"] = day ? Fog(Hint("#6FA8D6"), 0.84) : Diagonal("#1F3546", "#181E25");
+        res["HeroWarnBrush"] = day ? Fog(Hint("#D9B45A"), 0.84) : Diagonal("#3A3220", "#1F1D18");
+        Set(res, "HeroHostingLine", Hex(day ? "#9CCB95" : "#3C6B37"));
+        Set(res, "HeroFriendLine", Hex(day ? "#93BEDC" : "#2E5A78"));
+        Set(res, "HeroWarnLine", Hex(day ? "#D9BE7A" : "#5E4E25"));
+        Set(res, "HostPillBrush", Hex(day ? "#E6F4E4" : "#16241A"));
+        Set(res, "HostPillLine", Hex(day ? "#A9D3A2" : "#2C4A33"));
+    }
+
+    static Color Hex(string h) => Parse(h)!.Value;
+
+    /// <summary>The plain fog grey with just a touch (12%) of a colour.</summary>
+    static Color Hint(string tint) => Mix(Hex("#C6CBD1"), Hex(tint), 0.12);
+
+    static Brush Diagonal(string a, string b) => Linear(new Point(0, 0), new Point(1, 1), (0, Hex(a)), (1, Hex(b)));
+
+    /// <summary>Grey fog (tinted at the top) thinning out towards a white floor that starts at <paramref name="floor"/>.</summary>
+    static Brush Fog(string top, double floor) => Fog(Hex(top), floor);
+
+    static Brush Fog(Color top, double floor) => Linear(new Point(0.5, 0), new Point(0.5, 1),
+        (0, top), (floor * 0.6, Mix(top, Colors.White, 0.55)), (floor - 0.005, Hex("#F3F4F6")),
+        (floor, Colors.White), (1, Colors.White));
+
+    static Brush Linear(Point start, Point end, params (double At, Color C)[] stops)
+    {
+        var b = new LinearGradientBrush { StartPoint = start, EndPoint = end };
+        foreach (var (at, c) in stops) b.GradientStops.Add(new GradientStop(c, at));
+        b.Freeze();
+        return b;
+    }
+
+    static Brush Radial(params (double At, Color C)[] stops)
+    {
+        var b = new RadialGradientBrush { GradientOrigin = new Point(0.5, 0.75), Center = new Point(0.5, 0.7), RadiusX = 0.75, RadiusY = 0.6 };
+        foreach (var (at, c) in stops) b.GradientStops.Add(new GradientStop(c, at));
+        b.Freeze();
+        return b;
     }
 
     static void Set(ResourceDictionary res, string key, Color c)

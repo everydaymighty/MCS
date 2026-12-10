@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
         xmlns:local="clr-namespace:MCserver.UI"
-        Title="MCserver" Width="1240" Height="800" MinWidth="1000" MinHeight="640"
+        Title="MCserver" Width="1360" Height="800" MinWidth="1140" MinHeight="640"
         WindowStartupLocation="CenterScreen"
         ExtendsContentIntoTitleBar="True"
         WindowBackdropType="Mica"
@@ -34,6 +34,10 @@
                     <ui:Button Appearance="Transparent" Padding="8,4" Command="{Binding CheckUpdateCommand}" ToolTip="Check for updates">
                         <ui:SymbolIcon Symbol="ArrowSync24" FontSize="16" />
                     </ui:Button>
+                    <!-- 0.9.12: night, day, or follow the clock -->
+                    <ui:Button Appearance="Transparent" Padding="8,4" Command="{Binding CycleLookCommand}" ToolTip="{Binding LookTip}">
+                        <ui:SymbolIcon Symbol="{Binding LookIcon}" FontSize="16" />
+                    </ui:Button>
                     <ui:Button Appearance="Transparent" Padding="8,4" Click="Help_Click" ToolTip="How it works">
                         <ui:SymbolIcon Symbol="QuestionCircle24" FontSize="16" />
                     </ui:Button>
@@ -48,97 +52,66 @@
         </ui:TitleBar>
 
         <Grid Grid.Row="1" Margin="20,4,20,20">
+            <!-- 0.9.12: hosting panel | packs | me + friends. Both side panels are tilted. -->
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="270" />
+                <ColumnDefinition Width="20" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="20" />
                 <ColumnDefinition Width="350" />
             </Grid.ColumnDefinitions>
 
-            <!-- ============ Left: status + packs ============ -->
+            <!-- ============ Left: hosting (a tall panel, tilted to mirror the right one) ============ -->
             <Grid Grid.Column="0">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="16" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-
-                <!-- Hero card -->
-                <Border Grid.Row="0" CornerRadius="14" Padding="24,22" BorderThickness="1">
+                <!-- Hero card: its top edge slants down to the right (clip set in MainWindow.xaml.cs) -->
+                <Border x:Name="HeroPanel" CornerRadius="0,0,14,14" Padding="20,58,20,20" BorderThickness="1">
                     <Border.Style>
                         <Style TargetType="Border">
                             <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
-                            <Setter Property="Background">
-                                <Setter.Value>
-                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                        <GradientStop Color="#22252D" Offset="0" />
-                                        <GradientStop Color="#1A1C22" Offset="1" />
-                                    </LinearGradientBrush>
-                                </Setter.Value>
-                            </Setter>
+                            <!-- 0.9.12: night and day brushes, set by FmLook -->
+                            <Setter Property="Background" Value="{DynamicResource HeroBrush}" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding Hero}" Value="Hosting">
-                                    <Setter Property="BorderBrush" Value="#3C6B37" />
-                                    <Setter Property="Background">
-                                        <Setter.Value>
-                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                <GradientStop Color="#24402A" Offset="0" />
-                                                <GradientStop Color="#1A231C" Offset="1" />
-                                            </LinearGradientBrush>
-                                        </Setter.Value>
-                                    </Setter>
+                                    <Setter Property="BorderBrush" Value="{DynamicResource HeroHostingLine}" />
+                                    <Setter Property="Background" Value="{DynamicResource HeroHostingBrush}" />
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding Hero}" Value="FriendHosting">
-                                    <Setter Property="BorderBrush" Value="#2E5A78" />
-                                    <Setter Property="Background">
-                                        <Setter.Value>
-                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                <GradientStop Color="#1F3546" Offset="0" />
-                                                <GradientStop Color="#181E25" Offset="1" />
-                                            </LinearGradientBrush>
-                                        </Setter.Value>
-                                    </Setter>
+                                    <Setter Property="BorderBrush" Value="{DynamicResource HeroFriendLine}" />
+                                    <Setter Property="Background" Value="{DynamicResource HeroFriendBrush}" />
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding Hero}" Value="NeedTailscale">
-                                    <Setter Property="BorderBrush" Value="#5E4E25" />
-                                    <Setter Property="Background">
-                                        <Setter.Value>
-                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                <GradientStop Color="#3A3220" Offset="0" />
-                                                <GradientStop Color="#1F1D18" Offset="1" />
-                                            </LinearGradientBrush>
-                                        </Setter.Value>
-                                    </Setter>
+                                    <Setter Property="BorderBrush" Value="{DynamicResource HeroWarnLine}" />
+                                    <Setter Property="Background" Value="{DynamicResource HeroWarnBrush}" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
                     <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
                         <StackPanel>
                             <TextBlock Text="{Binding HeroTitle}" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding HeroSub}" Margin="0,6,0,0" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" FontSize="14" />
-                            <StackPanel Orientation="Horizontal" Margin="0,16,0,0" Visibility="{Binding ShowAddress, Converter={StaticResource BoolVis}}">
-                                <Border CornerRadius="{DynamicResource SmallCorner}" Background="#66000000" Padding="12,7" BorderBrush="#33FFFFFF" BorderThickness="1">
-                                    <TextBlock Text="{Binding Address}" FontFamily="{StaticResource Mono}" FontSize="16" VerticalAlignment="Center" />
+                            <WrapPanel Orientation="Horizontal" Margin="0,16,0,0" Visibility="{Binding ShowAddress, Converter={StaticResource BoolVis}}">
+                                <Border CornerRadius="{DynamicResource SmallCorner}" Background="{DynamicResource TileBrush}" Padding="12,7" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Margin="0,0,8,8">
+                                    <TextBlock Text="{Binding Address}" FontFamily="{StaticResource Mono}" FontSize="15" VerticalAlignment="Center" TextWrapping="Wrap" />
                                 </Border>
-                                <ui:Button Margin="8,0,0,0" Command="{Binding CopyAddressCommand}" Padding="12,8">
+                                <ui:Button Margin="0,0,0,8" Command="{Binding CopyAddressCommand}" Padding="12,8">
                                     <StackPanel Orientation="Horizontal">
                                         <ui:SymbolIcon Symbol="Copy24" FontSize="16" />
                                         <TextBlock Text="Copy" Margin="6,0,0,0" />
                                     </StackPanel>
                                 </ui:Button>
-                            </StackPanel>
-                            <TextBlock Text="{Binding PlayersLine}" Margin="0,12,0,0" Foreground="#BFE6B8"
+                            </WrapPanel>
+                            <TextBlock Text="{Binding PlayersLine}" Margin="0,12,0,0" Foreground="{DynamicResource GrassBrush}"
                                        Visibility="{Binding PlayersLine, Converter={StaticResource EmptyCollapsed}}" />
                         </StackPanel>
 
                         <!-- Actions per state -->
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="20,0,0,0">
-                            <ui:Button Appearance="Primary" Padding="18,10" Command="{Binding GetTailscaleCommand}"
+                        <StackPanel Grid.Row="1" Margin="0,22,0,0">
+                            <ui:Button Appearance="Primary" Padding="18,10" HorizontalAlignment="Stretch" Command="{Binding GetTailscaleCommand}"
                                        Visibility="{Binding Hero, Converter={StaticResource EqVis}, ConverterParameter=NeedTailscale}">
                                 <StackPanel Orientation="Horizontal">
                                     <ui:SymbolIcon Symbol="PlugConnected24" FontSize="18" />
@@ -146,7 +119,7 @@
                                 </StackPanel>
                             </ui:Button>
 
-                            <StackPanel Visibility="{Binding Hero, Converter={StaticResource EqVis}, ConverterParameter=Idle}" MinWidth="240">
+                            <StackPanel Visibility="{Binding Hero, Converter={StaticResource EqVis}, ConverterParameter=Idle}">
                                 <ComboBox ItemsSource="{Binding Packs}" SelectedItem="{Binding SelectedPack}" DisplayMemberPath="Title"
                                           Visibility="{Binding HasPacks, Converter={StaticResource BoolVis}}" Margin="0,0,0,8" />
                                 <ui:Button Appearance="Primary" Padding="18,10" HorizontalAlignment="Stretch" Click="FindPack_Click"
@@ -166,7 +139,7 @@
                                 </ui:Button>
                             </StackPanel>
 
-                            <ui:Button Appearance="Danger" Padding="18,10" Command="{Binding StopHostingCommand}"
+                            <ui:Button Appearance="Danger" Padding="18,10" HorizontalAlignment="Stretch" Command="{Binding StopHostingCommand}"
                                        IsEnabled="{Binding Busy, Converter={StaticResource Not}}"
                                        Visibility="{Binding Hero, Converter={StaticResource EqVis}, ConverterParameter=Hosting}">
                                 <StackPanel Orientation="Horizontal">
@@ -198,9 +171,20 @@
                         </StackPanel>
                     </Grid>
                 </Border>
+                <!-- 0.9.12: the tilted top edge's line, in the card's border colour -->
+                <Line X1="0.5" Y1="0.5" X2="269.5" Y2="44.5" VerticalAlignment="Top" HorizontalAlignment="Left" IsHitTestVisible="False"
+                      Stroke="{Binding BorderBrush, ElementName=HeroPanel}" StrokeThickness="1" />
+            </Grid>
+
+            <!-- ============ Middle: packs ============ -->
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
                 <!-- Tabs: packs / launchers / server log -->
-                <TabControl Grid.Row="2" x:Name="Tabs" Background="Transparent">
+                <TabControl Grid.Row="0" x:Name="Tabs" Background="Transparent">
                     <TabItem>
                         <TabItem.Header>
                             <StackPanel Orientation="Horizontal">
@@ -914,7 +898,7 @@
                     </TabItem>
                 </TabControl>
 
-                <StackPanel Grid.Row="3">
+                <StackPanel Grid.Row="1">
                 <!-- 0.9.11: "Fixed it" note after an auto-fix or a version switch, with Undo -->
                 <Border Margin="0,12,0,0" Padding="14,12"
                         Visibility="{Binding FixNoteVisible, Converter={StaticResource BoolVis}}">
@@ -970,7 +954,8 @@
             </Grid>
 
             <!-- ============ Right: me + friends ============ -->
-            <Border Grid.Column="2" Background="{DynamicResource PanelBrush}" CornerRadius="14" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+            <!-- 0.9.12: the panel is tilted: its top edge slants up to the right (clip set in MainWindow.xaml.cs) -->
+            <Border x:Name="RightPanel" Grid.Column="4" Background="{DynamicResource PanelBrush}" CornerRadius="0,0,14,14" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -979,23 +964,17 @@
                     </Grid.RowDefinitions>
 
                     <!-- Me -->
-                    <Grid Grid.Row="0" Height="330">
-                        <Border CornerRadius="14,14,0,0">
-                            <Border.Background>
-                                <RadialGradientBrush GradientOrigin="0.5,0.75" Center="0.5,0.7" RadiusX="0.75" RadiusY="0.6">
-                                    <GradientStop Color="#2A3B2C" Offset="0" />
-                                    <GradientStop Color="#141519" Offset="1" />
-                                </RadialGradientBrush>
-                            </Border.Background>
-                        </Border>
+                    <Grid Grid.Row="0" Height="350">
+                        <!-- Night: a dark green glow. Day: sky over grass (SkyBrush, set by FmLook). -->
+                        <Border Background="{DynamicResource SkyBrush}" />
                         <Ellipse Width="150" Height="22" VerticalAlignment="Bottom" Margin="0,0,0,66" Fill="#55000000">
                             <Ellipse.Effect><BlurEffect Radius="10" /></Ellipse.Effect>
                         </Ellipse>
-                        <local:SkinViewer x:Name="Skin" Margin="0,8,0,70" ToolTip="Drag to spin" />
+                        <local:SkinViewer x:Name="Skin" Margin="0,34,0,70" ToolTip="Drag to spin" />
                         <TextBlock Text="{Binding SkinHint}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" TextAlignment="Center"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" Margin="30,0,30,60" MaxWidth="240"
                                    Visibility="{Binding SkinMissing, Converter={StaticResource BoolVis}}" />
-                        <ui:Button x:Name="EditSkinButton" Appearance="Secondary" Padding="10,5" Margin="0,12,12,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                        <ui:Button x:Name="EditSkinButton" Appearance="Secondary" Padding="10,5" Margin="0,18,12,0" HorizontalAlignment="Right" VerticalAlignment="Top"
                                    Click="EditSkin_Click" ToolTip="Make your own skin, paint it in 3D, and wear it">
                             <StackPanel Orientation="Horizontal">
                                 <ui:SymbolIcon Symbol="PaintBrush24" FontSize="14" />
@@ -1051,6 +1030,9 @@
                         </StackPanel>
                     </Grid>
 
+                    <!-- 0.9.12: the tilted top edge's line (the clip hides the border there) -->
+                    <Line x:Name="RightPanelEdge" Grid.Row="0" X1="0" X2="348" Y1="44" Y2="0" Stroke="{DynamicResource LineBrush}" StrokeThickness="1" IsHitTestVisible="False" />
+
                     <!-- Friends header -->
                     <Grid Grid.Row="1" Margin="18,10,18,8">
                         <StackPanel Orientation="Horizontal">
@@ -1098,7 +1080,7 @@
                             </ItemsControl>
                         </Border>
                         <!-- Who's hosting -->
-                        <Border Margin="14,0,14,8" Padding="10,8" CornerRadius="{DynamicResource SmallCorner}" Background="#16241A" BorderBrush="#2C4A33" BorderThickness="1">
+                        <Border Margin="14,0,14,8" Padding="10,8" CornerRadius="{DynamicResource SmallCorner}" Background="{DynamicResource HostPillBrush}" BorderBrush="{DynamicResource HostPillLine}" BorderThickness="1">
                             <StackPanel Orientation="Horizontal">
                                 <Ellipse Width="10" Height="10" Margin="0,0,8,0" VerticalAlignment="Center">
                                     <Ellipse.Style>
