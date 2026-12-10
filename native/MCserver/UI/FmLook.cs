@@ -149,9 +149,10 @@ public static class FmLook
         res["SkyBrush"] = day ? Fog("#BCC2C9", 0.74) : Radial((0, Hex("#2A3B2C")), (1, Hex("#141519")));
         // The hosting panel is tall: fog most of the way, floor at the bottom. State colours tint the fog.
         res["HeroBrush"] = day ? Fog("#C6CBD1", 0.84) : Diagonal("#22252D", "#1A1C22");
-        res["HeroHostingBrush"] = day ? Fog("#B9D6B4", 0.84) : Diagonal("#24402A", "#1A231C");
-        res["HeroFriendBrush"] = day ? Fog("#B4CCDF", 0.84) : Diagonal("#1F3546", "#181E25");
-        res["HeroWarnBrush"] = day ? Fog("#DCCB9E", 0.84) : Diagonal("#3A3220", "#1F1D18");
+        // By day the state colours are only a very light hint in the fog.
+        res["HeroHostingBrush"] = day ? Fog(Hint("#7FC774"), 0.84) : Diagonal("#24402A", "#1A231C");
+        res["HeroFriendBrush"] = day ? Fog(Hint("#6FA8D6"), 0.84) : Diagonal("#1F3546", "#181E25");
+        res["HeroWarnBrush"] = day ? Fog(Hint("#D9B45A"), 0.84) : Diagonal("#3A3220", "#1F1D18");
         Set(res, "HeroHostingLine", Hex(day ? "#9CCB95" : "#3C6B37"));
         Set(res, "HeroFriendLine", Hex(day ? "#93BEDC" : "#2E5A78"));
         Set(res, "HeroWarnLine", Hex(day ? "#D9BE7A" : "#5E4E25"));
@@ -161,11 +162,16 @@ public static class FmLook
 
     static Color Hex(string h) => Parse(h)!.Value;
 
+    /// <summary>The plain fog grey with just a touch (12%) of a colour.</summary>
+    static Color Hint(string tint) => Mix(Hex("#C6CBD1"), Hex(tint), 0.12);
+
     static Brush Diagonal(string a, string b) => Linear(new Point(0, 0), new Point(1, 1), (0, Hex(a)), (1, Hex(b)));
 
     /// <summary>Grey fog (tinted at the top) thinning out towards a white floor that starts at <paramref name="floor"/>.</summary>
-    static Brush Fog(string top, double floor) => Linear(new Point(0.5, 0), new Point(0.5, 1),
-        (0, Hex(top)), (floor * 0.6, Mix(Hex(top), Colors.White, 0.55)), (floor - 0.005, Hex("#F3F4F6")),
+    static Brush Fog(string top, double floor) => Fog(Hex(top), floor);
+
+    static Brush Fog(Color top, double floor) => Linear(new Point(0.5, 0), new Point(0.5, 1),
+        (0, top), (floor * 0.6, Mix(top, Colors.White, 0.55)), (floor - 0.005, Hex("#F3F4F6")),
         (floor, Colors.White), (1, Colors.White));
 
     static Brush Linear(Point start, Point end, params (double At, Color C)[] stops)
