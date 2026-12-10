@@ -37,10 +37,12 @@ public partial class MainWindow : FluentWindow
         var fm = new FmApi(_vm, ShowFromTray, () => QuitApp(true), () => { FmLook.Apply(_vm.Core.Settings); _vm.NotifyThemeChanged(); });
         MCserver.Core.LocalLink.V2 = fm.HandleAsync;
         _vm.ThemeChanged += () => FmLook.Apply(_vm.Core.Settings);
-        // 0.9.12: tilt the side panels (the right one's top edge slants up to the right, the hosting
-        // panel on the left mirrors it), and follow the clock in Auto.
-        RightPanel.SizeChanged += (_, e) => RightPanel.Clip = TiltClip(e.NewSize, highOnRight: true);
-        HeroPanel.SizeChanged += (_, e) => HeroPanel.Clip = TiltClip(e.NewSize, highOnRight: false);
+        // 0.9.13: the side panels fold in and out (double-click the gap) and resize (drag it).
+        _left = new Fold(LeftCol, LeftTilt, LeftHandle, 270, () => _vm.Core.Settings.LeftPanelWidth, w => _vm.Core.Settings.LeftPanelWidth = w,
+            () => _vm.Core.Settings.LeftFolded, f => _vm.Core.Settings.LeftFolded = f, () => _vm.Core.Settings.Save());
+        _right = new Fold(RightCol, RightTilt, RightHandle, 350, () => _vm.Core.Settings.RightPanelWidth, w => _vm.Core.Settings.RightPanelWidth = w,
+            () => _vm.Core.Settings.RightFolded, f => _vm.Core.Settings.RightFolded = f, () => _vm.Core.Settings.Save());
+        // Follow the clock in Auto (night and day, 0.9.12).
         _lookClock.Tick += (_, _) => { if (FmLook.FollowsClock(_vm.Core.Settings)) FmLook.Apply(_vm.Core.Settings); _vm.RefreshLook(); };
         _lookClock.Start();
         _vm.SettingsSaved += () => SettingsOverlay.Visibility = Visibility.Collapsed;
@@ -217,22 +219,70 @@ public partial class MainWindow : FluentWindow
     void Help_Click(object sender, RoutedEventArgs e) => HelpOverlay.Visibility = Visibility.Visible;
     void EditSkin_Click(object sender, RoutedEventArgs e) => SkinEditor.Open(_vm, this);
     /// <summary>The Me panel (3D character, name, Edit skin), for the skin demo's screenshot.</summary>
-    /// <summary>How far a tilted panel's top edge drops (matches the edge Lines in the XAML).</summary>
-    internal const double TiltDrop = 44;
     readonly System.Windows.Threading.DispatcherTimer _lookClock = new() { Interval = TimeSpan.FromMinutes(1) };
+    Fold? _left, _right;
 
-    internal static System.Windows.Media.Geometry TiltClip(System.Windows.Size size, bool highOnRight)
+    /// <summary>
+    /// 0.9.13: one side panel's fold. Double-click its handle: it swings shut (turns edge-on while
+    /// its column closes), or back open to the width it had. Dragging the handle resizes it; dragging
+    /// it nearly shut folds it. Width and folded state are saved.
+    /// </summary>
+    sealed class Fold
     {
-        var g = new System.Windows.Media.StreamGeometry();
-        using (var c = g.Open())
+        const double OpenAngle = 14, ShutAngle = 80, SnapShut = 90;
+        static readonly TimeSpan Time = TimeSpan.FromMilliseconds(220);
+        readonly ColumnDefinition _col;
+        readonly TiltPanel _panel;
+        readonly double _default;
+        readonly Func<double?> _getWidth; readonly Action<double?> _setWidth;
+        readonly Func<bool> _getFolded; readonly Action<bool> _setFolded;
+        readonly Action _save;
+        double _from, _to, _fromAngle, _toAngle;
+        DateTime _start;
+        bool _running;
+
+        public Fold(ColumnDefinition col, TiltPanel panel, GridSplitter handle, double defaultWidth,
+            Func<double?> getWidth, Action<double?> setWidth, Func<bool> getFolded, Action<bool> setFolded, Action save)
         {
-            c.BeginFigure(new System.Windows.Point(0, highOnRight ? TiltDrop + 1 : 0), true, true);
-            c.LineTo(new System.Windows.Point(size.Width, highOnRight ? 0 : TiltDrop + 1), false, false);
-            c.LineTo(new System.Windows.Point(size.Width, size.Height), false, false);
-            c.LineTo(new System.Windows.Point(0, size.Height), false, false);
+            (_col, _panel, _default, _getWidth, _setWidth, _getFolded, _setFolded, _save) = (col, panel, defaultWidth, getWidth, setWidth, getFolded, setFolded, save);
+            if (_getFolded()) { _col.Width = new GridLength(0); _panel.Angle = ShutAngle; _panel.Visibility = Visibility.Hidden; }
+            else _col.Width = new GridLength(Clamp(_getWidth() ?? _default));
+            handle.MouseDoubleClick += (_, e) => { e.Handled = true; Toggle(); };
+            handle.DragStarted += (_, _) => { if (_getFolded()) { _setFolded(false); _panel.Angle = OpenAngle; _panel.Visibility = Visibility.Visible; } };
+            handle.DragCompleted += (_, _) =>
+            {
+                var w = _col.ActualWidth;
+                if (w < SnapShut) { _setWidth(_getWidth() ?? _default); Animate(fold: true); return; }
+                _setWidth(Math.Round(w)); _save();
+            };
         }
-        g.Freeze();
-        return g;
+
+        double Clamp(double w) => Math.Clamp(w, SnapShut, _col.MaxWidth);
+        double OpenWidth => Clamp(_getWidth() ?? _default);
+
+        public void Toggle() => Animate(fold: !_getFolded());
+
+        void Animate(bool fold)
+        {
+            _setFolded(fold); _save();
+            _from = _col.ActualWidth; _to = fold ? 0 : OpenWidth;
+            _fromAngle = _panel.Angle; _toAngle = fold ? ShutAngle : OpenAngle;
+            _panel.Visibility = Visibility.Visible;
+            _start = DateTime.UtcNow;
+            if (!_running) { _running = true; CompositionTarget.Rendering += Step; }
+        }
+
+        void Step(object? sender, EventArgs e)
+        {
+            var t = Math.Min(1, (DateTime.UtcNow - _start).TotalMilliseconds / Time.TotalMilliseconds);
+            var k = 1 - Math.Pow(1 - t, 3);   // ease out
+            _col.Width = new GridLength(Math.Max(0, _from + (_to - _from) * k));
+            _panel.Angle = _fromAngle + (_toAngle - _fromAngle) * k;
+            if (t < 1) return;
+            CompositionTarget.Rendering -= Step;
+            _running = false;
+            if (_getFolded()) _panel.Visibility = Visibility.Hidden;
+        }
     }
 
     internal FrameworkElement MePanel => (FrameworkElement)Skin.Parent;

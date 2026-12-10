@@ -180,6 +180,10 @@ public partial class ModItemVm : ObservableObject
     public string Sub => Entry.ClientOnly ? $"{Entry.FileName} · only on players' PCs" : Entry.FileName;
     public string? Icon => Entry.Icon;
     public string Description => Entry.Description ?? "";
+    // 0.9.13: click a mod to open its details.
+    [ObservableProperty] bool _detailsOpen;
+    public string DetailsText => string.IsNullOrWhiteSpace(Entry.Description) ? "No description for this mod." : Entry.Description!;
+    public bool HasPage => !string.IsNullOrEmpty(Entry.ProjectId);
     [ObservableProperty] bool _busy;
 }
 
@@ -1329,6 +1333,23 @@ public partial class MainViewModel : ObservableObject
     async Task AddMod(ModHitVm hit)
     {
         if (ModsPack?.Pack is { } pack) await AddModAsync(pack, hit.Hit.ProjectId, hit.Title, hit, hit.Hit.Source);
+    }
+
+    [RelayCommand]
+    void ToggleModDetails(ModItemVm mod) => mod.DetailsOpen = !mod.DetailsOpen;
+
+    [RelayCommand]
+    void OpenModItemPage(ModItemVm mod)
+    {
+        if (mod.Entry.ProjectId is { Length: > 0 } id && id.All(c => char.IsLetterOrDigit(c) || c is '-' or '_'))
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo($"https://modrinth.com/mod/{id}") { UseShellExecute = true }); } catch { }
+    }
+
+    [RelayCommand]
+    void ShowModFile(ModItemVm mod)
+    {
+        if (File.Exists(mod.Entry.Path))
+            try { System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{mod.Entry.Path}\""); } catch { }
     }
 
     [RelayCommand]

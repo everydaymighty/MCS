@@ -8,7 +8,7 @@
         ExtendsContentIntoTitleBar="True"
         WindowBackdropType="Mica"
         WindowCornerPreference="Round"
-        Background="{DynamicResource WindowBrush}">
+        Background="{DynamicResource BackdropBrush}">
 
     <Grid>
         <Grid.RowDefinitions>
@@ -52,19 +52,20 @@
         </ui:TitleBar>
 
         <Grid Grid.Row="1" Margin="20,4,20,20">
-            <!-- 0.9.12: hosting panel | packs | me + friends. Both side panels are tilted. -->
+            <!-- hosting panel | packs | me + friends. 0.9.13: both side panels are turned in 3D (TiltPanel),
+                 and the gaps are handles: drag to resize, double-click to fold the panel in or out. -->
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="270" />
+                <ColumnDefinition x:Name="LeftCol" Width="270" MinWidth="0" MaxWidth="460" />
                 <ColumnDefinition Width="20" />
-                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" MinWidth="320" />
                 <ColumnDefinition Width="20" />
-                <ColumnDefinition Width="350" />
+                <ColumnDefinition x:Name="RightCol" Width="350" MinWidth="0" MaxWidth="520" />
             </Grid.ColumnDefinitions>
 
-            <!-- ============ Left: hosting (a tall panel, tilted to mirror the right one) ============ -->
-            <Grid Grid.Column="0">
-                <!-- Hero card: its top edge slants down to the right (clip set in MainWindow.xaml.cs) -->
-                <Border x:Name="HeroPanel" CornerRadius="0,0,14,14" Padding="20,58,20,20" BorderThickness="1">
+            <!-- ============ Left: hosting (a tall panel, turned to mirror the right one) ============ -->
+            <local:TiltPanel x:Name="LeftTilt" Grid.Column="0" Hinge="Left">
+            <Grid>
+                <Border x:Name="HeroPanel" CornerRadius="14" Padding="20,22,20,20" BorderThickness="1">
                     <Border.Style>
                         <Style TargetType="Border">
                             <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
@@ -171,10 +172,12 @@
                         </StackPanel>
                     </Grid>
                 </Border>
-                <!-- 0.9.12: the tilted top edge's line, in the card's border colour -->
-                <Line X1="0.5" Y1="0.5" X2="269.5" Y2="44.5" VerticalAlignment="Top" HorizontalAlignment="Left" IsHitTestVisible="False"
-                      Stroke="{Binding BorderBrush, ElementName=HeroPanel}" StrokeThickness="1" />
             </Grid>
+            </local:TiltPanel>
+
+            <!-- 0.9.13: fold handles (drag to resize, double-click to fold in and out) -->
+            <GridSplitter x:Name="LeftHandle" Grid.Column="1" Style="{StaticResource FoldHandle}" />
+            <GridSplitter x:Name="RightHandle" Grid.Column="3" Style="{StaticResource FoldHandle}" />
 
             <!-- ============ Middle: packs ============ -->
             <Grid Grid.Column="2">
@@ -654,7 +657,11 @@
                                         </ListBox.ItemContainerStyle>
                                         <ListBox.ItemTemplate>
                                             <DataTemplate DataType="{x:Type local:ModItemVm}">
-                                                <Border x:Name="Row" CornerRadius="{DynamicResource SmallCorner}" Padding="8,6" Background="Transparent" ToolTip="{Binding Description}">
+                                                <Border x:Name="Row" CornerRadius="{DynamicResource SmallCorner}" Padding="8,6" Background="Transparent" Cursor="Hand">
+                                                    <!-- 0.9.13: click a mod to see what it is, open its page or find its file -->
+                                                    <Border.InputBindings>
+                                                        <MouseBinding Gesture="LeftClick" Command="{Binding DataContext.ToggleModDetailsCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
+                                                    </Border.InputBindings>
                                                     <StackPanel>
                                                     <Grid>
                                                         <Grid.ColumnDefinitions>
@@ -685,6 +692,29 @@
                                                             <ui:SymbolIcon Symbol="Delete24" FontSize="15" />
                                                         </ui:Button>
                                                     </Grid>
+                                                    <!-- 0.9.13: details, opened in place by clicking the mod -->
+                                                    <Border Background="{DynamicResource TileBrush}" CornerRadius="{DynamicResource SmallCorner}" Padding="10,8" Margin="42,8,0,2"
+                                                            Visibility="{Binding DetailsOpen, Converter={StaticResource BoolVis}}">
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding DetailsText}" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" FontSize="12" />
+                                                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                                                <ui:Button Padding="10,4" FontSize="12" Margin="0,0,6,0" Visibility="{Binding HasPage, Converter={StaticResource BoolVis}}"
+                                                                           Command="{Binding DataContext.OpenModItemPageCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                                    <StackPanel Orientation="Horizontal">
+                                                                        <ui:SymbolIcon Symbol="Open24" FontSize="13" />
+                                                                        <TextBlock Text="Open on Modrinth" Margin="5,0,0,0" />
+                                                                    </StackPanel>
+                                                                </ui:Button>
+                                                                <ui:Button Padding="10,4" FontSize="12"
+                                                                           Command="{Binding DataContext.ShowModFileCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                                    <StackPanel Orientation="Horizontal">
+                                                                        <ui:SymbolIcon Symbol="FolderOpen24" FontSize="13" />
+                                                                        <TextBlock Text="Show the file" Margin="5,0,0,0" />
+                                                                    </StackPanel>
+                                                                </ui:Button>
+                                                            </StackPanel>
+                                                        </StackPanel>
+                                                    </Border>
                                                     <!-- The Version menu, opened in place under the mod -->
                                                     <Border Background="{DynamicResource TileBrush}" CornerRadius="{DynamicResource SmallCorner}" Padding="10,8" Margin="42,8,0,2"
                                                             Visibility="{Binding VersionsOpen, Converter={StaticResource BoolVis}}">
@@ -954,8 +984,9 @@
             </Grid>
 
             <!-- ============ Right: me + friends ============ -->
-            <!-- 0.9.12: the panel is tilted: its top edge slants up to the right (clip set in MainWindow.xaml.cs) -->
-            <Border x:Name="RightPanel" Grid.Column="4" Background="{DynamicResource PanelBrush}" CornerRadius="0,0,14,14" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+            <!-- 0.9.13: turned in 3D, its window-side edge stays put -->
+            <local:TiltPanel x:Name="RightTilt" Grid.Column="4" Hinge="Right">
+            <Border x:Name="RightPanel" Background="{DynamicResource PanelBrush}" CornerRadius="14" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -964,17 +995,17 @@
                     </Grid.RowDefinitions>
 
                     <!-- Me -->
-                    <Grid Grid.Row="0" Height="350">
+                    <Grid Grid.Row="0" Height="330">
                         <!-- Night: a dark green glow. Day: sky over grass (SkyBrush, set by FmLook). -->
-                        <Border Background="{DynamicResource SkyBrush}" />
+                        <Border CornerRadius="14,14,0,0" Background="{DynamicResource SkyBrush}" />
                         <Ellipse Width="150" Height="22" VerticalAlignment="Bottom" Margin="0,0,0,66" Fill="#55000000">
                             <Ellipse.Effect><BlurEffect Radius="10" /></Ellipse.Effect>
                         </Ellipse>
-                        <local:SkinViewer x:Name="Skin" Margin="0,34,0,70" ToolTip="Drag to spin" />
+                        <local:SkinViewer x:Name="Skin" Margin="0,14,0,70" ToolTip="Drag to spin" />
                         <TextBlock Text="{Binding SkinHint}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" TextAlignment="Center"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" Margin="30,0,30,60" MaxWidth="240"
                                    Visibility="{Binding SkinMissing, Converter={StaticResource BoolVis}}" />
-                        <ui:Button x:Name="EditSkinButton" Appearance="Secondary" Padding="10,5" Margin="0,18,12,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                        <ui:Button x:Name="EditSkinButton" Appearance="Secondary" Padding="10,5" Margin="0,12,12,0" HorizontalAlignment="Right" VerticalAlignment="Top"
                                    Click="EditSkin_Click" ToolTip="Make your own skin, paint it in 3D, and wear it">
                             <StackPanel Orientation="Horizontal">
                                 <ui:SymbolIcon Symbol="PaintBrush24" FontSize="14" />
@@ -1029,9 +1060,6 @@
                             </Grid>
                         </StackPanel>
                     </Grid>
-
-                    <!-- 0.9.12: the tilted top edge's line (the clip hides the border there) -->
-                    <Line x:Name="RightPanelEdge" Grid.Row="0" X1="0" X2="348" Y1="44" Y2="0" Stroke="{DynamicResource LineBrush}" StrokeThickness="1" IsHitTestVisible="False" />
 
                     <!-- Friends header -->
                     <Grid Grid.Row="1" Margin="18,10,18,8">
@@ -1141,7 +1169,7 @@
                                                 <ui:Button Grid.Column="2" Appearance="Secondary" Padding="10,6" VerticalAlignment="Center" ToolTip="Pass the server to this friend"
                                                            Visibility="{Binding CanHandOff, Converter={StaticResource BoolVis}}"
                                                            IsEnabled="{Binding Busy, Converter={StaticResource Not}}"
-                                                           Command="{Binding DataContext.HandOffCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                           Command="{Binding DataContext.HandOffCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}">
                                                     <StackPanel Orientation="Horizontal">
                                                         <ui:SymbolIcon Symbol="ArrowSwap24" FontSize="14" />
                                                         <TextBlock Text="Hand off" Margin="5,0,0,0" />
@@ -1164,6 +1192,7 @@
                     </Grid>
                 </Grid>
             </Border>
+            </local:TiltPanel>
         </Grid>
 
         <!-- Help overlay -->

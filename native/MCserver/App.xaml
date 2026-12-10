@@ -32,6 +32,35 @@
             <CornerRadius x:Key="CardCorner">10</CornerRadius>
             <CornerRadius x:Key="SmallCorner">8</CornerRadius>
 
+            <!-- 0.9.13: the gap beside a side panel: drag to resize it, double-click to fold it in and out -->
+            <Style x:Key="FoldHandle" TargetType="GridSplitter">
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="VerticalAlignment" Value="Stretch" />
+                <Setter Property="ResizeDirection" Value="Columns" />
+                <Setter Property="ResizeBehavior" Value="PreviousAndNext" />
+                <Setter Property="ShowsPreview" Value="False" />
+                <Setter Property="Cursor" Value="SizeWE" />
+                <Setter Property="Focusable" Value="False" />
+                <Setter Property="ToolTip" Value="Drag to resize. Double-click to fold in or out." />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="GridSplitter">
+                            <Grid Background="Transparent">
+                                <Border x:Name="Grip" Width="4" Height="56" CornerRadius="2" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                        Background="{DynamicResource LineHover}" Opacity="0.7" />
+                            </Grid>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Grip" Property="Background" Value="{DynamicResource GrassBrush}" />
+                                    <Setter TargetName="Grip" Property="Opacity" Value="1" />
+                                    <Setter TargetName="Grip" Property="Height" Value="96" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
             <Style x:Key="SectionTitle" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="13" />
                 <Setter Property="FontWeight" Value="SemiBold" />
