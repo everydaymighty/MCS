@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
         xmlns:local="clr-namespace:MCserver.UI"
-        Title="MCserver" Width="1240" Height="800" MinWidth="1000" MinHeight="640"
+        Title="MCserver" Width="1360" Height="800" MinWidth="1140" MinHeight="640"
         WindowStartupLocation="CenterScreen"
         ExtendsContentIntoTitleBar="True"
         WindowBackdropType="Mica"
@@ -52,23 +52,19 @@
         </ui:TitleBar>
 
         <Grid Grid.Row="1" Margin="20,4,20,20">
+            <!-- 0.9.12: hosting panel | packs | me + friends. Both side panels are tilted. -->
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="270" />
+                <ColumnDefinition Width="20" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="20" />
                 <ColumnDefinition Width="350" />
             </Grid.ColumnDefinitions>
 
-            <!-- ============ Left: status + packs ============ -->
+            <!-- ============ Left: hosting (a tall panel, tilted to mirror the right one) ============ -->
             <Grid Grid.Column="0">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="16" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-
-                <!-- Hero card -->
-                <Border Grid.Row="0" CornerRadius="14" Padding="24,22" BorderThickness="1">
+                <!-- Hero card: its top edge slants down to the right (clip set in MainWindow.xaml.cs) -->
+                <Border x:Name="HeroPanel" CornerRadius="0,0,14,14" Padding="20,58,20,20" BorderThickness="1">
                     <Border.Style>
                         <Style TargetType="Border">
                             <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
@@ -91,31 +87,31 @@
                         </Style>
                     </Border.Style>
                     <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
                         <StackPanel>
                             <TextBlock Text="{Binding HeroTitle}" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding HeroSub}" Margin="0,6,0,0" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" FontSize="14" />
-                            <StackPanel Orientation="Horizontal" Margin="0,16,0,0" Visibility="{Binding ShowAddress, Converter={StaticResource BoolVis}}">
-                                <Border CornerRadius="{DynamicResource SmallCorner}" Background="{DynamicResource TileBrush}" Padding="12,7" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
-                                    <TextBlock Text="{Binding Address}" FontFamily="{StaticResource Mono}" FontSize="16" VerticalAlignment="Center" />
+                            <WrapPanel Orientation="Horizontal" Margin="0,16,0,0" Visibility="{Binding ShowAddress, Converter={StaticResource BoolVis}}">
+                                <Border CornerRadius="{DynamicResource SmallCorner}" Background="{DynamicResource TileBrush}" Padding="12,7" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Margin="0,0,8,8">
+                                    <TextBlock Text="{Binding Address}" FontFamily="{StaticResource Mono}" FontSize="15" VerticalAlignment="Center" TextWrapping="Wrap" />
                                 </Border>
-                                <ui:Button Margin="8,0,0,0" Command="{Binding CopyAddressCommand}" Padding="12,8">
+                                <ui:Button Margin="0,0,0,8" Command="{Binding CopyAddressCommand}" Padding="12,8">
                                     <StackPanel Orientation="Horizontal">
                                         <ui:SymbolIcon Symbol="Copy24" FontSize="16" />
                                         <TextBlock Text="Copy" Margin="6,0,0,0" />
                                     </StackPanel>
                                 </ui:Button>
-                            </StackPanel>
+                            </WrapPanel>
                             <TextBlock Text="{Binding PlayersLine}" Margin="0,12,0,0" Foreground="{DynamicResource GrassBrush}"
                                        Visibility="{Binding PlayersLine, Converter={StaticResource EmptyCollapsed}}" />
                         </StackPanel>
 
                         <!-- Actions per state -->
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="20,0,0,0">
-                            <ui:Button Appearance="Primary" Padding="18,10" Command="{Binding GetTailscaleCommand}"
+                        <StackPanel Grid.Row="1" Margin="0,22,0,0">
+                            <ui:Button Appearance="Primary" Padding="18,10" HorizontalAlignment="Stretch" Command="{Binding GetTailscaleCommand}"
                                        Visibility="{Binding Hero, Converter={StaticResource EqVis}, ConverterParameter=NeedTailscale}">
                                 <StackPanel Orientation="Horizontal">
                                     <ui:SymbolIcon Symbol="PlugConnected24" FontSize="18" />
@@ -123,7 +119,7 @@
                                 </StackPanel>
                             </ui:Button>
 
-                            <StackPanel Visibility="{Binding Hero, Converter={StaticResource EqVis}, ConverterParameter=Idle}" MinWidth="240">
+                            <StackPanel Visibility="{Binding Hero, Converter={StaticResource EqVis}, ConverterParameter=Idle}">
                                 <ComboBox ItemsSource="{Binding Packs}" SelectedItem="{Binding SelectedPack}" DisplayMemberPath="Title"
                                           Visibility="{Binding HasPacks, Converter={StaticResource BoolVis}}" Margin="0,0,0,8" />
                                 <ui:Button Appearance="Primary" Padding="18,10" HorizontalAlignment="Stretch" Click="FindPack_Click"
@@ -143,7 +139,7 @@
                                 </ui:Button>
                             </StackPanel>
 
-                            <ui:Button Appearance="Danger" Padding="18,10" Command="{Binding StopHostingCommand}"
+                            <ui:Button Appearance="Danger" Padding="18,10" HorizontalAlignment="Stretch" Command="{Binding StopHostingCommand}"
                                        IsEnabled="{Binding Busy, Converter={StaticResource Not}}"
                                        Visibility="{Binding Hero, Converter={StaticResource EqVis}, ConverterParameter=Hosting}">
                                 <StackPanel Orientation="Horizontal">
@@ -175,9 +171,20 @@
                         </StackPanel>
                     </Grid>
                 </Border>
+                <!-- 0.9.12: the tilted top edge's line, in the card's border colour -->
+                <Line X1="0.5" Y1="0.5" X2="269.5" Y2="44.5" VerticalAlignment="Top" HorizontalAlignment="Left" IsHitTestVisible="False"
+                      Stroke="{Binding BorderBrush, ElementName=HeroPanel}" StrokeThickness="1" />
+            </Grid>
+
+            <!-- ============ Middle: packs ============ -->
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
                 <!-- Tabs: packs / launchers / server log -->
-                <TabControl Grid.Row="2" x:Name="Tabs" Background="Transparent">
+                <TabControl Grid.Row="0" x:Name="Tabs" Background="Transparent">
                     <TabItem>
                         <TabItem.Header>
                             <StackPanel Orientation="Horizontal">
@@ -891,7 +898,7 @@
                     </TabItem>
                 </TabControl>
 
-                <StackPanel Grid.Row="3">
+                <StackPanel Grid.Row="1">
                 <!-- 0.9.11: "Fixed it" note after an auto-fix or a version switch, with Undo -->
                 <Border Margin="0,12,0,0" Padding="14,12"
                         Visibility="{Binding FixNoteVisible, Converter={StaticResource BoolVis}}">
@@ -948,7 +955,7 @@
 
             <!-- ============ Right: me + friends ============ -->
             <!-- 0.9.12: the panel is tilted: its top edge slants up to the right (clip set in MainWindow.xaml.cs) -->
-            <Border x:Name="RightPanel" Grid.Column="2" Background="{DynamicResource PanelBrush}" CornerRadius="0,0,14,14" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+            <Border x:Name="RightPanel" Grid.Column="4" Background="{DynamicResource PanelBrush}" CornerRadius="0,0,14,14" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />

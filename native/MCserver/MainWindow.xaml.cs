@@ -37,8 +37,10 @@ public partial class MainWindow : FluentWindow
         var fm = new FmApi(_vm, ShowFromTray, () => QuitApp(true), () => { FmLook.Apply(_vm.Core.Settings); _vm.NotifyThemeChanged(); });
         MCserver.Core.LocalLink.V2 = fm.HandleAsync;
         _vm.ThemeChanged += () => FmLook.Apply(_vm.Core.Settings);
-        // 0.9.12: tilt the right-hand panel (its top edge slants up to the right), and follow the clock in Auto.
-        RightPanel.SizeChanged += (_, e) => RightPanel.Clip = TiltClip(e.NewSize);
+        // 0.9.12: tilt the side panels (the right one's top edge slants up to the right, the hosting
+        // panel on the left mirrors it), and follow the clock in Auto.
+        RightPanel.SizeChanged += (_, e) => RightPanel.Clip = TiltClip(e.NewSize, highOnRight: true);
+        HeroPanel.SizeChanged += (_, e) => HeroPanel.Clip = TiltClip(e.NewSize, highOnRight: false);
         _lookClock.Tick += (_, _) => { if (FmLook.FollowsClock(_vm.Core.Settings)) FmLook.Apply(_vm.Core.Settings); _vm.RefreshLook(); };
         _lookClock.Start();
         _vm.SettingsSaved += () => SettingsOverlay.Visibility = Visibility.Collapsed;
@@ -215,17 +217,17 @@ public partial class MainWindow : FluentWindow
     void Help_Click(object sender, RoutedEventArgs e) => HelpOverlay.Visibility = Visibility.Visible;
     void EditSkin_Click(object sender, RoutedEventArgs e) => SkinEditor.Open(_vm, this);
     /// <summary>The Me panel (3D character, name, Edit skin), for the skin demo's screenshot.</summary>
-    /// <summary>How far the right panel's top edge drops on the left (matches RightPanelEdge in the XAML).</summary>
+    /// <summary>How far a tilted panel's top edge drops (matches the edge Lines in the XAML).</summary>
     internal const double TiltDrop = 44;
     readonly System.Windows.Threading.DispatcherTimer _lookClock = new() { Interval = TimeSpan.FromMinutes(1) };
 
-    internal static System.Windows.Media.Geometry TiltClip(System.Windows.Size size)
+    internal static System.Windows.Media.Geometry TiltClip(System.Windows.Size size, bool highOnRight)
     {
         var g = new System.Windows.Media.StreamGeometry();
         using (var c = g.Open())
         {
-            c.BeginFigure(new System.Windows.Point(0, TiltDrop + 1), true, true);
-            c.LineTo(new System.Windows.Point(size.Width, 0), false, false);
+            c.BeginFigure(new System.Windows.Point(0, highOnRight ? TiltDrop + 1 : 0), true, true);
+            c.LineTo(new System.Windows.Point(size.Width, highOnRight ? 0 : TiltDrop + 1), false, false);
             c.LineTo(new System.Windows.Point(size.Width, size.Height), false, false);
             c.LineTo(new System.Windows.Point(0, size.Height), false, false);
         }

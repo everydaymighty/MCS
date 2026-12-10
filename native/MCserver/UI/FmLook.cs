@@ -73,12 +73,15 @@ public static class FmLook
     record Look(Color Window, Color Panel, Color Card, Color CardHover, Color Line, Color LineHover, Color Tile,
         Color Muted, Color Faint, Color? Text, Color Accent, double Corners, bool Light, bool Fm = false);
 
-    /// <summary>0.9.12: MCserver's own day look: light greys, dark text, a deeper green that reads on white.</summary>
+    /// <summary>
+    /// 0.9.12: MCserver's own day look: a white floor under a grey fog. Fog-grey window, white cards,
+    /// dark text, a deeper green that reads on white.
+    /// </summary>
     static Look Day() => new(
-        Window: Color.FromRgb(0xE9, 0xED, 0xF1), Panel: Color.FromRgb(0xF7, 0xF9, 0xFB),
-        Card: Color.FromRgb(0xFF, 0xFF, 0xFF), CardHover: Color.FromRgb(0xF1, 0xF4, 0xF7),
-        Line: Color.FromRgb(0xD5, 0xDB, 0xE2), LineHover: Color.FromRgb(0xBC, 0xC5, 0xCF),
-        Tile: Color.FromRgb(0xE6, 0xEB, 0xF0),
+        Window: Color.FromRgb(0xE1, 0xE4, 0xE8), Panel: Color.FromRgb(0xF4, 0xF5, 0xF7),
+        Card: Color.FromRgb(0xFF, 0xFF, 0xFF), CardHover: Color.FromRgb(0xF2, 0xF3, 0xF5),
+        Line: Color.FromRgb(0xD2, 0xD6, 0xDB), LineHover: Color.FromRgb(0xB8, 0xBE, 0xC6),
+        Tile: Color.FromRgb(0xE8, 0xEA, 0xED),
         Muted: Color.FromRgb(0x5B, 0x62, 0x70), Faint: Color.FromRgb(0x84, 0x8B, 0x97),
         Text: Color.FromRgb(0x1B, 0x1E, 0x24), Accent: Color.FromRgb(0x3A, 0x9A, 0x45), Corners: 10, Light: true);
 
@@ -137,18 +140,18 @@ public static class FmLook
     }
 
     /// <summary>
-    /// The gradients behind the hero card and the skin (0.9.12): a dark green glow at night,
-    /// sky over grass by day. Light FM themes get the day ones too.
+    /// The gradients behind the hosting panel and the skin (0.9.12): a dark green glow at night;
+    /// by day, grey fog fading down to a white floor. Light FM themes get the day ones too.
     /// </summary>
     static void ApplyScenery(ResourceDictionary res, bool day)
     {
-        res["SkyBrush"] = day
-            ? Linear(new Point(0.5, 0), new Point(0.5, 1), (0, Hex("#8CC8F0")), (0.72, Hex("#DCEFF8")), (1, Hex("#CDE8C4")))
-            : Radial((0, Hex("#2A3B2C")), (1, Hex("#141519")));
-        res["HeroBrush"] = Diagonal(day, "#FFFFFF", "#EEF2F6", "#22252D", "#1A1C22");
-        res["HeroHostingBrush"] = Diagonal(day, "#E3F3E1", "#F5FAF4", "#24402A", "#1A231C");
-        res["HeroFriendBrush"] = Diagonal(day, "#E0EEF8", "#F4F8FB", "#1F3546", "#181E25");
-        res["HeroWarnBrush"] = Diagonal(day, "#FAF0D9", "#FBF8F0", "#3A3220", "#1F1D18");
+        // The skin stands on the floor: its feet are about three quarters of the way down.
+        res["SkyBrush"] = day ? Fog("#BCC2C9", 0.74) : Radial((0, Hex("#2A3B2C")), (1, Hex("#141519")));
+        // The hosting panel is tall: fog most of the way, floor at the bottom. State colours tint the fog.
+        res["HeroBrush"] = day ? Fog("#C6CBD1", 0.84) : Diagonal("#22252D", "#1A1C22");
+        res["HeroHostingBrush"] = day ? Fog("#B9D6B4", 0.84) : Diagonal("#24402A", "#1A231C");
+        res["HeroFriendBrush"] = day ? Fog("#B4CCDF", 0.84) : Diagonal("#1F3546", "#181E25");
+        res["HeroWarnBrush"] = day ? Fog("#DCCB9E", 0.84) : Diagonal("#3A3220", "#1F1D18");
         Set(res, "HeroHostingLine", Hex(day ? "#9CCB95" : "#3C6B37"));
         Set(res, "HeroFriendLine", Hex(day ? "#93BEDC" : "#2E5A78"));
         Set(res, "HeroWarnLine", Hex(day ? "#D9BE7A" : "#5E4E25"));
@@ -158,8 +161,12 @@ public static class FmLook
 
     static Color Hex(string h) => Parse(h)!.Value;
 
-    static Brush Diagonal(bool day, string dayA, string dayB, string nightA, string nightB) =>
-        Linear(new Point(0, 0), new Point(1, 1), (0, Hex(day ? dayA : nightA)), (1, Hex(day ? dayB : nightB)));
+    static Brush Diagonal(string a, string b) => Linear(new Point(0, 0), new Point(1, 1), (0, Hex(a)), (1, Hex(b)));
+
+    /// <summary>Grey fog (tinted at the top) thinning out towards a white floor that starts at <paramref name="floor"/>.</summary>
+    static Brush Fog(string top, double floor) => Linear(new Point(0.5, 0), new Point(0.5, 1),
+        (0, Hex(top)), (floor * 0.6, Mix(Hex(top), Colors.White, 0.55)), (floor - 0.005, Hex("#F3F4F6")),
+        (floor, Colors.White), (1, Colors.White));
 
     static Brush Linear(Point start, Point end, params (double At, Color C)[] stops)
     {
