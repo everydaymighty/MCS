@@ -72,6 +72,12 @@ Currently, sodium is not installed
         check("modfix: NeoForge wrong Minecraft (color codes stripped)", np.Any(p => p is { Kind: ProblemKind.WrongMinecraft, ModName: "Jade", Range: "1.21.4 or above" }));
         check("modfix: NeoForge missing (Currently … is not installed)", np.Any(p => p is { Kind: ProblemKind.MissingDependency, ModName: "Iris", DepId: "sodium" }));
         check("modfix: NeoForge Fabric jar named by file", np.Any(p => p is { Kind: ProblemKind.WrongFile, File: "xaeros-minimap-fabric-1.21.1.jar" }));
+        var connectorLog = "[main/INFO] [net.neoforged.fml.loading.moddiscovery.ModDiscoverer/SCAN]: Found library file \"~nonexistent\" [locator: org.sinytra.connector.locator.ConnectorEarlyLocatorBootstrap@34625ccd]\n"
+            + "[main/WARN] [loading.moddiscovery.ModDiscoverer/SCAN]: Skipping jar. File C:\\p\\mods\\fabric-api-0.116.19+1.21.1.jar is a Fabric mod and cannot be loaded\n"
+            + "[main/WARN] [loading.moddiscovery.ModDiscoverer/SCAN]: Skipping jar. File C:\\p\\mods\\bclib-21.0.13.jar is a Fabric mod and cannot be loaded\n";
+        check("modfix: with Connector, Fabric jars skipped by NeoForge are normal", LoaderErrors.Parse(connectorLog).Count == 0);
+        check("modfix: with Connector, real dependency errors still count", LoaderErrors.Parse(connectorLog + "Mod ID: 'yungsapi', Requested by: 'betterdungeons', Expected range: '[1.21.1-NeoForge-5.1.3,)', Actual version: '[MISSING]'")
+            .Single() is { Kind: ProblemKind.MissingDependency, DepId: "yungsapi" });
         check("modfix: a clean log has no problems", LoaderErrors.Parse("[main/INFO]: Done (3.2s)! For help, type \"help\"\n[Server thread/INFO]: Steve joined the game").Count == 0);
         check("modfix: same crash, same signature", LoaderErrors.Signature(LoaderErrors.Parse(FabricLog)) == LoaderErrors.Signature(LoaderErrors.Parse(FabricLog.Replace("[12:01:44]", "[13:00:00]"))));
 
@@ -99,6 +105,10 @@ Currently, sodium is not installed
         };
         var fit = ModVersions.Fit(list, "1.21.1", new[] { "fabric" });
         check("modfix: versions filtered to pack Minecraft + loader, newest first", string.Join(",", fit.Select(v => v.Id)) == "beta,new,mid,old");
+        var twins = new[] { V("fab", "0.8.15-fabric", "release", "2026-12-08T10:00:00Z", loader: "fabric"), V("neo", "0.8.15-neoforge", "release", "2026-12-08T09:00:00Z", loader: "neoforge"),
+            V("neoold", "0.8.13-neoforge", "release", "2026-11-01T09:00:00Z", loader: "neoforge") };
+        check("modfix: NeoForge + Connector: Fabric twins left out when there's a NeoForge build", string.Join(",", ModVersions.Fit(twins, "1.21.1", new[] { "neoforge", "fabric" }).Select(v => v.Id)) == "neo,neoold");
+        check("modfix: NeoForge + Connector: Fabric-only mods still listed", ModVersions.Fit(twins.Take(1), "1.21.1", new[] { "neoforge", "fabric" }).Single().Id == "fab");
         check("modfix: pick prefers the newest release", ModVersions.Pick(fit)!.Id == "new");
         check("modfix: pick honours the range", ModVersions.Pick(fit, VersionRange.Parse("any version between 0.6.0-beta.2 (inclusive) and 0.7 (exclusive)"))!.Id == "mid");
         check("modfix: nothing in range, nothing picked", ModVersions.Pick(fit, VersionRange.Parse("version 0.5.x")) is null);

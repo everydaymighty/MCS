@@ -47,10 +47,16 @@ public static partial class ModVersions
     }
 
     /// <summary>Only versions for this Minecraft version and one of these loaders, with a file, newest first.
-    /// Builds for the pack's own loader (the first one) come before ones that run through a compatibility layer.</summary>
-    public static List<ModVersionInfo> Fit(IEnumerable<ModVersionInfo> versions, string mcVersion, IList<string> loaders) =>
-        versions.Where(v => v.File is { Url.Length: > 0, FileName.Length: > 0 } && v.GameVersions.Contains(mcVersion) && v.Loaders.Any(loaders.Contains))
+    /// On NeoForge with Connector, Fabric builds only count for mods that have no NeoForge build at all:
+    /// a Fabric twin of a NeoForge mod (Sodium, YUNG's API) doesn't load there.</summary>
+    public static List<ModVersionInfo> Fit(IEnumerable<ModVersionInfo> versions, string mcVersion, IList<string> loaders)
+    {
+        var fit = versions.Where(v => v.File is { Url.Length: > 0, FileName.Length: > 0 } && v.GameVersions.Contains(mcVersion) && v.Loaders.Any(loaders.Contains))
             .OrderByDescending(v => v.Published).ToList();
+        if (loaders.Count > 1 && loaders[0] == "neoforge" && fit.Any(v => v.Loaders.Contains("neoforge")))
+            fit = fit.Where(v => v.Loaders.Contains("neoforge")).ToList();
+        return fit;
+    }
 
     public static bool Fits(ModVersionInfo v, string mcVersion, IList<string> loaders) => Fit(new[] { v }, mcVersion, loaders).Count == 1;
 

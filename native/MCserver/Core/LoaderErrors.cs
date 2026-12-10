@@ -74,6 +74,9 @@ public static partial class LoaderErrors
         void Add(ModProblem p) { if (seen.Add(p.Key)) list.Add(p); }
 
         var all = lines.Select(l => ColorRx().Replace(l.TrimEnd('\r'), "")).ToList();
+        // With Sinytra Connector, NeoForge always logs "... is a Fabric mod and cannot be loaded" for the Fabric
+        // mods Connector then loads itself: that's normal, not a problem.
+        var connector = all.Any(l => l.Contains("org.sinytra.connector", StringComparison.OrdinalIgnoreCase));
         for (int i = 0; i < all.Count; i++)
         {
             var line = all[i];
@@ -104,6 +107,7 @@ public static partial class LoaderErrors
             var file = FileRx().Match(line);
             if (file.Success)
             {
+                if (connector && file.Groups["other"].Value.Equals("Fabric", StringComparison.OrdinalIgnoreCase)) continue;
                 var name = Path.GetFileName(file.Groups["file"].Value.Replace('\\', '/'));
                 Add(new ModProblem(ProblemKind.WrongFile, name, null, null, File: name));
                 continue;
