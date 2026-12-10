@@ -43,6 +43,20 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      # MCserver ships our own game mod (mod/), so build it first and put its jars in mod/dist.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Build the game mod
+        shell: bash
+        run: |
+          cd mod && ./gradlew build --no-daemon
+          mkdir -p dist
+          for l in neoforge fabric; do
+            cp "$(ls $l/build/libs/mono-$l-1.21.1-*.jar | grep -v -e sources -e javadoc | head -1)" dist/mono-$l-1.21.1.jar
+          done
+          ls -l dist
       - name: Tests
         run: dotnet run --project native/MCserver.Tests -c Release
       - name: Build MCserver.exe

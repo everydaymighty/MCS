@@ -537,7 +537,7 @@ else
             st.Look = "day";
             MCserver.UI.FmLook.Apply(st);
             var day = MCserver.UI.FmLook.IsLight && app.Resources["SkyBrush"] is System.Windows.Media.LinearGradientBrush
-                && ((System.Windows.Media.SolidColorBrush)app.Resources["PanelBrush"]).Color == System.Windows.Media.Color.FromRgb(0xF7, 0xF9, 0xFB);
+                && ((System.Windows.Media.SolidColorBrush)app.Resources["PanelBrush"]).Color == System.Windows.Media.Color.FromRgb(0xF4, 0xF5, 0xF7);
             st.Look = "auto";
             MCserver.UI.FmLook.Now = () => new DateTime(2026, 12, 10, 3, 0, 0);
             MCserver.UI.FmLook.Apply(st);
