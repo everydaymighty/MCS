@@ -40,6 +40,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      # Text that was saved in the wrong encoding shows up as Â· or â€¦ in the app.
+      - name: No garbled text
+        shell: bash
+        run: '! grep -rnE "Â·|â€|Ã[^A-Za-z]" native/MCserver --include=*.cs --include=*.xaml'
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
