@@ -98,7 +98,8 @@ public partial class MainWindow : FluentWindow
                 slug => { ShowFromTray("packs"); _vm.FocusPack(slug); }, () => QuitApp(false));
             _vm.FriendNotify += e => _notifier.Show(e);
             Closed += (_, _) => _notifier?.Dispose();
-            _vm.QuitForUpdate += () => QuitApp(true);
+            // 0.9.15: really exit for an update (the new copy waits for this process, then opens).
+            _vm.QuitForUpdate += () => { QuitApp(true); if (!_vm.Core.Server.Running) Application.Current.Shutdown(); };
             if (Array.IndexOf(args, "--updated") >= 0) ShowToast("Updated", $"You're on the newest MCserver ({_vm.Version}).", "good");
             await _vm.InitAsync();
             if (_snapshotPath is null)
