@@ -75,6 +75,7 @@ public partial class MainWindow : FluentWindow
                     Top = Math.Max(0, (SystemParameters.WorkArea.Height - Height) / 2);
                 }, System.Windows.Threading.DispatcherPriority.Background);
             }
+            if (!StartHidden) MaybeShowWhatsNew();
             if (!_vm.Core.Settings.SeenWelcome && !StartHidden)
             {
                 HelpOverlay.Visibility = Visibility.Visible;
@@ -181,9 +182,28 @@ public partial class MainWindow : FluentWindow
         _quitConfirmed = false;
     }
 
+    /// <summary>0.9.16: after an update, say once what changed (in FM mode, the first time the window comes up).</summary>
+    void MaybeShowWhatsNew()
+    {
+        if (_snapshotPath is not null) return;
+        var st = _vm.Core.Settings;
+        var current = MCserver.Core.AppInfo.Version;
+        if (st.LastSeenVersion == current) return;
+        var notes = MCserver.Core.WhatsNew.ToShow(st.LastSeenVersion, current, existingUser: st.SeenWelcome);
+        st.LastSeenVersion = current;
+        st.Save();
+        if (notes.Count == 0) return;
+        WhatsNewTitle.Text = $"What's new in MCserver {current}";
+        WhatsNewList.ItemsSource = notes;   // newest first
+        WhatsNewOverlay.Visibility = Visibility.Visible;
+    }
+
+    void WhatsNewClose_Click(object sender, RoutedEventArgs e) => WhatsNewOverlay.Visibility = Visibility.Collapsed;
+
     /// <summary>Bring the window up (tray "Open MCserver" or FM's /v2/window/show).</summary>
     public void ShowFromTray(string? tab)
     {
+        MaybeShowWhatsNew();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Show();
         Activate();
