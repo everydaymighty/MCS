@@ -33,3 +33,22 @@ jobs:
           name: MCserver-Setup
           path: dist/MCserver-Setup-*.exe
           if-no-files-found: error
+
+  # The native Windows app (native/MCserver): build it, run its self-checks, and offer the
+  # single MCserver.exe as a download in the run's "Artifacts" (MCserver-native).
+  native:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Tests
+        run: dotnet run --project native/MCserver.Tests -c Release
+      - name: Build MCserver.exe
+        run: dotnet publish native/MCserver -c Release -o out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MCserver-native
+          path: out/MCserver.exe
+          if-no-files-found: error
