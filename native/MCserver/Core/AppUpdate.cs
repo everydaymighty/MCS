@@ -78,6 +78,14 @@ public static class AppUpdate
         SwapAndStart(exe, incoming, fmMode);
     }
 
+    /// <summary>
+    /// 0.9.15: start the updated exe, telling it which process to wait for (--after), so it opens
+    /// once this copy has fully closed instead of giving up while it's still shutting down.
+    /// </summary>
+    static void StartNewCopy(string exe, string dir, bool fmMode) =>
+        Process.Start(new ProcessStartInfo(exe, $"--updated --after {Environment.ProcessId}" + (fmMode ? " --fm" : ""))
+            { UseShellExecute = true, WorkingDirectory = dir });
+
     static void SwapAndStart(string exe, string incoming, bool fmMode)
     {
         var dir = Path.GetDirectoryName(exe)!;
@@ -86,7 +94,7 @@ public static class AppUpdate
         File.Move(exe, old);
         try { File.Move(incoming, exe); }
         catch { File.Move(old, exe); throw; }
-        Process.Start(new ProcessStartInfo(exe, fmMode ? "--updated --fm" : "--updated") { UseShellExecute = true, WorkingDirectory = dir });
+        StartNewCopy(exe, dir, fmMode);
     }
 
     // ------------------------------------------------------------------ serving (called by PackSync)
@@ -179,7 +187,7 @@ public static class AppUpdate
         File.Move(exe, old);
         try { File.Move(incoming, exe); }
         catch { File.Move(old, exe); throw; }
-        Process.Start(new ProcessStartInfo(exe, fmMode ? "--updated --fm" : "--updated") { UseShellExecute = true, WorkingDirectory = dir });
+        StartNewCopy(exe, dir, fmMode);
     }
 
     /// <summary>Tell FM (Praeco) where this exe lives: %APPDATA%\MCserver\install.json.</summary>

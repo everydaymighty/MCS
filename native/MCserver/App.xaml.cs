@@ -23,12 +23,16 @@ public partial class App : Application
         Core.AppCore.NoListeners = Array.IndexOf(e.Args, "--snapshot") >= 0;
         if (Array.IndexOf(e.Args, "--snapshot") < 0)
         {
+            // 0.9.15: after an update, wait (up to 2 minutes) for the old copy to really exit, then open.
+            var after = Array.IndexOf(e.Args, "--after");
+            if (after >= 0 && after + 1 < e.Args.Length && int.TryParse(e.Args[after + 1], out var oldPid))
+                try { using var old = System.Diagnostics.Process.GetProcessById(oldPid); old.WaitForExit(120_000); } catch { }
             _single = new Mutex(true, @"Local\MCserver-single-instance", out var first);
             _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\MCserver-show-window");
             // Right after an update the old copy is still closing; wait for it instead of quitting.
             if (!first && Array.IndexOf(e.Args, "--updated") >= 0)
             {
-                try { first = _single.WaitOne(TimeSpan.FromSeconds(30)); }
+                try { first = _single.WaitOne(TimeSpan.FromSeconds(60)); }
                 catch (AbandonedMutexException) { first = true; }
             }
             if (!first)

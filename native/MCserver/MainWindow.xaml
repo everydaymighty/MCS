@@ -973,12 +973,25 @@
                 </Border>
 
                 <!-- Progress strip -->
-                <Border Style="{StaticResource Card}" Margin="0,12,0,0"
+                <!-- 0.9.15: a soft card with an icon, like the rest of the window (no hard outline) -->
+                <Border Margin="0,12,0,0" Padding="14,12" CornerRadius="14" Background="{DynamicResource CardBrush}"
                         Visibility="{Binding ShowProgress, Converter={StaticResource BoolVis}}">
-                    <StackPanel>
-                        <TextBlock Text="{Binding ProgressText}" Margin="0,0,0,8" />
-                        <ProgressBar Height="4" Maximum="100" Value="{Binding ProgressValue}" IsIndeterminate="{Binding ProgressIndeterminate}" />
-                    </StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource TileBrush}" VerticalAlignment="Center">
+                            <ui:SymbolIcon Symbol="ArrowDownload24" FontSize="17" Foreground="{DynamicResource GrassBrush}" />
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding ProgressText}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <Border Height="6" CornerRadius="3" Margin="0,8,0,0" Background="{DynamicResource TileBrush}" ClipToBounds="True">
+                                <ProgressBar Height="6" Minimum="0" Maximum="100" Value="{Binding ProgressValue}" IsIndeterminate="{Binding ProgressIndeterminate}"
+                                             Background="Transparent" BorderThickness="0" Foreground="{DynamicResource GrassBrush}" />
+                            </Border>
+                        </StackPanel>
+                    </Grid>
                 </Border>
                 </StackPanel>
             </Grid>

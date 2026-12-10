@@ -911,10 +911,10 @@ public partial class MainViewModel : ObservableObject
         }
         if (offer is null && _onlineOffer is { } online)
         {
-            ShowProgress = true; ProgressIndeterminate = false; ProgressText = $"Downloading MCserver {online.Version}â€¦";
+            ShowProgress = true; ProgressIndeterminate = false; ProgressText = $"Downloading MCserver {online.Version}…";
             try
             {
-                await AppUpdate.InstallOnlineAsync(online, pct => _ui(() => { ProgressValue = pct; ProgressText = $"Downloading MCserver {online.Version} Â· {pct}%"; }), FmApi.FmMode);
+                await AppUpdate.InstallOnlineAsync(online, pct => _ui(() => { ProgressValue = pct; ProgressText = $"Downloading MCserver {online.Version} · {pct}%"; }), FmApi.FmMode);
                 QuitForUpdate?.Invoke();
             }
             catch (Exception e) { Toast?.Invoke("Update failed", e.Message, "bad"); ShowProgress = false; }
@@ -2172,7 +2172,7 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     async Task CheckUpdate()
     {
-        Toast?.Invoke("Checking for updatesâ€¦", "", "info");
+        Toast?.Invoke("Checking for updates…", "", "info");
         await CheckPeerUpdateAsync(forceOnline: true);
         if (_updateOffer is not null || _onlineOffer is not null) { await ApplyUpdate(); return; }
         if (OwnExeMissing) { Toast?.Invoke("Updates", "Updating only works in MCserver.exe.", "info"); return; }
