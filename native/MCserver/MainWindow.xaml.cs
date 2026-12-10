@@ -37,6 +37,10 @@ public partial class MainWindow : FluentWindow
         var fm = new FmApi(_vm, ShowFromTray, () => QuitApp(true), () => { FmLook.Apply(_vm.Core.Settings); _vm.NotifyThemeChanged(); });
         MCserver.Core.LocalLink.V2 = fm.HandleAsync;
         _vm.ThemeChanged += () => FmLook.Apply(_vm.Core.Settings);
+        // 0.9.12: tilt the right-hand panel (its top edge slants up to the right), and follow the clock in Auto.
+        RightPanel.SizeChanged += (_, e) => RightPanel.Clip = TiltClip(e.NewSize);
+        _lookClock.Tick += (_, _) => { if (FmLook.FollowsClock(_vm.Core.Settings)) FmLook.Apply(_vm.Core.Settings); _vm.RefreshLook(); };
+        _lookClock.Start();
         _vm.SettingsSaved += () => SettingsOverlay.Visibility = Visibility.Collapsed;
         _vm.SkinLoaded += (png, slim) => Skin.SetSkin(png, slim);
         _vm.LogAppended += () =>
@@ -211,6 +215,24 @@ public partial class MainWindow : FluentWindow
     void Help_Click(object sender, RoutedEventArgs e) => HelpOverlay.Visibility = Visibility.Visible;
     void EditSkin_Click(object sender, RoutedEventArgs e) => SkinEditor.Open(_vm, this);
     /// <summary>The Me panel (3D character, name, Edit skin), for the skin demo's screenshot.</summary>
+    /// <summary>How far the right panel's top edge drops on the left (matches RightPanelEdge in the XAML).</summary>
+    internal const double TiltDrop = 44;
+    readonly System.Windows.Threading.DispatcherTimer _lookClock = new() { Interval = TimeSpan.FromMinutes(1) };
+
+    internal static System.Windows.Media.Geometry TiltClip(System.Windows.Size size)
+    {
+        var g = new System.Windows.Media.StreamGeometry();
+        using (var c = g.Open())
+        {
+            c.BeginFigure(new System.Windows.Point(0, TiltDrop + 1), true, true);
+            c.LineTo(new System.Windows.Point(size.Width, 0), false, false);
+            c.LineTo(new System.Windows.Point(size.Width, size.Height), false, false);
+            c.LineTo(new System.Windows.Point(0, size.Height), false, false);
+        }
+        g.Freeze();
+        return g;
+    }
+
     internal FrameworkElement MePanel => (FrameworkElement)Skin.Parent;
     internal SkinViewer MeSkin => Skin;
 

@@ -396,6 +396,35 @@ public partial class MainViewModel : ObservableObject
     public event Action? ThemeChanged;
     public void NotifyThemeChanged() { OnPropertyChanged(nameof(HasFmTheme)); OnPropertyChanged(nameof(FmThemeName)); MatchFm = Core.Settings.MatchFm; }
 
+    // 0.9.12: night and day. The title bar's sun/moon button goes Night → Day → Auto (follows the clock).
+    public Wpf.Ui.Controls.SymbolRegular LookIcon => Core.Settings.Look switch
+    {
+        "day" => Wpf.Ui.Controls.SymbolRegular.WeatherSunny24,
+        "auto" => Wpf.Ui.Controls.SymbolRegular.Clock24,
+        _ => Wpf.Ui.Controls.SymbolRegular.WeatherMoon24,
+    };
+    public string LookTip => Core.Settings.Look switch
+    {
+        "day" => "Day look. Click for Auto (day from 7 AM to 7 PM).",
+        "auto" => $"Auto: {(MCserver.UI.FmLook.IsDaytime(MCserver.UI.FmLook.Now()) ? "day" : "night")} right now. Click for Night.",
+        _ => "Night look. Click for Day.",
+    };
+    public void RefreshLook() { OnPropertyChanged(nameof(LookIcon)); OnPropertyChanged(nameof(LookTip)); }
+
+    [RelayCommand]
+    void CycleLook()
+    {
+        var next = Core.Settings.Look switch { "night" => "day", "day" => "auto", _ => "night" };
+        Core.Settings.Look = next;
+        // Picking a look means MCserver's own, not FM's colours.
+        if (Core.Settings.MatchFm && Core.Settings.FmTheme is not null) { Core.Settings.MatchFm = false; MatchFm = false; }
+        Core.Settings.Save();
+        ThemeChanged?.Invoke();
+        RefreshLook();
+        Toast?.Invoke(next switch { "day" => "Day look", "auto" => "Auto look", _ => "Night look" },
+            next == "auto" ? "Day from 7 AM to 7 PM, night the rest." : "", "good");
+    }
+
     [ObservableProperty] bool _autoPassHost = true;
     [ObservableProperty] bool _autoApproveFriends = true;
     [ObservableProperty] bool _notifyFriends = true;

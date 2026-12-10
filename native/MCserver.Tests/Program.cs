@@ -533,7 +533,22 @@ else
             st.MatchFm = false;
             MCserver.UI.FmLook.Apply(st);
             var back = ((System.Windows.Media.SolidColorBrush)app.Resources["PanelBrush"]).Color == System.Windows.Media.Color.FromRgb(0x14, 0x15, 0x19) && !MCserver.UI.FmLook.IsLight;
-            themeResult = $"{dark}|{light}|{greenFallback}|{back}";
+            // 0.9.12: night and day (MCserver's own look, FM's off).
+            st.Look = "day";
+            MCserver.UI.FmLook.Apply(st);
+            var day = MCserver.UI.FmLook.IsLight && app.Resources["SkyBrush"] is System.Windows.Media.LinearGradientBrush
+                && ((System.Windows.Media.SolidColorBrush)app.Resources["PanelBrush"]).Color == System.Windows.Media.Color.FromRgb(0xF7, 0xF9, 0xFB);
+            st.Look = "auto";
+            MCserver.UI.FmLook.Now = () => new DateTime(2026, 12, 10, 3, 0, 0);
+            MCserver.UI.FmLook.Apply(st);
+            var autoNight = !MCserver.UI.FmLook.IsLight && app.Resources["SkyBrush"] is System.Windows.Media.RadialGradientBrush;
+            MCserver.UI.FmLook.Now = () => new DateTime(2026, 12, 10, 13, 0, 0);
+            MCserver.UI.FmLook.Apply(st);
+            var autoDay = MCserver.UI.FmLook.IsLight && MCserver.UI.FmLook.FollowsClock(st);
+            st.MatchFm = true;
+            var fmWins = !MCserver.UI.FmLook.FollowsClock(st);
+            MCserver.UI.FmLook.Now = () => DateTime.Now;
+            themeResult = $"{dark}|{light}|{greenFallback}|{back}|{day}|{autoNight}|{autoDay}|{fmWins}";
         }
         catch (Exception e) { themeResult = "error " + e.Message; }
     });
@@ -543,6 +558,10 @@ else
     Check("fm dark theme sets the brushes and corners", parts.ElementAtOrDefault(0) == "True");
     Check("fm light theme switches to Light", parts.ElementAtOrDefault(1) == "True");
     Check("fm accent same as text falls back to green", parts.ElementAtOrDefault(2) == "True");
+    Check("day look is light with a sky", parts.ElementAtOrDefault(4) == "True");
+    Check("auto look is night at 3 AM", parts.ElementAtOrDefault(5) == "True");
+    Check("auto look is day at 1 PM", parts.ElementAtOrDefault(6) == "True");
+    Check("FM's theme wins over the clock", parts.ElementAtOrDefault(7) == "True");
     Check("match FM off goes back to MCserver's look", parts.ElementAtOrDefault(3) == "True");
     if (themeResult?.StartsWith("error") == true) Console.WriteLine("  " + themeResult);
 }
