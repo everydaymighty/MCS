@@ -21,6 +21,10 @@ public class TiltPanel : FrameworkElement
     readonly AxisAngleRotation3D _turn = new(new Vector3D(0, 1, 0), 0);
     readonly RotateTransform3D _rotate;
     FrameworkElement? _child;
+    // 0.9.14: a clear rim around the child, so the card's edges are drawn smooth (inside the texture)
+    // instead of on the jagged edge of the 3D shape.
+    readonly Border _host = new() { Background = Brushes.Transparent, Padding = new Thickness(Rim) };
+    const double Rim = 3;
 
     const double FieldOfView = 30;
 
@@ -37,6 +41,10 @@ public class TiltPanel : FrameworkElement
         _view.Children.Add(_card);
         _view.Children.Add(new ModelVisual3D { Content = new AmbientLight(Colors.White) });
         AddVisualChild(_view);
+        AddLogicalChild(_host);
+        // Bindings and styles reach the child through the logical tree; DataContext doesn't cross into 3D by itself.
+        _host.SetBinding(DataContextProperty, new System.Windows.Data.Binding(nameof(DataContext)) { Source = this });
+        _card.Visual = _host;
     }
 
     /// <summary>The content to show tilted.</summary>
@@ -45,19 +53,14 @@ public class TiltPanel : FrameworkElement
         get => _child;
         set
         {
-            if (_child is not null) { _card.Visual = null; RemoveLogicalChild(_child); }
             _child = value;
-            if (_child is null) return;
-            AddLogicalChild(_child);
-            // Bindings and styles reach it through the logical tree; DataContext doesn't cross into 3D by itself.
-            _child.SetBinding(DataContextProperty, new System.Windows.Data.Binding(nameof(DataContext)) { Source = this });
-            _card.Visual = _child;
+            _host.Child = value;
             InvalidateMeasure();
         }
     }
 
     protected override System.Collections.IEnumerator LogicalChildren =>
-        (_child is null ? Array.Empty<object>() : new object[] { _child }).GetEnumerator();
+        new object[] { _host }.GetEnumerator();
 
     public static readonly DependencyProperty AngleProperty = DependencyProperty.Register(nameof(Angle), typeof(double), typeof(TiltPanel),
         new FrameworkPropertyMetadata(14.0, FrameworkPropertyMetadataOptions.AffectsArrange));
@@ -84,13 +87,10 @@ public class TiltPanel : FrameworkElement
     {
         _view.Arrange(new Rect(size));
         var (w, h) = (Math.Max(1, size.Width), Math.Max(1, size.Height));
-        if (_child is not null)
-        {
-            // The child is laid out flat at the panel's size, then shown on the card.
-            _child.Width = w; _child.Height = h;
-            _child.Measure(new Size(w, h));
-            _child.Arrange(new Rect(0, 0, w, h));
-        }
+        // The child is laid out flat at the panel's size (inside the clear rim), then shown on the card.
+        _host.Width = w; _host.Height = h;
+        _host.Measure(new Size(w, h));
+        _host.Arrange(new Rect(0, 0, w, h));
         // A w×h card at z=0 exactly fills the view from this distance (FieldOfView is horizontal).
         _camera.Position = new Point3D(0, 0, w / 2 / Math.Tan(FieldOfView / 2 * Math.PI / 180));
         _mesh.Positions = new Point3DCollection

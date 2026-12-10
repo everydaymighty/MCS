@@ -47,9 +47,10 @@
                         <ControlTemplate TargetType="GridSplitter">
                             <Grid Background="Transparent">
                                 <Border x:Name="Grip" Width="4" Height="56" CornerRadius="2" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                        Background="{DynamicResource LineHover}" Opacity="0.7" />
+                                        Background="{DynamicResource LineHover}" Opacity="0" />
                             </Grid>
                             <ControlTemplate.Triggers>
+                                <!-- 0.9.14: no line in the gap until the mouse is over it -->
                                 <Trigger Property="IsMouseOver" Value="True">
                                     <Setter TargetName="Grip" Property="Background" Value="{DynamicResource GrassBrush}" />
                                     <Setter TargetName="Grip" Property="Opacity" Value="1" />

@@ -149,7 +149,10 @@ public static class FmLook
         // 0.9.13: by day the whole window stands in the fog, on the white floor.
         res["BackdropBrush"] = day ? Fog("#C3C8CE", 0.86) : Solid(window);
         // The skin stands on the floor: its feet are about three quarters of the way down.
-        res["SkyBrush"] = day ? Fog("#BCC2C9", 0.74) : Radial((0, Hex("#2A3B2C")), (1, Hex("#141519")));
+        // 0.9.14: the backdrop behind the skin fades out at its edges, so it has no hard bottom edge.
+        res["SkyBrush"] = day
+            ? Linear(new Point(0.5, 0), new Point(0.5, 1), (0, Hex("#BCC2C9")), (0.55, Mix(Hex("#BCC2C9"), Colors.White, 0.6)), (1, Color.FromArgb(0, 0xFF, 0xFF, 0xFF)))
+            : Radial((0, Hex("#2A3B2C")), (0.7, Color.FromArgb(0x60, 0x1E, 0x27, 0x20)), (1, Color.FromArgb(0, 0x14, 0x15, 0x19)));
         // The hosting panel is tall: fog most of the way, floor at the bottom. State colours tint the fog.
         res["HeroBrush"] = day ? Fog("#C6CBD1", 0.84) : Diagonal("#22252D", "#1A1C22");
         // By day the state colours are only a very light hint in the fog.
@@ -176,8 +179,9 @@ public static class FmLook
     static Brush Fog(string top, double floor) => Fog(Hex(top), floor);
 
     static Brush Fog(Color top, double floor) => Linear(new Point(0.5, 0), new Point(0.5, 1),
-        (0, top), (floor * 0.6, Mix(top, Colors.White, 0.55)), (floor - 0.005, Hex("#F3F4F6")),
-        (floor, Colors.White), (1, Colors.White));
+        // 0.9.14: the fog thins into the floor smoothly, with no hard horizon line.
+        (0, top), (floor * 0.6, Mix(top, Colors.White, 0.55)), (floor - 0.12, Mix(top, Colors.White, 0.8)),
+        (floor + 0.04, Colors.White), (1, Colors.White));
 
     static Brush Linear(Point start, Point end, params (double At, Color C)[] stops)
     {
