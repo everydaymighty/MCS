@@ -82,6 +82,12 @@ public static class WhatsNew
 
     public static readonly Note[] Notes =
     {
+        new("0.9.18", new[]
+        {
+            "Bring mods from another pack: in the Mods tab, pick one of your packs or a launcher's modpack (Prism, CurseForge…), tick the mods you want and copy them over. Each mod is checked first (Minecraft version, loader, what it needs, players-only), and what they need is added from Modrinth.",
+            "New pack from it: turn a launcher's modpack, like ATM10, into an MCserver pack you can host.",
+            "Ready to host?: finds mods that need a mod the pack doesn't have, and players-only mods that would crash the server. Fix it sorts both. Everything can be undone.",
+        }),
         new("0.9.17", new[]
         {
             "Mod search is forgiving: results come up as you type, and close spellings (\"sodum\", \"jouneymap\", \"jei\") still find the mod.",
