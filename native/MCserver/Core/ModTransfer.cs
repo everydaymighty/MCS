@@ -18,6 +18,8 @@ public record JarFacts(List<string> Ids, string? Version, List<string> Loaders, 
 {
     /// <summary>Mod ids of the libraries bundled inside the jar (jar-in-jar): they count as there.</summary>
     public List<string> Bundled { get; init; } = new();
+    /// <summary>0.9.19: the mod's own picture inside the jar (fabric.mod.json "icon", mods.toml "logoFile"), or null.</summary>
+    public string? Icon { get; init; }
 }
 
 /// <summary>One mod of the source, checked against the pack it would go into.</summary>
@@ -70,10 +72,11 @@ public static partial class ModTransfer
     public static JarFacts ReadFacts(string jarPath)
     {
         var ids = new List<string>(); var loaders = new List<string>(); var needs = new List<string>(); var bundled = new List<string>();
-        string? version = null, mc = null, name = null; var side = "both";
+        string? version = null, mc = null, name = null, icon = null; var side = "both";
         try
         {
             using var z = ZipFile.OpenRead(jarPath);
+            string? Exists(string? entry) => CleanEntry(entry) is { } ce && z.GetEntry(ce) is not null ? ce : null;
             if (z.GetEntry("fabric.mod.json") is { } fe)
             {
                 using var s = fe.Open();
@@ -81,6 +84,7 @@ public static partial class ModTransfer
                 loaders.Add("fabric");
                 if ((string?)j?["id"] is { } id) ids.Add(id);
                 version = (string?)j?["version"]; name = (string?)j?["name"];
+                icon ??= Exists(FabricIcon(j?["icon"]));
                 foreach (var p in j?["provides"]?.AsArray() ?? new JsonArray()) if ((string?)p is { } pid) ids.Add(pid);
                 if ((string?)j?["environment"] is "client") side = "client";
                 else if ((string?)j?["environment"] is "server") side = "server";
@@ -97,7 +101,9 @@ public static partial class ModTransfer
             {
                 if (z.GetEntry(entry) is not { } te) continue;
                 using var r = new StreamReader(te.Open());
-                var t = ParseToml(r.ReadToEnd());
+                var tomlText = r.ReadToEnd();
+                var t = ParseToml(tomlText);
+                icon ??= Exists(TomlLogo(tomlText));
                 loaders.Add(loader);
                 ids.AddRange(t.ids); version ??= t.version; name ??= t.name; mc ??= t.mc; needs.AddRange(t.needs);
                 if (t.clientOnly) side = "client";
@@ -127,7 +133,89 @@ public static partial class ModTransfer
         catch { }
         var all = ids.Concat(bundled).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return new JarFacts(ids.Distinct(StringComparer.OrdinalIgnoreCase).ToList(), version, loaders.Distinct().ToList(), mc, side,
-            needs.Where(n => !IsPlatform(n) && !all.Contains(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), name) { Bundled = bundled.Distinct(StringComparer.OrdinalIgnoreCase).ToList() };
+            needs.Where(n => !IsPlatform(n) && !all.Contains(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), name) { Bundled = bundled.Distinct(StringComparer.OrdinalIgnoreCase).ToList(), Icon = icon };
+    }
+
+    // ------------------------------------------------------------------ pictures (0.9.19)
+
+    /// <summary>Pictures bigger than this are left out (a mod's logo is a few KB).</summary>
+    public const int MaxIconBytes = 512 * 1024;
+
+    /// <summary>fabric.mod.json's "icon": a path, or sizes to paths ({"16": …, "128": …}). Takes the one nearest 64 px.</summary>
+    internal static string? FabricIcon(JsonNode? icon)
+    {
+        try
+        {
+            if (icon is JsonValue v && v.TryGetValue<string>(out var path)) return path;
+            if (icon is JsonObject o)
+                return o.Select(kv => (size: int.TryParse(kv.Key, out var n) ? n : 0, path: (string?)kv.Value))
+                    .Where(x => x.path is not null)
+                    .OrderBy(x => x.size >= 32 ? 0 : 1).ThenBy(x => Math.Abs(x.size - 64))
+                    .Select(x => x.path).FirstOrDefault();
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>A mods.toml's logoFile="…" (top level or in [[mods]]).</summary>
+    internal static string? TomlLogo(string toml)
+    {
+        var m = Regex.Match(toml, @"(?m)^\s*logoFile\s*=\s*[""']([^""']+)[""']");
+        return m.Success ? m.Groups[1].Value : null;
+    }
+
+    /// <summary>A picture's place in the jar: no leading "/" or "./", no "..", and only png, jpg, gif or bmp.</summary>
+    internal static string? CleanEntry(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        var p = path.Trim().Replace('\\', '/');
+        while (p.StartsWith("./")) p = p[2..];
+        p = p.TrimStart('/');
+        if (p.Length == 0 || p.Split('/').Contains("..")) return null;
+        var ext = Path.GetExtension(p).ToLowerInvariant();
+        return ext is ".png" or ".jpg" or ".jpeg" or ".gif" or ".bmp" ? p : null;
+    }
+
+    /// <summary>The bytes of a mod's own picture, or null (no picture, too big, unreadable).</summary>
+    public static byte[]? ReadIcon(string jarPath, string? entry)
+    {
+        if (CleanEntry(entry) is not { } e) return null;
+        try
+        {
+            using var z = ZipFile.OpenRead(jarPath);
+            if (z.GetEntry(e) is not { } ze || ze.Length <= 0 || ze.Length > MaxIconBytes) return null;
+            using var s = ze.Open();
+            using var ms = new MemoryStream();
+            s.CopyTo(ms);
+            return ms.ToArray();
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Modrinth's picture for each project (for mods whose jar has none), as safe https image urls.</summary>
+    public static async Task<Dictionary<string, string>> ModrinthIconsAsync(IEnumerable<string> projectIds, CancellationToken ct = default)
+    {
+        var result = new Dictionary<string, string>();
+        var ids = projectIds.Distinct().ToList();
+        for (int i = 0; i < ids.Count; i += 100)
+        {
+            var chunk = new JsonArray(ids.Skip(i).Take(100).Select(x => (JsonNode)JsonValue.Create(x)!).ToArray());
+            var projects = (await Http.GetJsonAsync($"https://api.modrinth.com/v2/projects?ids={Uri.EscapeDataString(chunk.ToJsonString())}", ct)).AsArray();
+            foreach (var p in projects)
+                if ((string?)p?["id"] is { } id && Browse.SafeImage((string?)p["icon_url"]) is { } url) result[id] = url;
+        }
+        return result;
+    }
+
+    // ------------------------------------------------------------------ search (0.9.19)
+
+    /// <summary>Does the mod match what was typed? Every word must be in its name, file name or mod ids (case, spaces and dashes don't matter).</summary>
+    public static bool Matches(TransferMod m, string? query)
+    {
+        var words = (query ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(FuzzySearch.Norm).Where(w => w.Length > 0).ToList();
+        if (words.Count == 0) return true;
+        var hay = new[] { m.Title, m.FileName, m.Facts.Name ?? "" }.Concat(m.Facts.Ids).Select(FuzzySearch.Norm).ToList();
+        return words.All(w => hay.Any(h => h.Contains(w)));
     }
 
     /// <summary>A mods.toml: its mod ids, version, name, Minecraft range and required dependencies.</summary>

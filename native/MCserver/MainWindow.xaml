@@ -644,20 +644,49 @@
                                                                  Visibility="{Binding TransferLoading, Converter={StaticResource BoolVis}}" />
                                                 <TextBlock Text="{Binding TransferLine}" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" />
                                             </StackPanel>
-                                            <ScrollViewer MaxHeight="260" Margin="0,6,0,0" VerticalScrollBarVisibility="Auto"
-                                                          Visibility="{Binding HasTransferMods, Converter={StaticResource BoolVis}}">
-                                                <ItemsControl ItemsSource="{Binding TransferMods}">
-                                                    <ItemsControl.ItemTemplate>
+                                            <!-- 0.9.19: search the list (name, file name or mod id); ticks stay on mods the search hides -->
+                                            <ui:TextBox Margin="0,8,0,0" PlaceholderText="Search these mods" Text="{Binding TransferFilter, UpdateSourceTrigger=PropertyChanged}"
+                                                        Icon="{ui:SymbolIcon Search24}" ClearButtonEnabled="True"
+                                                        Visibility="{Binding HasTransferMods, Converter={StaticResource BoolVis}}" />
+                                            <TextBlock Text="{Binding TransferFilterLine}" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="2,4,0,0"
+                                                       Visibility="{Binding TransferFilterLine, Converter={StaticResource EmptyCollapsed}}" />
+                                            <TextBlock Text="No mods here match that. Try part of the name or the jar's file name." Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="2,6,0,0"
+                                                       Visibility="{Binding TransferNoMatch, Converter={StaticResource BoolVis}}" />
+                                            <!-- 0.9.19: a list that only draws the rows in view, so hundreds of mods with pictures stay quick -->
+                                            <ListBox ItemsSource="{Binding TransferMods}" MaxHeight="300" Margin="0,6,0,0" Background="Transparent" BorderThickness="0"
+                                                     VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
+                                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                                     Visibility="{Binding HasTransferMods, Converter={StaticResource BoolVis}}">
+                                                <ListBox.ItemContainerStyle>
+                                                    <Style TargetType="ListBoxItem">
+                                                        <Setter Property="Template">
+                                                            <Setter.Value>
+                                                                <ControlTemplate TargetType="ListBoxItem"><ContentPresenter /></ControlTemplate>
+                                                            </Setter.Value>
+                                                        </Setter>
+                                                    </Style>
+                                                </ListBox.ItemContainerStyle>
+                                                    <ListBox.ItemTemplate>
                                                         <DataTemplate DataType="{x:Type local:TransferModVm}">
                                                             <Grid Margin="0,3" x:Name="Row">
                                                                 <Grid.ColumnDefinitions>
                                                                     <ColumnDefinition Width="Auto" />
                                                                     <ColumnDefinition Width="Auto" />
+                                                                    <ColumnDefinition Width="Auto" />
                                                                     <ColumnDefinition Width="*" />
                                                                 </Grid.ColumnDefinitions>
                                                                 <CheckBox IsChecked="{Binding Selected}" IsEnabled="{Binding CanCopy}" VerticalAlignment="Center" MinWidth="0" Margin="0,0,4,0" />
-                                                                <Ellipse x:Name="Dot" Grid.Column="1" Width="8" Height="8" Fill="{DynamicResource GrassBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                                                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                                                <!-- The mod's own picture, or a plain tile until (or unless) it has one -->
+                                                                <Border Grid.Column="1" Width="30" Height="30" CornerRadius="6" Background="{DynamicResource TileBrush}" ClipToBounds="True"
+                                                                        VerticalAlignment="Center" Margin="0,0,10,0">
+                                                                    <Grid>
+                                                                        <ui:SymbolIcon Symbol="PuzzlePiece24" FontSize="14" Foreground="{DynamicResource FaintBrush}"
+                                                                                       Visibility="{Binding HasIcon, Converter={StaticResource NotBoolVis}}" />
+                                                                        <Image Source="{Binding Icon}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                                    </Grid>
+                                                                </Border>
+                                                                <Ellipse x:Name="Dot" Grid.Column="2" Width="8" Height="8" Fill="{DynamicResource GrassBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                                <StackPanel Grid.Column="3" VerticalAlignment="Center">
                                                                     <TextBlock TextTrimming="CharacterEllipsis">
                                                                         <Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" />
                                                                         <Run Text="  " /><Run Text="{Binding Sub, Mode=OneWay}" Foreground="{DynamicResource FaintBrush}" FontSize="11" />
@@ -679,16 +708,16 @@
                                                                 </DataTrigger>
                                                             </DataTemplate.Triggers>
                                                         </DataTemplate>
-                                                    </ItemsControl.ItemTemplate>
-                                                </ItemsControl>
-                                            </ScrollViewer>
+                                                    </ListBox.ItemTemplate>
+                                            </ListBox>
                                             <Grid Margin="0,8,0,0" Visibility="{Binding HasTransferMods, Converter={StaticResource BoolVis}}">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
-                                                <ui:Button Padding="10,5" Content="Tick all that fit" Command="{Binding SelectAllFittingCommand}" />
+                                                <ui:Button Padding="10,5" Content="{Binding TickAllLabel}" Command="{Binding SelectAllFittingCommand}"
+                                                           ToolTip="With a search, only the mods it shows are ticked" />
                                                 <CheckBox Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding TransferConfig}"
                                                           Content="Bring their settings too" ToolTip="Copies each mod's config files, never over the ones this pack already has" />
                                                 <ui:Button Grid.Column="2" Appearance="Primary" Padding="14,6" Command="{Binding CopyModsCommand}"

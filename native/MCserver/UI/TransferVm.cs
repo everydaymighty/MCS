@@ -1,4 +1,7 @@
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MCserver.Core;
@@ -16,6 +19,73 @@ public partial class TransferModVm : ObservableObject
     /// <summary>good, warn, bad, done (for the dot's colour).</summary>
     public string Tone => Mod.Status switch { "ok" or "players" => "good", "swap" or "unknown" => "warn", "wrong" => "bad", _ => "done" };
     [ObservableProperty] bool _selected;
+    /// <summary>0.9.19: the mod's picture (from its jar, else Modrinth), or null for the plain tile.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasIcon))] ImageSource? _icon;
+    public bool HasIcon => Icon is not null;
+}
+
+/// <summary>0.9.19: mod pictures for the Bring mods list, read off the UI thread, small and frozen, kept while MCserver runs.</summary>
+static class TransferIcons
+{
+    const int Px = 64;
+    static readonly ConcurrentDictionary<string, ImageSource?> Cache = new();
+
+    /// <summary>A picture's bytes as a small frozen image, or null if it isn't one WPF can read.</summary>
+    public static ImageSource? Decode(byte[]? bytes)
+    {
+        if (bytes is not { Length: > 0 }) return null;
+        try
+        {
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.DecodePixelWidth = Px;
+            bmp.StreamSource = new MemoryStream(bytes);
+            bmp.EndInit();
+            bmp.Freeze();
+            return bmp;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>The picture inside a jar (cached by file, size and time, so reopening the list is instant).</summary>
+    public static ImageSource? FromJar(string jarPath, string? entry)
+    {
+        if (entry is null) return null;
+        string key;
+        try { var fi = new FileInfo(jarPath); key = $"jar|{fi.FullName}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}|{entry}"; }
+        catch { return null; }
+        return Cache.GetOrAdd(key, _ => Decode(ModTransfer.ReadIcon(jarPath, entry)));
+    }
+
+    public static bool TryUrl(string url, out ImageSource? img) => Cache.TryGetValue("url|" + url, out img);
+
+    /// <summary>Modrinth's picture for a mod (only from its image host, at most 512 KB).</summary>
+    public static async Task<ImageSource?> FromUrlAsync(string url, CancellationToken ct)
+    {
+        if (Cache.TryGetValue("url|" + url, out var hit)) return hit;
+        ImageSource? img = null;
+        try
+        {
+            using var res = await Http.Client.GetAsync(url, System.Net.Http.HttpCompletionOption.ResponseHeadersRead, ct);
+            if (res.IsSuccessStatusCode && (res.Content.Headers.ContentLength ?? 0) <= ModTransfer.MaxIconBytes)
+            {
+                await using var s = await res.Content.ReadAsStreamAsync(ct);
+                using var ms = new MemoryStream();
+                var buf = new byte[16384]; int n;
+                while ((n = await s.ReadAsync(buf, ct)) > 0)
+                {
+                    ms.Write(buf, 0, n);
+                    if (ms.Length > ModTransfer.MaxIconBytes) { ms.SetLength(0); break; }
+                }
+                img = Decode(ms.ToArray());
+            }
+        }
+        catch (OperationCanceledException) { throw; }
+        catch { }
+        Cache["url|" + url] = img;
+        return img;
+    }
 }
 
 /// <summary>One thing the hosting check found.</summary>
@@ -29,7 +99,15 @@ public record HostingIssueVm(HostingIssue Issue)
 public partial class MainViewModel
 {
     public ObservableCollection<ModSource> TransferSources { get; } = new();
+    /// <summary>The mods shown (after the search box). Every mod of the source is in _transferAll.</summary>
     public ObservableCollection<TransferModVm> TransferMods { get; } = new();
+    readonly List<TransferModVm> _transferAll = new();
+    /// <summary>0.9.19: the search box over the list (name, file name or mod id).</summary>
+    [ObservableProperty] string _transferFilter = "";
+    [ObservableProperty] string _transferFilterLine = "";
+    [ObservableProperty] bool _transferNoMatch;
+    [ObservableProperty] string _tickAllLabel = "Tick all that fit";
+    CancellationTokenSource? _transferIconsCts;
     public ObservableCollection<HostingIssueVm> HostingIssues { get; } = new();
     [ObservableProperty] bool _transferOpen;
     [ObservableProperty] ModSource? _transferSource;
@@ -45,6 +123,39 @@ public partial class MainViewModel
     public string CopyLabel => TransferChosen == 0 ? "Copy into this pack" : $"Copy {TransferChosen} {(TransferChosen == 1 ? "mod" : "mods")} into this pack";
     public bool CanCopyMods => TransferChosen > 0;
     int _transferSeq;
+
+    partial void OnTransferFilterChanged(string value) => ApplyTransferFilter();
+
+    /// <summary>Show the mods that match the search. Ticks stay on hidden mods: they're still copied.</summary>
+    void ApplyTransferFilter()
+    {
+        var f = TransferFilter.Trim();
+        TransferMods.Clear();
+        foreach (var m in _transferAll.Where(m => ModTransfer.Matches(m.Mod, f))) TransferMods.Add(m);
+        TransferNoMatch = f.Length > 0 && TransferMods.Count == 0 && _transferAll.Count > 0;
+        UpdateTransferLabels();
+    }
+
+    bool _bulkTick;
+    string? _transferFor;
+
+    void UpdateTransferLabels()
+    {
+        if (_bulkTick) return;
+        TransferChosen = _transferAll.Count(x => x.Selected);
+        var filtered = TransferFilter.Trim().Length > 0;
+        var shownFit = TransferMods.Where(m => m.CanCopy).ToList();
+        var allOn = shownFit.Count > 0 && shownFit.All(m => m.Selected);
+        TickAllLabel = !filtered ? (allOn ? "Untick all" : "Tick all that fit")
+            : shownFit.Count == 0 ? "None shown fit"
+            : allOn ? $"Untick the {shownFit.Count} shown"
+            : $"Tick the {shownFit.Count} shown that fit";
+        var shown = filtered ? TransferMods.ToHashSet() : null;
+        var hiddenTicked = shown is null ? 0 : _transferAll.Count(m => m.Selected && !shown.Contains(m));
+        TransferFilterLine = !filtered ? ""
+            : $"{TransferMods.Count} of {_transferAll.Count} shown"
+              + (hiddenTicked > 0 ? $" · {hiddenTicked} ticked {(hiddenTicked == 1 ? "mod is" : "mods are")} hidden by the search and still {(hiddenTicked == 1 ? "comes" : "come")} over" : "");
+    }
 
     [RelayCommand]
     void ToggleTransfer()
@@ -69,7 +180,12 @@ public partial class MainViewModel
     async Task LoadTransferAsync()
     {
         var seq = ++_transferSeq;
-        TransferMods.Clear(); HasTransferMods = false; TransferChosen = 0;
+        _transferIconsCts?.Cancel();
+        _transferAll.Clear(); TransferMods.Clear(); HasTransferMods = false; TransferChosen = 0;
+        // A new source starts with an empty search; reloading the same one (after copying) keeps it.
+        if (_transferFor != TransferSource?.GameDir) TransferFilter = "";
+        _transferFor = TransferSource?.GameDir;
+        TransferFilterLine = ""; TransferNoMatch = false;
         if (TransferSource is not { } src || ModsPack?.Pack is not { Meta: not null } pack) return;
         TransferLoading = true;
         TransferLine = $"Checking {src.Name}'s mods against {pack.Title}…";
@@ -80,10 +196,12 @@ public partial class MainViewModel
             foreach (var m in mods)
             {
                 var vm = new TransferModVm { Mod = m };
-                vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(TransferModVm.Selected)) TransferChosen = TransferMods.Count(x => x.Selected); };
-                TransferMods.Add(vm);
+                vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(TransferModVm.Selected)) UpdateTransferLabels(); };
+                _transferAll.Add(vm);
             }
-            HasTransferMods = TransferMods.Count > 0;
+            ApplyTransferFilter();
+            HasTransferMods = _transferAll.Count > 0;
+            _ = LoadTransferIconsAsync(seq, _transferAll.ToList());
             var fit = mods.Count(m => m.CanCopy); var have = mods.Count(m => m.Status == "inpack"); var wrong = mods.Count(m => m.Status == "wrong");
             TransferLine = mods.Count == 0 ? $"{src.Name} has no mods."
                 : $"{fit} can come over" + (have > 0 ? $", {have} already in {pack.Title}" : "") + (wrong > 0 ? $", {wrong} won't work in it" : "") + ". Tick the ones you want.";
@@ -92,19 +210,73 @@ public partial class MainViewModel
         finally { if (seq == _transferSeq) TransferLoading = false; }
     }
 
+    /// <summary>
+    /// 0.9.19: each mod's picture, after the list is up so it never waits: the jar's own logo first (on this PC),
+    /// then Modrinth's for the rest. Rows show a plain tile until theirs comes.
+    /// </summary>
+    async Task LoadTransferIconsAsync(int seq, List<TransferModVm> vms)
+    {
+        var cts = new CancellationTokenSource();
+        _transferIconsCts = cts;
+        var ct = cts.Token;
+        try
+        {
+            var found = new List<(TransferModVm vm, ImageSource img)>();
+            await Task.Run(async () =>
+            {
+                foreach (var vm in vms)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (TransferIcons.FromJar(vm.Mod.FilePath, vm.Mod.Facts.Icon) is { } img) found.Add((vm, img));
+                    if (found.Count >= 40) await Flush();
+                }
+                await Flush();
+            }, ct);
+
+            // The rest: Modrinth's picture, when Modrinth knows the mod.
+            var rest = vms.Where(v => v.Icon is null && v.Mod.Known?.ProjectId is not null).ToList();
+            if (rest.Count == 0 || seq != _transferSeq) return;
+            var urls = await Task.Run(() => ModTransfer.ModrinthIconsAsync(rest.Select(v => v.Mod.Known!.ProjectId), ct), ct);
+            using var gate = new SemaphoreSlim(6);
+            await Task.WhenAll(rest.Select(async vm =>
+            {
+                if (!urls.TryGetValue(vm.Mod.Known!.ProjectId, out var url)) return;
+                await gate.WaitAsync(ct);
+                try
+                {
+                    var img = await Task.Run(() => TransferIcons.FromUrlAsync(url, ct), ct);
+                    if (img is not null && seq == _transferSeq) await _ui(() => vm.Icon ??= img);
+                }
+                finally { gate.Release(); }
+            }));
+
+            async Task Flush()
+            {
+                if (found.Count == 0) return;
+                var batch = found.ToList(); found.Clear();
+                if (seq == _transferSeq) await _ui(() => { foreach (var (v, i) in batch) v.Icon = i; });
+            }
+        }
+        catch { }   // no pictures is fine: the rows keep their plain tile
+    }
+
+    /// <summary>Tick (or untick) every mod that fits, or only the ones the search shows.</summary>
     [RelayCommand]
     void SelectAllFitting()
     {
         var all = TransferMods.Where(m => m.CanCopy).ToList();
         var on = !all.All(m => m.Selected);
-        foreach (var m in all) m.Selected = on;
+        _bulkTick = true;
+        try { foreach (var m in all) m.Selected = on; }
+        finally { _bulkTick = false; }
+        UpdateTransferLabels();
     }
 
     [RelayCommand]
     async Task CopyMods()
     {
         if (TransferSource is not { } src || ModsPack?.Pack is not { } pack) return;
-        var chosen = TransferMods.Where(m => m.Selected && m.CanCopy).Select(m => m.Mod).ToList();
+        var chosen = _transferAll.Where(m => m.Selected && m.CanCopy).Select(m => m.Mod).ToList();
         if (chosen.Count == 0 || TransferBusy || ModsLocked(pack)) return;
         TransferBusy = true;
         ShowProgress = true; ProgressIndeterminate = true; ProgressText = "Saving the mods first…";

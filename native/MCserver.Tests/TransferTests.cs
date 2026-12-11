@@ -101,6 +101,33 @@ type="optional"
         ModSnapshots.Rollback(pack, r.SnapshotId);
         check("transfer: Undo takes them back out", !File.Exists(Path.Combine(pd, "mods", "jei.jar")) && !File.Exists(Path.Combine(pd, "config", "jei-client.toml")) && File.Exists(Path.Combine(pd, "mods", "sodium-neoforge.jar")));
 
+        // ---------------------------------------------------------------- 0.9.19: pictures and search
+        check("pictures: fabric icon as a path", ModTransfer.FabricIcon(System.Text.Json.Nodes.JsonNode.Parse("\"assets/zoomy/icon.png\"")) == "assets/zoomy/icon.png");
+        check("pictures: fabric icon sizes, nearest 64", ModTransfer.FabricIcon(System.Text.Json.Nodes.JsonNode.Parse("{\"16\":\"a16.png\",\"64\":\"a64.png\",\"256\":\"a256.png\"}")) == "a64.png");
+        check("pictures: mods.toml logoFile", ModTransfer.TomlLogo("modLoader=\"javafml\"\nlogoFile=\"jei_logo.png\"\n[[mods]]\nmodId=\"jei\"\n") == "jei_logo.png"
+            && ModTransfer.TomlLogo("[[mods]]\nmodId=\"x\"\n  logoFile = 'logo.png'\n") == "logo.png" && ModTransfer.TomlLogo("[[mods]]\nmodId=\"x\"\n") is null);
+        check("pictures: only pictures inside the jar", ModTransfer.CleanEntry("/logo.png") == "logo.png" && ModTransfer.CleanEntry("./a/b.PNG") == "a/b.PNG"
+            && ModTransfer.CleanEntry("../x.png") is null && ModTransfer.CleanEntry("a/../../x.png") is null && ModTransfer.CleanEntry("logo.txt") is null && ModTransfer.CleanEntry("") is null);
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
+        var iconJar = Path.Combine(tmp, "icons", "withlogo.jar");
+        Directory.CreateDirectory(Path.GetDirectoryName(iconJar)!);
+        using (var z = new ZipArchive(File.Create(iconJar), ZipArchiveMode.Create))
+        {
+            using (var w = new StreamWriter(z.CreateEntry("META-INF/neoforge.mods.toml").Open())) w.Write("logoFile=\"logo.png\"\n[[mods]]\nmodId=\"withlogo\"\ndisplayName=\"With Logo\"\n");
+            using (var e = z.CreateEntry("logo.png").Open()) e.Write(png);
+        }
+        Jar(Path.Combine(tmp, "icons", "nologo.jar"), toml: "logoFile=\"missing.png\"\n[[mods]]\nmodId=\"nologo\"\n");
+        var withLogo = ModTransfer.ReadFacts(iconJar);
+        check("pictures: a jar's logo is found and read", withLogo.Icon == "logo.png" && ModTransfer.ReadIcon(iconJar, withLogo.Icon) is { } bytes && bytes.SequenceEqual(png));
+        check("pictures: a logo the jar doesn't have is left out", ModTransfer.ReadFacts(Path.Combine(tmp, "icons", "nologo.jar")).Icon is null
+            && ModTransfer.ReadIcon(Path.Combine(tmp, "icons", "nologo.jar"), "missing.png") is null);
+
+        var jeiMod = M("jei.jar");
+        check("search: by name, any case", ModTransfer.Matches(jeiMod, "just enough") && ModTransfer.Matches(jeiMod, "ITEMS") && ModTransfer.Matches(jeiMod, ""));
+        check("search: by file name and mod id", ModTransfer.Matches(jeiMod, "jei.jar") && ModTransfer.Matches(jeiMod, "jei") && ModTransfer.Matches(M("architectury.jar"), "archi"));
+        check("search: every word must match", !ModTransfer.Matches(jeiMod, "just sodium") && ModTransfer.Matches(jeiMod, "enough  jei"));
+        check("search: dashes and spaces don't matter", ModTransfer.Matches(jeiMod, "justenough") && ModTransfer.Matches(jeiMod, "just-enough"));
+
         // ---------------------------------------------------------------- hosting check
         File.Copy(Path.Combine(src, "mods", "jei.jar"), Path.Combine(pd, "mods", "jei.jar"));
         Jar(Path.Combine(pd, "mods", "zoom.jar"), fabric: "{\"schemaVersion\":1,\"id\":\"zoomy\",\"environment\":\"client\"}");
