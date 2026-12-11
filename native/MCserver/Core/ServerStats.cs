@@ -82,6 +82,11 @@ public static class WhatsNew
 
     public static readonly Note[] Notes =
     {
+        new("0.9.19", new[]
+        {
+            "Bring mods: a search box over the list. Type part of a mod's name or file name to find it among hundreds. Mods you ticked stay ticked when the search hides them, and still come over.",
+            "Bring mods: each mod shows its picture beside its name, from the mod itself or from Modrinth.",
+        }),
         new("0.9.18", new[]
         {
             "Bring mods from another pack: in the Mods tab, pick one of your packs or a launcher's modpack (Prism, CurseForge…), tick the mods you want and copy them over. Each mod is checked first (Minecraft version, loader, what it needs, players-only), and what they need is added from Modrinth.",
