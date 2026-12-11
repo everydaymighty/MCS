@@ -80,6 +80,18 @@ static class HostingTests
         foreach (var x in new[] { 1.0, 2, 3, 4 }) s.Add(x);
         check("graph: keeps the last points, oldest first", s.ToArray().SequenceEqual(new[] { 2.0, 3, 4 }) && s.Last == 4);
 
+        // ---------------------------------------------------------------- 0.9.17: forgiving mod search
+        check("search: typo still close", FuzzySearch.Score("sodum", "Sodium", "sodium") >= 0.75);
+        check("search: missing letter while typing", FuzzySearch.Score("jouneymap", "JourneyMap", "journeymap") >= 0.75);
+        check("search: swapped letters", FuzzySearch.Score("sodiun", "Sodium") >= 0.75 && FuzzySearch.Score("idris", "Iris") >= 0.5);
+        check("search: initials", FuzzySearch.Score("jei", "Just Enough Items", "jei") >= 0.9 && FuzzySearch.Score("jei", "Just Enough Items") >= 0.9);
+        check("search: start of a name", FuzzySearch.Score("crea", "Create") >= 0.9);
+        check("search: unrelated names score low", FuzzySearch.Score("sodium", "Biomes O' Plenty", "biomesoplenty") < 0.5);
+        check("search: looser variants", FuzzySearch.Variants("journey map") is var vs && vs.Contains("journeymap") && vs.Contains("journey") && vs.All(v => v.Length >= 3));
+        var hitA = new ModHit("a", "biomes", "Biomes O' Plenty", "", 9_000_000, null, "required", "required", new());
+        var hitB = new ModHit("b", "sodium", "Sodium", "", 1000, null, "required", "required", new());
+        check("search: closest name ranks first", FuzzySearch.Rank("sodum", new[] { hitA, hitB }).First().ProjectId == "b");
+
         // ---------------------------------------------------------------- what's new
         check("what's new: after an update, the versions since", WhatsNew.ToShow("0.9.14", "0.9.16", true).Select(n => n.Version).SequenceEqual(new[] { "0.9.16", "0.9.15" }));
         check("what's new: nothing when it's been seen", WhatsNew.ToShow("0.9.16", "0.9.16", true).Count == 0);

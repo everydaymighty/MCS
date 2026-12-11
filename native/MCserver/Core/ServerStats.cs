@@ -82,6 +82,10 @@ public static class WhatsNew
 
     public static readonly Note[] Notes =
     {
+        new("0.9.17", new[]
+        {
+            "Mod search is forgiving: results come up as you type, and close spellings (\"sodum\", \"jouneymap\", \"jei\") still find the mod.",
+        }),
         new("0.9.16", new[]
         {
             "Mod updates: the Mods tab checks Modrinth for newer versions of your pack's mods. Update one or all in a click. Only versions for your Minecraft version and loader are offered, and anything that would clash with another mod is held back.",

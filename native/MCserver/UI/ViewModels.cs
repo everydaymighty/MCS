@@ -1199,6 +1199,8 @@ public partial class MainViewModel : ObservableObject
     }
     partial void OnModSearchTextChanged(string value)
     {
+        // 0.9.17: results come up as you type (after a short pause), no Search press needed.
+        _ = SearchAsYouTypeAsync(value);
         if (_sortTouched) return;
         // Typed text sorts by best match; back to popular when the box is cleared.
         var want = string.IsNullOrWhiteSpace(value) ? "downloads" : "relevance";
@@ -1270,6 +1272,17 @@ public partial class MainViewModel : ObservableObject
             : $"In this pack · {n} {(n == 1 ? "mod" : "mods")}";
     }
 
+    int _typeSeq;
+    async Task SearchAsYouTypeAsync(string value)
+    {
+        var seq = ++_typeSeq;
+        await Task.Delay(350);
+        if (seq != _typeSeq || ModSearchText != value || ModsPack?.Pack.Meta is null) return;
+        var t = value.Trim();
+        if (t.Length is > 0 and < 2) return;
+        await SearchMods();
+    }
+
     [RelayCommand]
     Task SearchMods() { ModHits.Clear(); HasModHits = false; CanLoadMoreMods = false; _modsPage = 0; return SearchModsCore(); }
 
@@ -1293,8 +1306,10 @@ public partial class MainViewModel : ObservableObject
             }
             else
             {
-                hits = await Task.Run(() => ModBrowser.SearchAsync(pack, query, offset, category, sort));
-                more = hits.Count == 30;
+                // 0.9.17: close spellings find the mod too (the first page only; more pages are Modrinth's own).
+                hits = offset == 0 ? await Task.Run(() => FuzzySearch.SearchAsync(pack, query, category, sort))
+                    : await Task.Run(() => ModBrowser.SearchAsync(pack, query, offset, category, sort));
+                more = hits.Count >= 20;
             }
             if (seq != _modsSearchSeq) return;   // a newer search took over
             var names = ModBrowser.DefaultCategories.Concat(_modrinthCategories).GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First().Name);
