@@ -565,6 +565,143 @@
                                         </ScrollViewer>
                                     </StackPanel>
                                 </Border>
+                                <!-- 0.9.18: bring mods from another pack or a launcher's modpack, checked against this pack; and the hosting check -->
+                                <Border Margin="0,8,0,0" Padding="12,10" CornerRadius="{DynamicResource CardCorner}" Background="{DynamicResource CardBrush}"
+                                        Visibility="{Binding HasPacks, Converter={StaticResource BoolVis}}">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="30" Height="30" CornerRadius="9" Background="{DynamicResource TileBrush}" VerticalAlignment="Center" Margin="0,0,10,0">
+                                                <ui:SymbolIcon Symbol="ArrowImport24" FontSize="15" Foreground="{DynamicResource GrassBrush}" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock Text="Bring mods from another pack" FontWeight="SemiBold" />
+                                                <TextBlock Text="From your other packs or your launchers' modpacks (Prism, CurseForge…). Each mod is checked first." Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                                <ui:Button Padding="10,5" Margin="0,0,6,0" Command="{Binding CheckHostingCommand}" ToolTip="Does the pack have everything its mods need to host?">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <ui:SymbolIcon Symbol="CheckmarkCircle24" FontSize="14" />
+                                                        <TextBlock Text="Ready to host?" Margin="6,0,0,0" />
+                                                    </StackPanel>
+                                                </ui:Button>
+                                                <ui:Button Appearance="Primary" Padding="12,5" Command="{Binding ToggleTransferCommand}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="Bring mods" />
+                                                        <ui:SymbolIcon Symbol="ChevronDown16" FontSize="11" Margin="6,1,0,0" />
+                                                    </StackPanel>
+                                                </ui:Button>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <!-- Hosting check result -->
+                                        <StackPanel Margin="40,8,0,0" Visibility="{Binding HostingLine, Converter={StaticResource EmptyCollapsed}}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding HostingLine}" TextWrapping="Wrap" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
+                                                <ui:Button Grid.Column="1" Appearance="Primary" Content="Fix it" Padding="12,4" Margin="8,0,0,0" Command="{Binding FixHostingCommand}"
+                                                           Visibility="{Binding HasHostingIssues, Converter={StaticResource BoolVis}}" />
+                                            </Grid>
+                                            <ItemsControl ItemsSource="{Binding HostingIssues}" Margin="0,4,0,0">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type local:HostingIssueVm}">
+                                                        <StackPanel Orientation="Horizontal" Margin="0,2">
+                                                            <Ellipse Width="7" Height="7" Fill="#E0A040" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                            <TextBlock Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" />
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+
+                                        <!-- The transfer panel -->
+                                        <StackPanel Margin="40,10,0,0" Visibility="{Binding TransferOpen, Converter={StaticResource BoolVis}}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="From:" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,8,0" />
+                                                <ComboBox Grid.Column="1" ItemsSource="{Binding TransferSources}" SelectedItem="{Binding TransferSource}" DisplayMemberPath="Label" />
+                                                <ui:Button Grid.Column="2" Padding="10,6" Margin="8,0,0,0" Command="{Binding NewPackFromSourceCommand}"
+                                                           ToolTip="Make a new MCserver pack from this modpack: same Minecraft and loader, every mod that works, and its settings">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <ui:SymbolIcon Symbol="Add24" FontSize="14" />
+                                                        <TextBlock Text="New pack from it" Margin="6,0,0,0" />
+                                                    </StackPanel>
+                                                </ui:Button>
+                                            </Grid>
+                                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                                <ui:ProgressRing IsIndeterminate="True" Width="14" Height="14" Margin="0,0,8,0"
+                                                                 Visibility="{Binding TransferLoading, Converter={StaticResource BoolVis}}" />
+                                                <TextBlock Text="{Binding TransferLine}" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <ScrollViewer MaxHeight="260" Margin="0,6,0,0" VerticalScrollBarVisibility="Auto"
+                                                          Visibility="{Binding HasTransferMods, Converter={StaticResource BoolVis}}">
+                                                <ItemsControl ItemsSource="{Binding TransferMods}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate DataType="{x:Type local:TransferModVm}">
+                                                            <Grid Margin="0,3" x:Name="Row">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                    <ColumnDefinition Width="*" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <CheckBox IsChecked="{Binding Selected}" IsEnabled="{Binding CanCopy}" VerticalAlignment="Center" MinWidth="0" Margin="0,0,4,0" />
+                                                                <Ellipse x:Name="Dot" Grid.Column="1" Width="8" Height="8" Fill="{DynamicResource GrassBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                                                    <TextBlock TextTrimming="CharacterEllipsis">
+                                                                        <Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" />
+                                                                        <Run Text="  " /><Run Text="{Binding Sub, Mode=OneWay}" Foreground="{DynamicResource FaintBrush}" FontSize="11" />
+                                                                    </TextBlock>
+                                                                    <TextBlock Text="{Binding Note}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" />
+                                                                </StackPanel>
+                                                            </Grid>
+                                                            <DataTemplate.Triggers>
+                                                                <DataTrigger Binding="{Binding Tone}" Value="warn">
+                                                                    <Setter TargetName="Dot" Property="Fill" Value="#E0B341" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Tone}" Value="bad">
+                                                                    <Setter TargetName="Dot" Property="Fill" Value="#E06C6C" />
+                                                                    <Setter TargetName="Row" Property="Opacity" Value="0.65" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Tone}" Value="done">
+                                                                    <Setter TargetName="Dot" Property="Fill" Value="#8A8F99" />
+                                                                    <Setter TargetName="Row" Property="Opacity" Value="0.55" />
+                                                                </DataTrigger>
+                                                            </DataTemplate.Triggers>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </ScrollViewer>
+                                            <Grid Margin="0,8,0,0" Visibility="{Binding HasTransferMods, Converter={StaticResource BoolVis}}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <ui:Button Padding="10,5" Content="Tick all that fit" Command="{Binding SelectAllFittingCommand}" />
+                                                <CheckBox Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding TransferConfig}"
+                                                          Content="Bring their settings too" ToolTip="Copies each mod's config files, never over the ones this pack already has" />
+                                                <ui:Button Grid.Column="2" Appearance="Primary" Padding="14,6" Command="{Binding CopyModsCommand}"
+                                                           IsEnabled="{Binding CanCopyMods}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <ui:SymbolIcon Symbol="ArrowImport24" FontSize="14" />
+                                                        <TextBlock Text="{Binding CopyLabel}" Margin="6,0,0,0" />
+                                                    </StackPanel>
+                                                </ui:Button>
+                                            </Grid>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
                                 <TextBlock Text="Get a pack on the Packs tab first. Then you can see and change every mod in it here."
                                            Foreground="{DynamicResource FaintBrush}" Margin="2,8,0,0" TextWrapping="Wrap"
                                            Visibility="{Binding HasPacks, Converter={StaticResource NotBoolVis}}" />

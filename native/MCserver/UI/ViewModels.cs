@@ -243,7 +243,13 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] bool _hasModHits;
     [ObservableProperty] bool _canLoadMoreMods;
     public event Action? ShowModsTab;
-    partial void OnModsPackChanged(PackVm? value) { if (value?.Pack.Slug != _modsSlug) _ = LoadModsAsync(); }
+    partial void OnModsPackChanged(PackVm? value)
+    {
+        if (value?.Pack.Slug != _modsSlug) _ = LoadModsAsync();
+        // 0.9.18: the "bring mods from" list is checked against this pack, and the hosting check is per pack.
+        HostingIssues.Clear(); HasHostingIssues = false; HostingLine = "";
+        if (TransferOpen) { _ = RefreshTransferSourcesAsync(); _ = LoadTransferAsync(); }
+    }
     partial void OnModsFilterChanged(string value) => ApplyModsFilter();
     [ObservableProperty] PackVm? _launcherPack;
     [ObservableProperty] bool _noLaunchers;
