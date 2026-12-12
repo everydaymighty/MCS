@@ -563,8 +563,10 @@ else
             // Night: the buttons' text reads on whatever accent they have; day's disabled colours are gone.
             st.MatchFm = false; st.Look = "night";
             MCserver.UI.FmLook.Apply(st);
-            var nightOk = !MCserver.UI.FmLook.IsLight && !app.Resources.Contains("ButtonForegroundDisabled")
-                && (!app.Resources.Contains("AccentButtonBackground")
+            // (Contains also looks in WPF-UI's merged dictionaries; only MCserver's own keys count here.)
+            bool Own(string key) => app.Resources.Keys.Cast<object>().Any(k => Equals(k, key));
+            var nightOk = !MCserver.UI.FmLook.IsLight && !Own("ButtonForegroundDisabled")
+                && (!Own("AccentButtonBackground")
                     || MCserver.UI.FmLook.Contrast(Col("AccentButtonBackground"), Col("AccentButtonForeground")) >= 4.5);
             // A light FM theme whose accent falls back to the bright green gets dark text on it, not white.
             st.MatchFm = true; st.FmTheme = new FmTheme { Bg = "#f5f5f0", Text = "#1a1a1a", Accent = "#1a1a1a" };
