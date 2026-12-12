@@ -360,7 +360,7 @@ public partial class MainViewModel
     [RelayCommand]
     Task NewPackFromSource() => TransferSource is { } src ? MakePackFromAsync(src) : Task.CompletedTask;
 
-    /// <summary>0.9.21: the Launchers tab's "Make a pack" beside an instance (e.g. All the Mods 10 in Prism).</summary>
+    /// <summary>0.9.22: the Launchers tab's "Make a pack" beside an instance (e.g. All the Mods 10 in Prism).</summary>
     [RelayCommand]
     async Task MakePackFromInstance(InstanceVm inst)
     {
@@ -418,7 +418,7 @@ public partial class MainViewModel
     }
 
     /// <summary>Everything of the modpack besides its mods that the pack shares: its whole config folder, default configs and
-    /// scripts, and (0.9.21) its resource packs and shader packs. Never over files the new pack already has.</summary>
+    /// scripts, and (0.9.22) its resource packs and shader packs. Never over files the new pack already has.</summary>
     static readonly string[] WholePackFolders = { "config", "defaultconfigs", "kubejs", "scripts", "global_packs", "packmenu", "resourcepacks", "shaderpacks" };
 
     static void CopyAllConfig(ModSource src, InstalledPack pack)

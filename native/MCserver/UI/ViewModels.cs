@@ -154,7 +154,7 @@ public partial class InstanceVm : ObservableObject
         : $"{(Inst.Loader is { } l && l != "vanilla" ? Launchers.LoaderName(l) + " · " : "")}Minecraft {Inst.McVersion}";
     public string LinkedTo { get; init; } = "";
     public bool IsLinked => LinkedTo.Length > 0;
-    /// <summary>0.9.21: a modded instance not set up by MCserver can be made into a pack, whole.</summary>
+    /// <summary>0.9.22: a modded instance not set up by MCserver can be made into a pack, whole.</summary>
     public bool CanMakePack => !IsLinked && Inst.McVersion is not null && Inst.Loader is { } l && l != "vanilla";
     [ObservableProperty] bool _busy;
 }
@@ -2244,7 +2244,7 @@ public partial class MainViewModel : ObservableObject
         await RunInstall(Path.GetFileNameWithoutExtension(dlg.FileName), p => MCserver.Core.Packs.ImportServerPackAsync(dlg.FileName, p));
     }
 
-    /// <summary>0.9.21: one button for any modpack file. It works out whether it's a .mrpack, a CurseForge modpack
+    /// <summary>0.9.22: one button for any modpack file. It works out whether it's a .mrpack, a CurseForge modpack
     /// or a server pack, and brings the whole pack in.</summary>
     [RelayCommand]
     async Task ImportPackFile()

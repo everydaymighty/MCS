@@ -20,7 +20,7 @@ public record MissingMod(string Title, string? Url, string FileName);
 public record PackImportResult(PackMeta Meta, int Files, int FromPc, List<MissingMod> Missing);
 
 /// <summary>
-/// 0.9.21: bring in a whole modpack in one go from any modpack file: a Modrinth .mrpack (also when it's named .zip),
+/// 0.9.22: bring in a whole modpack in one go from any modpack file: a Modrinth .mrpack (also when it's named .zip),
 /// a CurseForge modpack .zip (manifest.json, exported by the CurseForge app or Prism), or a server pack .zip.
 /// CurseForge files come through praeco.site's CurseForge proxy, the same as adding a CurseForge mod. A file whose
 /// maker blocks other apps is looked for on this PC first (in launcher instances and Downloads), then listed as missing.

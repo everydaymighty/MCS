@@ -1033,7 +1033,7 @@
                                         <TextBlock Text="Play this pack:" VerticalAlignment="Center" Margin="0,0,10,0" FontWeight="SemiBold" />
                                         <ComboBox Grid.Column="1" ItemsSource="{Binding Packs}" SelectedItem="{Binding LauncherPack}" DisplayMemberPath="Title" MinWidth="220" />
                                         <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="8,0,0,0">
-                                            <!-- 0.9.21: bring a whole modpack in from a file (.mrpack, CurseForge modpack, server pack) -->
+                                            <!-- 0.9.22: bring a whole modpack in from a file (.mrpack, CurseForge modpack, server pack) -->
                                             <ui:Button Padding="12,6" ToolTip="Bring a whole modpack into MCserver from a file: a Modrinth .mrpack, a CurseForge modpack .zip or a server pack .zip"
                                                        Command="{Binding ImportPackFileCommand}">
                                                 <StackPanel Orientation="Horizontal">
@@ -1365,12 +1365,21 @@
                                         <TextBlock Text="{Binding MyStatus}" Foreground="{DynamicResource MutedBrush}" />
                                     </StackPanel>
                                 </StackPanel>
-                                <ui:Button Grid.Column="1" Appearance="Secondary" Padding="10,6" VerticalAlignment="Center" Command="{Binding EditNameCommand}" ToolTip="Set your Minecraft name">
-                                    <StackPanel Orientation="Horizontal">
-                                        <ui:SymbolIcon Symbol="Edit24" FontSize="14" />
-                                        <TextBlock Text="Name" Margin="5,0,0,0" />
-                                    </StackPanel>
-                                </ui:Button>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <!-- 0.9.21: what friends see when they press me -->
+                                    <ui:Button Appearance="Secondary" Padding="10,6" Margin="0,0,6,0" Command="{Binding OpenMyProfileCommand}" ToolTip="Your profile: badges, favorite and curated mods">
+                                        <StackPanel Orientation="Horizontal">
+                                            <ui:SymbolIcon Symbol="Person24" FontSize="14" />
+                                            <TextBlock Text="Profile" Margin="5,0,0,0" />
+                                        </StackPanel>
+                                    </ui:Button>
+                                    <ui:Button Appearance="Secondary" Padding="10,6" Command="{Binding EditNameCommand}" ToolTip="Set your Minecraft name">
+                                        <StackPanel Orientation="Horizontal">
+                                            <ui:SymbolIcon Symbol="Edit24" FontSize="14" />
+                                            <TextBlock Text="Name" Margin="5,0,0,0" />
+                                        </StackPanel>
+                                    </ui:Button>
+                                </StackPanel>
                             </Grid>
                             <Grid Visibility="{Binding EditingName, Converter={StaticResource BoolVis}}">
                                 <Grid.ColumnDefinitions>
@@ -1468,7 +1477,12 @@
                             <ItemsControl ItemsSource="{Binding Friends}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type local:FriendVm}">
-                                        <Border x:Name="Row" CornerRadius="{DynamicResource CardCorner}" Padding="8,8" Margin="0,0,0,2" Background="Transparent">
+                                        <Border x:Name="Row" CornerRadius="{DynamicResource CardCorner}" Padding="8,8" Margin="0,0,0,2" Background="Transparent"
+                                                Cursor="Hand" ToolTip="See their profile">
+                                            <!-- 0.9.21: press a friend to open their profile -->
+                                            <Border.InputBindings>
+                                                <MouseBinding Gesture="LeftClick" Command="{Binding DataContext.OpenFriendProfileCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" />
+                                            </Border.InputBindings>
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="Auto" />
@@ -1814,6 +1828,338 @@
                         <ui:Button Appearance="Primary" Content="Save" Padding="20,8" Command="{Binding SaveShareCommand}" />
                     </StackPanel>
                 </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- 0.9.21: a friend's profile (press a friend on the right) -->
+        <Grid x:Name="ProfileOverlay" Grid.RowSpan="2" Background="#B0000000" Visibility="Collapsed" MouseDown="Overlay_MouseDown">
+            <Grid.Resources>
+                <DataTemplate x:Key="ProfileModRow" DataType="{x:Type local:ProfileModVm}">
+                    <Border x:Name="Row" CornerRadius="{DynamicResource SmallCorner}" Padding="6,5" Background="Transparent" Cursor="Hand"
+                            ToolTip="Open its page">
+                        <Border.InputBindings>
+                            <MouseBinding Gesture="LeftClick" Command="{Binding DataContext.OpenProfileModCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
+                        </Border.InputBindings>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Width="28" Height="28" CornerRadius="6" Background="{DynamicResource TileBrush}" Margin="0,0,10,0" ClipToBounds="True">
+                                <Image Source="{Binding Icon, TargetNullValue={x:Null}}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Sub}" Foreground="{DynamicResource FaintBrush}" FontSize="11" TextTrimming="CharacterEllipsis"
+                                           Visibility="{Binding HasSub, Converter={StaticResource BoolVis}}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <DataTemplate.Triggers>
+                        <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Row" Property="Background" Value="{DynamicResource CardHover}" />
+                        </Trigger>
+                        <DataTrigger Binding="{Binding HasPage}" Value="False">
+                            <Setter TargetName="Row" Property="Cursor" Value="Arrow" />
+                            <Setter TargetName="Row" Property="ToolTip" Value="{x:Null}" />
+                        </DataTrigger>
+                    </DataTemplate.Triggers>
+                </DataTemplate>
+                <DataTemplate x:Key="ProfilePackRow" DataType="{x:Type local:ProfilePackVm}">
+                    <Grid Margin="0,3">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="32" Height="32" CornerRadius="6" Background="{DynamicResource TileBrush}" Margin="0,0,10,0">
+                            <ui:SymbolIcon Symbol="Cube24" FontSize="16" Foreground="{DynamicResource GrassBrush}" />
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Line}" Foreground="{DynamicResource FaintBrush}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Grid>
+                </DataTemplate>
+                <DataTemplate x:Key="BadgeChip" DataType="{x:Type local:BadgeVm}">
+                    <Border CornerRadius="12" Background="{Binding Back}" Padding="10,4,6,4" Margin="0,0,6,6" ToolTip="{Binding Tip}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Icon}" Foreground="{Binding Fore}" Margin="0,0,5,0" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Label}" Foreground="{Binding Fore}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,4,0" />
+                            <ui:Button Appearance="Transparent" Padding="3" Margin="0" VerticalAlignment="Center" ToolTip="Take this badge off"
+                                       Visibility="{Binding Mine, Converter={StaticResource BoolVis}}"
+                                       Command="{Binding DataContext.TakeBadgeCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                <ui:SymbolIcon Symbol="Dismiss16" FontSize="10" Foreground="{Binding Fore}" />
+                            </ui:Button>
+                        </StackPanel>
+                    </Border>
+                </DataTemplate>
+            </Grid.Resources>
+            <Border Style="{StaticResource Card}" Width="680" Padding="26,22" Margin="0,30" VerticalAlignment="Center" HorizontalAlignment="Center" MouseDown="HelpCard_MouseDown">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <!-- Who -->
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="64" Height="64" CornerRadius="{DynamicResource SmallCorner}" ClipToBounds="True" Background="{DynamicResource TileBrush}" Margin="0,0,14,0">
+                            <Image Source="{Binding FriendHead}" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding ProfileName}" FontSize="24" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding ProfileSub}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
+                            <ui:Button Appearance="Secondary" Padding="9,7" Margin="0,0,6,0" ToolTip="Ask them for their newest profile"
+                                       IsEnabled="{Binding ProfileLoading, Converter={StaticResource Not}}" Command="{Binding RefreshProfileCommand}">
+                                <ui:SymbolIcon Symbol="ArrowClockwise24" FontSize="15" />
+                            </ui:Button>
+                            <ui:Button Padding="9,7" Click="ProfileClose_Click" ToolTip="Close">
+                                <ui:SymbolIcon Symbol="Dismiss24" FontSize="15" />
+                            </ui:Button>
+                        </StackPanel>
+                    </Grid>
+                    <ScrollViewer Grid.Row="1" MaxHeight="560" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
+                        <StackPanel>
+                            <TextBlock Text="{Binding ProfileStatus}" Foreground="{DynamicResource FaintBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,14" />
+
+                            <!-- Badges -->
+                            <Grid Margin="0,0,0,8">
+                                <TextBlock Text="Badges" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                                <ui:Button HorizontalAlignment="Right" Appearance="Secondary" Padding="10,5" Command="{Binding ToggleGiveBadgeCommand}"
+                                           ToolTip="Give them a badge, like Creator co">
+                                    <StackPanel Orientation="Horizontal">
+                                        <ui:SymbolIcon Symbol="Tag24" FontSize="14" />
+                                        <TextBlock Text="Give a badge" Margin="5,0,0,0" />
+                                    </StackPanel>
+                                </ui:Button>
+                            </Grid>
+                            <TextBlock Text="No badges yet. Give them one and it shows here and on their own profile."
+                                       Foreground="{DynamicResource FaintBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8"
+                                       Visibility="{Binding HasProfileBadges, Converter={StaticResource NotBoolVis}}" />
+                            <ItemsControl ItemsSource="{Binding ProfileBadges}" ItemTemplate="{StaticResource BadgeChip}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
+                            <Border Background="{DynamicResource TileBrush}" CornerRadius="{DynamicResource SmallCorner}" Padding="12,10" Margin="0,2,0,6"
+                                    Visibility="{Binding GivingBadge, Converter={StaticResource BoolVis}}">
+                                <StackPanel>
+                                    <TextBlock Text="Pick one, or make your own." Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,0,0,8" />
+                                    <ItemsControl ItemsSource="{Binding BadgePresets}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type local:BadgePresetVm}">
+                                                <Button Cursor="Hand" Margin="0,0,6,6" ToolTip="Give this badge"
+                                                        Command="{Binding DataContext.GivePresetBadgeCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                    <Button.Template>
+                                                        <ControlTemplate TargetType="Button">
+                                                            <Border x:Name="Chip" CornerRadius="12" Background="{Binding Back}" Padding="10,4">
+                                                                <StackPanel Orientation="Horizontal">
+                                                                    <TextBlock Text="{Binding Icon}" Foreground="{Binding Fore}" Margin="0,0,5,0" />
+                                                                    <TextBlock Text="{Binding Label}" Foreground="{Binding Fore}" FontWeight="SemiBold" />
+                                                                </StackPanel>
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter TargetName="Chip" Property="Opacity" Value="0.8" />
+                                                                </Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Button.Template>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Grid Margin="0,4,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ui:TextBox PlaceholderText="Your own badge, like Map maker" MaxLength="24"
+                                                    Text="{Binding BadgeDraft, UpdateSourceTrigger=PropertyChanged}" KeyDown="BadgeDraft_KeyDown" />
+                                        <ui:Button Grid.Column="1" Appearance="Primary" Content="Give" Padding="16,8" Margin="6,0,0,0" Command="{Binding GiveCustomBadgeCommand}" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Packs -->
+                            <TextBlock Text="Packs they made" Style="{StaticResource SectionTitle}" Margin="0,14,0,6" />
+                            <TextBlock Text="None that they made with New pack and share with you."
+                                       Foreground="{DynamicResource FaintBrush}" FontSize="12" TextWrapping="Wrap"
+                                       Visibility="{Binding HasMadePacks, Converter={StaticResource NotBoolVis}}" />
+                            <ItemsControl ItemsSource="{Binding ProfileMadePacks}" ItemTemplate="{StaticResource ProfilePackRow}" />
+                            <StackPanel Visibility="{Binding HasOtherPacks, Converter={StaticResource BoolVis}}">
+                                <TextBlock Text="Their other packs" Style="{StaticResource SectionTitle}" Margin="0,14,0,6" />
+                                <ItemsControl ItemsSource="{Binding ProfileOtherPacks}" ItemTemplate="{StaticResource ProfilePackRow}" />
+                            </StackPanel>
+
+                            <!-- Their picks -->
+                            <TextBlock Text="Favorite mods" Style="{StaticResource SectionTitle}" Margin="0,16,0,6" />
+                            <TextBlock Text="They haven't picked any yet. Anyone picks theirs from their own profile (Profile, under their name)."
+                                       Foreground="{DynamicResource FaintBrush}" FontSize="12" TextWrapping="Wrap"
+                                       Visibility="{Binding HasProfileFavorites, Converter={StaticResource NotBoolVis}}" />
+                            <ItemsControl ItemsSource="{Binding ProfileFavorites}" ItemTemplate="{StaticResource ProfileModRow}" />
+
+                            <TextBlock Text="Curated mods" Style="{StaticResource SectionTitle}" Margin="0,16,0,6" />
+                            <TextBlock Text="Mods they stand behind, like ones they made. None yet."
+                                       Foreground="{DynamicResource FaintBrush}" FontSize="12" TextWrapping="Wrap"
+                                       Visibility="{Binding HasProfileCurated, Converter={StaticResource NotBoolVis}}" />
+                            <ItemsControl ItemsSource="{Binding ProfileCurated}" ItemTemplate="{StaticResource ProfileModRow}" />
+
+                            <!-- All their mods -->
+                            <StackPanel Visibility="{Binding HasProfileMods, Converter={StaticResource BoolVis}}">
+                                <Grid Margin="0,16,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="220" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding ProfileModsHeader}" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                                    <ui:TextBox Grid.Column="1" PlaceholderText="Find a mod" Text="{Binding ProfileModsFilter, UpdateSourceTrigger=PropertyChanged}" />
+                                </Grid>
+                                <ItemsControl ItemsSource="{Binding ProfileMods}" ItemTemplate="{StaticResource ProfileModRow}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- 0.9.21: my own profile (what friends see when they press me), where I pick favorite and curated mods -->
+        <Grid x:Name="MyProfileOverlay" Grid.RowSpan="2" Background="#B0000000" Visibility="Collapsed" MouseDown="Overlay_MouseDown">
+            <Grid.Resources>
+                <DataTemplate x:Key="MyPickRow" DataType="{x:Type local:ProfileModVm}">
+                    <Grid Margin="0,2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="28" Height="28" CornerRadius="6" Background="{DynamicResource TileBrush}" Margin="0,0,10,0" ClipToBounds="True">
+                            <Image Source="{Binding Icon, TargetNullValue={x:Null}}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                        </Border>
+                        <TextBlock Grid.Column="1" Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <ui:Button Grid.Column="2" Appearance="Transparent" Padding="6,4" ToolTip="Take it off this list"
+                                   Command="{Binding DataContext.RemovePickCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                            <ui:SymbolIcon Symbol="Dismiss16" FontSize="12" />
+                        </ui:Button>
+                    </Grid>
+                </DataTemplate>
+                <DataTemplate x:Key="MyBadgeChip" DataType="{x:Type local:BadgeVm}">
+                    <Border CornerRadius="12" Background="{Binding Back}" Padding="10,4" Margin="0,0,6,6" ToolTip="{Binding Tip}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Icon}" Foreground="{Binding Fore}" Margin="0,0,5,0" />
+                            <TextBlock Text="{Binding Label}" Foreground="{Binding Fore}" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding Badge.From, StringFormat=' · from {0}'}" Foreground="{Binding Fore}" Opacity="0.75" FontSize="11" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                </DataTemplate>
+            </Grid.Resources>
+            <Border Style="{StaticResource Card}" Width="680" Padding="26,22" Margin="0,30" VerticalAlignment="Center" HorizontalAlignment="Center" MouseDown="HelpCard_MouseDown">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="64" Height="64" CornerRadius="{DynamicResource SmallCorner}" ClipToBounds="True" Background="{DynamicResource TileBrush}" Margin="0,0,14,0">
+                            <Image Source="{Binding ProfileHead}" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="Your profile" FontSize="24" FontWeight="SemiBold" />
+                            <TextBlock Text="Friends see this when they press you in their Friends list." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <ui:Button Grid.Column="2" Padding="9,7" VerticalAlignment="Top" Click="MyProfileClose_Click" ToolTip="Close">
+                            <ui:SymbolIcon Symbol="Dismiss24" FontSize="15" />
+                        </ui:Button>
+                    </Grid>
+                    <ScrollViewer Grid.Row="1" MaxHeight="560" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
+                        <StackPanel>
+                            <TextBlock Text="Badges friends gave you" Style="{StaticResource SectionTitle}" Margin="0,4,0,8" />
+                            <TextBlock Text="None yet. Friends give badges from your profile on their side."
+                                       Foreground="{DynamicResource FaintBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8"
+                                       Visibility="{Binding HasMyBadges, Converter={StaticResource NotBoolVis}}" />
+                            <ItemsControl ItemsSource="{Binding MyBadges}" ItemTemplate="{StaticResource MyBadgeChip}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
+
+                            <TextBlock Text="Your favorite mods" Style="{StaticResource SectionTitle}" Margin="0,14,0,6" />
+                            <TextBlock Text="Tick Favorite on any mod below, or add one from Modrinth."
+                                       Foreground="{DynamicResource FaintBrush}" FontSize="12" TextWrapping="Wrap"
+                                       Visibility="{Binding HasMyFavorites, Converter={StaticResource NotBoolVis}}" />
+                            <ItemsControl ItemsSource="{Binding MyFavorites}" ItemTemplate="{StaticResource MyPickRow}" />
+
+                            <TextBlock Text="Your curated mods" Style="{StaticResource SectionTitle}" Margin="0,14,0,6" />
+                            <TextBlock Text="Mods you stand behind, like ones you made. Tick Curate below, or paste a Modrinth link."
+                                       Foreground="{DynamicResource FaintBrush}" FontSize="12" TextWrapping="Wrap"
+                                       Visibility="{Binding HasMyCurated, Converter={StaticResource NotBoolVis}}" />
+                            <ItemsControl ItemsSource="{Binding MyCurated}" ItemTemplate="{StaticResource MyPickRow}" />
+
+                            <Grid Margin="0,10,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:TextBox PlaceholderText="Paste a Modrinth link, like a mod you made" Text="{Binding CuratedLink, UpdateSourceTrigger=PropertyChanged}" />
+                                <ui:Button Grid.Column="1" Appearance="Primary" Content="Add to curated" Padding="12,8" Margin="6,0,0,0" Command="{Binding AddCuratedLinkCommand}" />
+                                <ui:Button Grid.Column="2" Content="Add to favorites" Padding="12,8" Margin="6,0,0,0" Command="{Binding AddFavoriteLinkCommand}" />
+                            </Grid>
+
+                            <Grid Margin="0,18,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="220" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding MyModsHeader}" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                                <ui:TextBox Grid.Column="1" PlaceholderText="Find a mod" Text="{Binding MyModsFilter, UpdateSourceTrigger=PropertyChanged}" />
+                            </Grid>
+                            <TextBlock Text="Naming the mods in your packs..." Foreground="{DynamicResource FaintBrush}" FontSize="12"
+                                       Visibility="{Binding MyModsLoading, Converter={StaticResource BoolVis}}" />
+                            <ItemsControl ItemsSource="{Binding MyMods}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:MyModVm}">
+                                        <Grid Margin="0,2">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="28" Height="28" CornerRadius="6" Background="{DynamicResource TileBrush}" Margin="0,0,10,0" ClipToBounds="True">
+                                                <Image Source="{Binding Icon, TargetNullValue={x:Null}}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Sub}" Foreground="{DynamicResource FaintBrush}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                            <CheckBox Grid.Column="2" Content="Favorite" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                      IsChecked="{Binding IsFavorite, Mode=TwoWay}"
+                                                      Command="{Binding DataContext.ToggleFavoriteCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
+                                            <CheckBox Grid.Column="3" Content="Curate" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                      IsChecked="{Binding IsCurated, Mode=TwoWay}"
+                                                      Command="{Binding DataContext.ToggleCuratedCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
             </Border>
         </Grid>
 

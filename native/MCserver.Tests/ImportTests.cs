@@ -4,7 +4,7 @@ using System.IO.Compression;
 using System.Text.Json.Nodes;
 using MCserver.Core;
 
-/// <summary>0.9.21 checks: importing a whole modpack (what kind of file it is, CurseForge modpacks, files found on the PC).</summary>
+/// <summary>0.9.22 checks: importing a whole modpack (what kind of file it is, CurseForge modpacks, files found on the PC).</summary>
 static class ImportTests
 {
     static string Zip(string path, params (string name, string text)[] entries)

@@ -1652,7 +1652,10 @@ HostingTests.Run(Check, tmp);
 // 0.9.18: bringing mods over, hosting check
 await TransferTests.RunAsync(Check, tmp);
 
-// 0.9.21: importing a whole modpack
+// 0.9.21: friend profiles, badges, favorite and curated mods
+await ProfileTests.RunAsync(Check, tmp);
+
+// 0.9.22: importing a whole modpack
 await ImportTests.RunAsync(Check, tmp);
 
 try { Directory.Delete(tmp, true); } catch { }
