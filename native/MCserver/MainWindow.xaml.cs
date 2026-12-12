@@ -94,6 +94,10 @@ public partial class MainWindow : FluentWindow
             _vm.CloseNewPackDialog += () => NewPackOverlay.Visibility = Visibility.Collapsed;
             _vm.ShowShareDialog += () => ShareOverlay.Visibility = Visibility.Visible;
             _vm.CloseShareDialog += () => ShareOverlay.Visibility = Visibility.Collapsed;
+            // 0.9.21: friend profiles, and my own.
+            _vm.ShowProfileDialog += () => ProfileOverlay.Visibility = Visibility.Visible;
+            _vm.ShowMyProfileDialog += () => MyProfileOverlay.Visibility = Visibility.Visible;
+            MyProfileOverlay.IsVisibleChanged += (_, e) => { if (e.NewValue is false) _vm.CloseMyProfile(); };
             // Steam-style friend pop-ups: a snackbar when the window is up, a Windows notification when it isn't.
             _notifier = new Notifier(() => IsVisible && WindowState != WindowState.Minimized, ShowToast,
                 slug => { ShowFromTray("packs"); _vm.FocusPack(slug); }, () => QuitApp(false));
@@ -375,7 +379,7 @@ public partial class MainWindow : FluentWindow
             if (e.OriginalSource != Tabs || Tabs.SelectedItem is not TabItem { Content: FrameworkElement content }) return;
             Enter(content, 10);
         };
-        foreach (var overlay in new FrameworkElement[] { HelpOverlay, SettingsOverlay, FriendOverlay, VersionOverlay, HistoryOverlay, NewPackOverlay, ShareOverlay })
+        foreach (var overlay in new FrameworkElement[] { HelpOverlay, SettingsOverlay, FriendOverlay, VersionOverlay, HistoryOverlay, NewPackOverlay, ShareOverlay, ProfileOverlay, MyProfileOverlay })
             overlay.IsVisibleChanged += (s, e) =>
             {
                 if (e.NewValue is not true) return;
@@ -395,6 +399,16 @@ public partial class MainWindow : FluentWindow
     void HistoryClose_Click(object sender, RoutedEventArgs e) => HistoryOverlay.Visibility = Visibility.Collapsed;
     void NewPackClose_Click(object sender, RoutedEventArgs e) => NewPackOverlay.Visibility = Visibility.Collapsed;
     void ShareClose_Click(object sender, RoutedEventArgs e) => ShareOverlay.Visibility = Visibility.Collapsed;
+    void ProfileClose_Click(object sender, RoutedEventArgs e) => ProfileOverlay.Visibility = Visibility.Collapsed;
+    void MyProfileClose_Click(object sender, RoutedEventArgs e) => MyProfileOverlay.Visibility = Visibility.Collapsed;
+
+    void BadgeDraft_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        // The binding updates on each key, so the draft is current.
+        _vm.GiveCustomBadgeCommand.Execute(null);
+        e.Handled = true;
+    }
 
     void NewPackName_KeyDown(object sender, KeyEventArgs e)
     {

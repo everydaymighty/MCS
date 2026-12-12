@@ -51,6 +51,13 @@ public class Settings
     public bool AutoBackup { get; set; } = true;
     /// <summary>0.9.16: the version whose "what's new" was last shown.</summary>
     public string? LastSeenVersion { get; set; }
+    /// <summary>0.9.21: my favorite mods and the mods I curate (like ones I made), shown on my profile to friends.</summary>
+    public List<ProfileMod> FavoriteMods { get; set; } = new();
+    public List<ProfileMod> CuratedMods { get; set; } = new();
+    /// <summary>0.9.21: badges I gave friends, by their PC's Tailscale name (lowercase).</summary>
+    public Dictionary<string, List<Badge>> FriendBadges { get; set; } = new();
+    /// <summary>0.9.21: badges friends gave me, by the giver's PC name (lowercase), as their MCserver reported them.</summary>
+    public Dictionary<string, List<Badge>> ReceivedBadges { get; set; } = new();
     [System.Text.Json.Serialization.JsonIgnore]
     public int? MemoryMb => MemoryGb is int g && g > 0 ? g * 1024 : null;
 
