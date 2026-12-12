@@ -82,6 +82,11 @@ public static class WhatsNew
 
     public static readonly Note[] Notes =
     {
+        new("0.9.22", new[]
+        {
+            "Launchers: Make a pack beside a launcher's modpack (like All the Mods 10 in Prism) turns the whole thing into an MCserver pack in one go: same Minecraft and loader, every mod that works, its settings, scripts, resource packs and shaders.",
+            "Import a pack (Launchers tab, and Packs → From file): pick any modpack file and MCserver works out what it is. Modrinth .mrpack, server packs, and now CurseForge modpack .zip files too (from the CurseForge app or Prism's Export). Files whose makers only allow downloads on CurseForge's site are found on your PC when you already have them, and anything still missing is listed for you.",
+        }),
         new("0.9.21", new[]
         {
             "Friend profiles: press a friend on the right to see their profile. It shows the packs they made, their other packs, every mod in them (with a search box), their favorite mods and the mods they curate. Only packs they share with you show up, and the profile still opens while they're offline.",

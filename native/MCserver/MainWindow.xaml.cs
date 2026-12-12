@@ -55,7 +55,7 @@ public partial class MainWindow : FluentWindow
         HelpSteps.ItemsSource = new[]
         {
             Tuple.Create("1", "Get Tailscale", "A free app that puts you and your friends on one private network. Everyone joins the same one; the host invites friends from the Tailscale website."),
-            Tuple.Create("2", "Install the same pack", "Find a modpack in Find packs, or import a .mrpack or a CurseForge server pack. Every friend needs the same one."),
+            Tuple.Create("2", "Install the same pack", "Find a modpack in Find packs, import a modpack file (.mrpack, CurseForge modpack or server pack), or turn a launcher's modpack into one on the Launchers tab. Every friend needs the same one."),
             Tuple.Create("3", "Start hosting", "The server runs on your PC. Friends join in Minecraft with Multiplayer → Direct Connection and the address at the top."),
             Tuple.Create("4", "Hand off any time", "Done for the night? Click Hand off next to a friend. Your world saves and moves to their PC, and they become the host."),
         };

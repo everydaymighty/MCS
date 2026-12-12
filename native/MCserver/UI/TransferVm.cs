@@ -358,13 +358,32 @@ public partial class MainViewModel
     // ------------------------------------------------------------------ new pack from a launcher's modpack
 
     [RelayCommand]
-    async Task NewPackFromSource()
+    Task NewPackFromSource() => TransferSource is { } src ? MakePackFromAsync(src) : Task.CompletedTask;
+
+    /// <summary>0.9.22: the Launchers tab's "Make a pack" beside an instance (e.g. All the Mods 10 in Prism).</summary>
+    [RelayCommand]
+    async Task MakePackFromInstance(InstanceVm inst)
     {
-        if (TransferSource is not { } src) return;
+        var i = inst.Inst;
+        var src = new ModSource("instance", i.Name, $"{Launchers.DisplayName(i.Launcher)} · {(i.Loader is null ? "" : Launchers.LoaderName(i.Loader) + " ")}{i.McVersion}".TrimEnd(' ', '·'),
+            i.GameDir, i.McVersion, i.Loader?.ToLowerInvariant(), i.LoaderVersion);
+        inst.Busy = true;
+        try { await MakePackFromAsync(src); }
+        finally { inst.Busy = false; RefreshLaunchers(); }
+    }
+
+    /// <summary>A new pack from a launcher's modpack or another pack: same Minecraft and loader, every mod that works in it,
+    /// and the rest of it (settings, scripts, resource packs, shader packs).</summary>
+    async Task MakePackFromAsync(ModSource src)
+    {
         if (src.McVersion is null || src.Loader is null || src.Loader == "vanilla")
         { Toast?.Invoke("Can't tell its version", $"{src.Name} doesn't say which Minecraft and loader it uses.", "bad"); return; }
-        var title = src.Name;
-        for (int i = 2; MCserver.Core.Packs.ListInstalled().Any(p => string.Equals(p.Title, title, StringComparison.OrdinalIgnoreCase)); i++) title = $"{src.Name} {i}";
+        if (!Directory.Exists(src.ModsDir) || !Directory.EnumerateFiles(src.ModsDir, "*.jar").Any())
+        { Toast?.Invoke("No mods in it", $"{src.Name} has no mods yet. Play it once in its launcher, or add mods to it first.", "bad"); return; }
+        var title = PackCreator.CleanTitle(src.Name) ?? "Imported pack";
+        if (title.Length > PackCreator.MaxTitle - 3) title = title[..(PackCreator.MaxTitle - 3)].TrimEnd();
+        var baseTitle = title;
+        for (int i = 2; MCserver.Core.Packs.ListInstalled().Any(p => string.Equals(p.Title, title, StringComparison.OrdinalIgnoreCase)); i++) title = $"{baseTitle} {i}";
         ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Making {title}…";
         try
         {
@@ -386,9 +405,11 @@ public partial class MainViewModel
                 copied = r.Copied.Count;
                 skipped += r.Failed.Count;
             }
+            ProgressText = $"Bringing {src.Name}'s settings, resource packs and shaders over…";
             await Task.Run(() => CopyAllConfig(src, pack));
             RefreshPacks(); Refresh();
             ModsPack = Packs.FirstOrDefault(p => p.Pack.Slug == plan.Slug);
+            LauncherPack = Packs.FirstOrDefault(p => p.Pack.Slug == plan.Slug) ?? LauncherPack;
             Toast?.Invoke("Pack made", $"{plan.Title}: {copied} mods from {src.Name}" + (skipped > 0 ? $", {skipped} left out (they won't work in it)." : ".") + " Host it to play; friends get it automatically.", "good");
             await CheckHostingCoreAsync(pack);
         }
@@ -396,10 +417,13 @@ public partial class MainViewModel
         finally { ShowProgress = false; }
     }
 
-    /// <summary>A new pack takes the modpack's whole config folder (and its default configs), never over files it already has.</summary>
+    /// <summary>Everything of the modpack besides its mods that the pack shares: its whole config folder, default configs and
+    /// scripts, and (0.9.22) its resource packs and shader packs. Never over files the new pack already has.</summary>
+    static readonly string[] WholePackFolders = { "config", "defaultconfigs", "kubejs", "scripts", "global_packs", "packmenu", "resourcepacks", "shaderpacks" };
+
     static void CopyAllConfig(ModSource src, InstalledPack pack)
     {
-        foreach (var folder in new[] { "config", "defaultconfigs", "kubejs" })
+        foreach (var folder in WholePackFolders)
         {
             var from = Path.Combine(src.GameDir, folder);
             if (!Directory.Exists(from)) continue;
