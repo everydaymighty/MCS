@@ -17,6 +17,9 @@ public record ModSnapshot(string Id, DateTimeOffset At, string Label, int Mods, 
 public static partial class History
 {
     public const int Keep = 5;
+    /// <summary>0.9.16: backups made every so often while hosting are kept apart, so they never push out the others.</summary>
+    public const int KeepWhileHosting = 6;
+    public const string WhileHostingLabel = "while hosting";
     const string Stamp = "yyyyMMdd-HHmmss";
 
     static string WorldDir(string packDir) => Path.Combine(packDir, "backups", "world");
@@ -44,9 +47,13 @@ public static partial class History
         return (at, us > 0 ? id[(us + 1)..].Replace('-', ' ') : "");
     }
 
+    public static bool IsWhileHosting(string id) => id.EndsWith("_" + WhileHostingLabel.Replace(' ', '-'), StringComparison.Ordinal);
+
     static void Prune(string dir)
     {
-        foreach (var old in Directory.GetFiles(dir, "*.zip").OrderByDescending(Path.GetFileName, StringComparer.Ordinal).Skip(Keep))
+        var zips = Directory.GetFiles(dir, "*.zip").OrderByDescending(Path.GetFileName, StringComparer.Ordinal).ToList();
+        var timed = zips.Where(z => IsWhileHosting(Path.GetFileNameWithoutExtension(z))).ToList();
+        foreach (var old in zips.Except(timed).Skip(Keep).Concat(timed.Skip(KeepWhileHosting)))
             try { File.Delete(old); } catch { }
         foreach (var tmp in Directory.GetFiles(dir, "*.tmp"))
             try { File.Delete(tmp); } catch { }

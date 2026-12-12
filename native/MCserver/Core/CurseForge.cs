@@ -214,7 +214,7 @@ public static class CurseForge
         };
     }
 
-    static string? SafeHttps(string? url) => url is not null && url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? url : null;
+    internal static string? SafeHttps(string? url) => url is not null && url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? url : null;
 
     // ------------------------------------------------------------------ files
 
@@ -224,7 +224,7 @@ public static class CurseForge
     public static bool IsCdnUrl(string? url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == "https" && CdnHosts.Contains(u.Host, StringComparer.OrdinalIgnoreCase);
 
-    static string? Sha1(JsonNode file) =>
+    internal static string? Sha1(JsonNode file) =>
         (file["hashes"]?.AsArray() ?? new JsonArray()).OfType<JsonObject>().Where(x => (int?)x["algo"] == 1).Select(x => (string?)x["value"]).FirstOrDefault();
 
     /// <summary>The newest file for the pack's Minecraft version, trying the pack's own loader first, releases before betas.</summary>

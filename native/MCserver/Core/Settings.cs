@@ -26,6 +26,13 @@ public class Settings
     /// <summary>The look FM (Praeco) last sent; MCserver's window matches it when MatchFm is on.</summary>
     public FmTheme? FmTheme { get; set; }
     public bool MatchFm { get; set; } = true;
+    /// <summary>0.9.12: MCserver's own look: "night" (dark), "day" (light) or "auto" (day from 7 AM to 7 PM).</summary>
+    public string Look { get; set; } = "night";
+    /// <summary>0.9.13: side panel widths (null = the default) and whether each is folded away.</summary>
+    public double? LeftPanelWidth { get; set; }
+    public double? RightPanelWidth { get; set; }
+    public bool LeftFolded { get; set; }
+    public bool RightFolded { get; set; }
     /// <summary>When I stop hosting (or close MCserver) while friends are playing, pass the host to the best friend's PC.</summary>
     public bool AutoPassHost { get; set; } = true;
     /// <summary>Tailscale API key for making invites, encrypted for this Windows user (see TailscaleInvites).</summary>
@@ -40,6 +47,17 @@ public class Settings
     public Dictionary<string, PackShare> PackShares { get; set; } = new();
     /// <summary>Steam-style pop-ups when a friend starts playing, starts hosting, or joins my server.</summary>
     public bool NotifyFriends { get; set; } = true;
+    /// <summary>0.9.16: back the world up every 30 minutes while hosting (with players on since the last one).</summary>
+    public bool AutoBackup { get; set; } = true;
+    /// <summary>0.9.16: the version whose "what's new" was last shown.</summary>
+    public string? LastSeenVersion { get; set; }
+    /// <summary>0.9.21: my favorite mods and the mods I curate (like ones I made), shown on my profile to friends.</summary>
+    public List<ProfileMod> FavoriteMods { get; set; } = new();
+    public List<ProfileMod> CuratedMods { get; set; } = new();
+    /// <summary>0.9.21: badges I gave friends, by their PC's Tailscale name (lowercase).</summary>
+    public Dictionary<string, List<Badge>> FriendBadges { get; set; } = new();
+    /// <summary>0.9.21: badges friends gave me, by the giver's PC name (lowercase), as their MCserver reported them.</summary>
+    public Dictionary<string, List<Badge>> ReceivedBadges { get; set; } = new();
     [System.Text.Json.Serialization.JsonIgnore]
     public int? MemoryMb => MemoryGb is int g && g > 0 ? g * 1024 : null;
 

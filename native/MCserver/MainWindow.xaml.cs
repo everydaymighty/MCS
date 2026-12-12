@@ -37,6 +37,14 @@ public partial class MainWindow : FluentWindow
         var fm = new FmApi(_vm, ShowFromTray, () => QuitApp(true), () => { FmLook.Apply(_vm.Core.Settings); _vm.NotifyThemeChanged(); });
         MCserver.Core.LocalLink.V2 = fm.HandleAsync;
         _vm.ThemeChanged += () => FmLook.Apply(_vm.Core.Settings);
+        // 0.9.13: the side panels fold in and out (double-click the gap) and resize (drag it).
+        _left = new Fold(LeftCol, LeftTilt, LeftHandle, 270, () => _vm.Core.Settings.LeftPanelWidth, w => _vm.Core.Settings.LeftPanelWidth = w,
+            () => _vm.Core.Settings.LeftFolded, f => _vm.Core.Settings.LeftFolded = f, () => _vm.Core.Settings.Save());
+        _right = new Fold(RightCol, RightTilt, RightHandle, 350, () => _vm.Core.Settings.RightPanelWidth, w => _vm.Core.Settings.RightPanelWidth = w,
+            () => _vm.Core.Settings.RightFolded, f => _vm.Core.Settings.RightFolded = f, () => _vm.Core.Settings.Save());
+        // Follow the clock in Auto (night and day, 0.9.12).
+        _lookClock.Tick += (_, _) => { if (FmLook.FollowsClock(_vm.Core.Settings)) FmLook.Apply(_vm.Core.Settings); _vm.RefreshLook(); };
+        _lookClock.Start();
         _vm.SettingsSaved += () => SettingsOverlay.Visibility = Visibility.Collapsed;
         _vm.SkinLoaded += (png, slim) => Skin.SetSkin(png, slim);
         _vm.LogAppended += () =>
@@ -47,7 +55,7 @@ public partial class MainWindow : FluentWindow
         HelpSteps.ItemsSource = new[]
         {
             Tuple.Create("1", "Get Tailscale", "A free app that puts you and your friends on one private network. Everyone joins the same one; the host invites friends from the Tailscale website."),
-            Tuple.Create("2", "Install the same pack", "Find a modpack in Find packs, or import a .mrpack or a CurseForge server pack. Every friend needs the same one."),
+            Tuple.Create("2", "Install the same pack", "Find a modpack in Find packs, import a modpack file (.mrpack, CurseForge modpack or server pack), or turn a launcher's modpack into one on the Launchers tab. Every friend needs the same one."),
             Tuple.Create("3", "Start hosting", "The server runs on your PC. Friends join in Minecraft with Multiplayer → Direct Connection and the address at the top."),
             Tuple.Create("4", "Hand off any time", "Done for the night? Click Hand off next to a friend. Your world saves and moves to their PC, and they become the host."),
         };
@@ -67,6 +75,7 @@ public partial class MainWindow : FluentWindow
                     Top = Math.Max(0, (SystemParameters.WorkArea.Height - Height) / 2);
                 }, System.Windows.Threading.DispatcherPriority.Background);
             }
+            if (!StartHidden) MaybeShowWhatsNew();
             if (!_vm.Core.Settings.SeenWelcome && !StartHidden)
             {
                 HelpOverlay.Visibility = Visibility.Visible;
@@ -85,12 +94,17 @@ public partial class MainWindow : FluentWindow
             _vm.CloseNewPackDialog += () => NewPackOverlay.Visibility = Visibility.Collapsed;
             _vm.ShowShareDialog += () => ShareOverlay.Visibility = Visibility.Visible;
             _vm.CloseShareDialog += () => ShareOverlay.Visibility = Visibility.Collapsed;
+            // 0.9.21: friend profiles, and my own.
+            _vm.ShowProfileDialog += () => ProfileOverlay.Visibility = Visibility.Visible;
+            _vm.ShowMyProfileDialog += () => MyProfileOverlay.Visibility = Visibility.Visible;
+            MyProfileOverlay.IsVisibleChanged += (_, e) => { if (e.NewValue is false) _vm.CloseMyProfile(); };
             // Steam-style friend pop-ups: a snackbar when the window is up, a Windows notification when it isn't.
             _notifier = new Notifier(() => IsVisible && WindowState != WindowState.Minimized, ShowToast,
                 slug => { ShowFromTray("packs"); _vm.FocusPack(slug); }, () => QuitApp(false));
             _vm.FriendNotify += e => _notifier.Show(e);
             Closed += (_, _) => _notifier?.Dispose();
-            _vm.QuitForUpdate += () => QuitApp(true);
+            // 0.9.15: really exit for an update (the new copy waits for this process, then opens).
+            _vm.QuitForUpdate += () => { QuitApp(true); if (!_vm.Core.Server.Running) Application.Current.Shutdown(); };
             if (Array.IndexOf(args, "--updated") >= 0) ShowToast("Updated", $"You're on the newest MCserver ({_vm.Version}).", "good");
             await _vm.InitAsync();
             if (_snapshotPath is null)
@@ -172,9 +186,28 @@ public partial class MainWindow : FluentWindow
         _quitConfirmed = false;
     }
 
+    /// <summary>0.9.16: after an update, say once what changed (in FM mode, the first time the window comes up).</summary>
+    void MaybeShowWhatsNew()
+    {
+        if (_snapshotPath is not null) return;
+        var st = _vm.Core.Settings;
+        var current = MCserver.Core.AppInfo.Version;
+        if (st.LastSeenVersion == current) return;
+        var notes = MCserver.Core.WhatsNew.ToShow(st.LastSeenVersion, current, existingUser: st.SeenWelcome);
+        st.LastSeenVersion = current;
+        st.Save();
+        if (notes.Count == 0) return;
+        WhatsNewTitle.Text = $"What's new in MCserver {current}";
+        WhatsNewList.ItemsSource = notes;   // newest first
+        WhatsNewOverlay.Visibility = Visibility.Visible;
+    }
+
+    void WhatsNewClose_Click(object sender, RoutedEventArgs e) => WhatsNewOverlay.Visibility = Visibility.Collapsed;
+
     /// <summary>Bring the window up (tray "Open MCserver" or FM's /v2/window/show).</summary>
     public void ShowFromTray(string? tab)
     {
+        MaybeShowWhatsNew();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Show();
         Activate();
@@ -211,6 +244,72 @@ public partial class MainWindow : FluentWindow
     void Help_Click(object sender, RoutedEventArgs e) => HelpOverlay.Visibility = Visibility.Visible;
     void EditSkin_Click(object sender, RoutedEventArgs e) => SkinEditor.Open(_vm, this);
     /// <summary>The Me panel (3D character, name, Edit skin), for the skin demo's screenshot.</summary>
+    readonly System.Windows.Threading.DispatcherTimer _lookClock = new() { Interval = TimeSpan.FromMinutes(1) };
+    Fold? _left, _right;
+
+    /// <summary>
+    /// 0.9.13: one side panel's fold. Double-click its handle: it swings shut (turns edge-on while
+    /// its column closes), or back open to the width it had. Dragging the handle resizes it; dragging
+    /// it nearly shut folds it. Width and folded state are saved.
+    /// </summary>
+    sealed class Fold
+    {
+        const double OpenAngle = 14, ShutAngle = 80, SnapShut = 90;
+        static readonly TimeSpan Time = TimeSpan.FromMilliseconds(220);
+        readonly ColumnDefinition _col;
+        readonly TiltPanel _panel;
+        readonly double _default;
+        readonly Func<double?> _getWidth; readonly Action<double?> _setWidth;
+        readonly Func<bool> _getFolded; readonly Action<bool> _setFolded;
+        readonly Action _save;
+        double _from, _to, _fromAngle, _toAngle;
+        DateTime _start;
+        bool _running;
+
+        public Fold(ColumnDefinition col, TiltPanel panel, GridSplitter handle, double defaultWidth,
+            Func<double?> getWidth, Action<double?> setWidth, Func<bool> getFolded, Action<bool> setFolded, Action save)
+        {
+            (_col, _panel, _default, _getWidth, _setWidth, _getFolded, _setFolded, _save) = (col, panel, defaultWidth, getWidth, setWidth, getFolded, setFolded, save);
+            if (_getFolded()) { _col.Width = new GridLength(0); _panel.Angle = ShutAngle; _panel.Visibility = Visibility.Hidden; }
+            else _col.Width = new GridLength(Clamp(_getWidth() ?? _default));
+            handle.MouseDoubleClick += (_, e) => { e.Handled = true; Toggle(); };
+            handle.DragStarted += (_, _) => { if (_getFolded()) { _setFolded(false); _panel.Angle = OpenAngle; _panel.Visibility = Visibility.Visible; } };
+            handle.DragCompleted += (_, _) =>
+            {
+                var w = _col.ActualWidth;
+                if (w < SnapShut) { _setWidth(_getWidth() ?? _default); Animate(fold: true); return; }
+                _setWidth(Math.Round(w)); _save();
+            };
+        }
+
+        double Clamp(double w) => Math.Clamp(w, SnapShut, _col.MaxWidth);
+        double OpenWidth => Clamp(_getWidth() ?? _default);
+
+        public void Toggle() => Animate(fold: !_getFolded());
+
+        void Animate(bool fold)
+        {
+            _setFolded(fold); _save();
+            _from = _col.ActualWidth; _to = fold ? 0 : OpenWidth;
+            _fromAngle = _panel.Angle; _toAngle = fold ? ShutAngle : OpenAngle;
+            _panel.Visibility = Visibility.Visible;
+            _start = DateTime.UtcNow;
+            if (!_running) { _running = true; CompositionTarget.Rendering += Step; }
+        }
+
+        void Step(object? sender, EventArgs e)
+        {
+            var t = Math.Min(1, (DateTime.UtcNow - _start).TotalMilliseconds / Time.TotalMilliseconds);
+            var k = 1 - Math.Pow(1 - t, 3);   // ease out
+            _col.Width = new GridLength(Math.Max(0, _from + (_to - _from) * k));
+            _panel.Angle = _fromAngle + (_toAngle - _fromAngle) * k;
+            if (t < 1) return;
+            CompositionTarget.Rendering -= Step;
+            _running = false;
+            if (_getFolded()) _panel.Visibility = Visibility.Hidden;
+        }
+    }
+
     internal FrameworkElement MePanel => (FrameworkElement)Skin.Parent;
     internal SkinViewer MeSkin => Skin;
 
@@ -280,7 +379,7 @@ public partial class MainWindow : FluentWindow
             if (e.OriginalSource != Tabs || Tabs.SelectedItem is not TabItem { Content: FrameworkElement content }) return;
             Enter(content, 10);
         };
-        foreach (var overlay in new FrameworkElement[] { HelpOverlay, SettingsOverlay, FriendOverlay, VersionOverlay, HistoryOverlay, NewPackOverlay, ShareOverlay })
+        foreach (var overlay in new FrameworkElement[] { HelpOverlay, SettingsOverlay, FriendOverlay, VersionOverlay, HistoryOverlay, NewPackOverlay, ShareOverlay, ProfileOverlay, MyProfileOverlay })
             overlay.IsVisibleChanged += (s, e) =>
             {
                 if (e.NewValue is not true) return;
@@ -300,6 +399,16 @@ public partial class MainWindow : FluentWindow
     void HistoryClose_Click(object sender, RoutedEventArgs e) => HistoryOverlay.Visibility = Visibility.Collapsed;
     void NewPackClose_Click(object sender, RoutedEventArgs e) => NewPackOverlay.Visibility = Visibility.Collapsed;
     void ShareClose_Click(object sender, RoutedEventArgs e) => ShareOverlay.Visibility = Visibility.Collapsed;
+    void ProfileClose_Click(object sender, RoutedEventArgs e) => ProfileOverlay.Visibility = Visibility.Collapsed;
+    void MyProfileClose_Click(object sender, RoutedEventArgs e) => MyProfileOverlay.Visibility = Visibility.Collapsed;
+
+    void BadgeDraft_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        // The binding updates on each key, so the draft is current.
+        _vm.GiveCustomBadgeCommand.Execute(null);
+        e.Handled = true;
+    }
 
     void NewPackName_KeyDown(object sender, KeyEventArgs e)
     {

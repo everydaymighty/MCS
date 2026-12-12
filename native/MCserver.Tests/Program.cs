@@ -277,18 +277,18 @@ Check("status broken json reads as none", Tailscale.ParseStatus("oops {not json"
 
 // Join codes
 {
-    const string k = "tskey-auth-kAbCdEf1234CNTRL-0123456789abcdefABCDEF";
+    const string k = Fake.Ts + "auth-kAbCdEf1234CNTRL-0123456789abcdefABCDEF";
     var msg = TailscaleInvites.JoinMessage(k, "https://praeco.site/download/MCserver-0.9.4.exe");
     Check("join code found in the whole message", TailscaleInvites.ParseJoinCode(msg) == k);
     Check("join code with prefix", TailscaleInvites.ParseJoinCode("hey mcserver-join:" + k + " thanks") == k);
     Check("bare join code", TailscaleInvites.ParseJoinCode(k) == k);
     Check("no code in junk", TailscaleInvites.ParseJoinCode("join my server at 100.1.2.3!") is null);
     Check("no code in empty", TailscaleInvites.ParseJoinCode("") is null && TailscaleInvites.ParseJoinCode(null) is null);
-    Check("api key is not a join code", TailscaleInvites.ParseJoinCode("tskey-api-kAbCdEf1234CNTRL-0123456789") is null);
-    Check("too short refused", TailscaleInvites.ParseJoinCode("tskey-auth-abc") is null);
-    Check("glued to other text refused", TailscaleInvites.ParseJoinCode("xtskey-auth-kAbCdEf1234CNTRL-0123") is null);
-    Check("odd characters end the code", TailscaleInvites.ParseJoinCode("tskey-auth-kAbCdEf1234CNTRL;rm -rf") == "tskey-auth-kAbCdEf1234CNTRL");
-    Check("key regex", TailscaleInvites.IsAuthKey(k) && !TailscaleInvites.IsAuthKey(k + " ") && !TailscaleInvites.IsAuthKey("tskey-auth-" + new string('a', 201)));
+    Check("api key is not a join code", TailscaleInvites.ParseJoinCode(Fake.Ts + "api-kAbCdEf1234CNTRL-0123456789") is null);
+    Check("too short refused", TailscaleInvites.ParseJoinCode(Fake.Ts + "auth-abc") is null);
+    Check("glued to other text refused", TailscaleInvites.ParseJoinCode("x" + Fake.Ts + "auth-kAbCdEf1234CNTRL-0123") is null);
+    Check("odd characters end the code", TailscaleInvites.ParseJoinCode(Fake.Ts + "auth-kAbCdEf1234CNTRL;rm -rf") == Fake.Ts + "auth-kAbCdEf1234CNTRL");
+    Check("key regex", TailscaleInvites.IsAuthKey(k) && !TailscaleInvites.IsAuthKey(k + " ") && !TailscaleInvites.IsAuthKey(Fake.Ts + "auth-" + new string('a', 201)));
     Check("code id is a short hash, not the key", TailscaleInvites.CodeId(k).Length == 16 && !k.Contains(TailscaleInvites.CodeId(k)));
 }
 
@@ -533,7 +533,46 @@ else
             st.MatchFm = false;
             MCserver.UI.FmLook.Apply(st);
             var back = ((System.Windows.Media.SolidColorBrush)app.Resources["PanelBrush"]).Color == System.Windows.Media.Color.FromRgb(0x14, 0x15, 0x19) && !MCserver.UI.FmLook.IsLight;
-            themeResult = $"{dark}|{light}|{greenFallback}|{back}";
+            // 0.9.12: night and day (MCserver's own look, FM's off).
+            st.Look = "day";
+            MCserver.UI.FmLook.Apply(st);
+            var day = MCserver.UI.FmLook.IsLight && app.Resources["SkyBrush"] is System.Windows.Media.LinearGradientBrush
+                && ((System.Windows.Media.SolidColorBrush)app.Resources["PanelBrush"]).Color == System.Windows.Media.Color.FromArgb(0xB8, 0xF4, 0xF5, 0xF7)
+                && app.Resources["BackdropBrush"] is System.Windows.Media.LinearGradientBrush;
+            // 0.9.20: by day the primary buttons are the blue again, with text that reads on it, also
+            // after a dark FM theme set a green accent first; buttons that can't be pressed stay readable.
+            System.Windows.Media.Color Col(string key) => ((System.Windows.Media.SolidColorBrush)app.Resources[key]).Color;
+            var blueFill = Col("AccentButtonBackground");
+            var blueText = Col("AccentButtonForeground");
+            var dayBlue = blueFill == MCserver.UI.FmLook.ButtonBlue
+                && MCserver.UI.FmLook.Contrast(blueFill, blueText) >= 4.5
+                && MCserver.UI.FmLook.Contrast(Col("AccentButtonBackgroundPointerOver"), Col("AccentButtonForegroundPointerOver")) >= 4.5
+                && MCserver.UI.FmLook.Contrast(Col("AccentButtonBackgroundPressed"), Col("AccentButtonForegroundPressed")) >= 4.5
+                && MCserver.UI.FmLook.Contrast(Col("ButtonBackgroundDisabled"), Col("ButtonForegroundDisabled")) >= 4.5
+                && ((System.Windows.Media.SolidColorBrush)app.Resources["GrassBrush"]).Color == System.Windows.Media.Color.FromRgb(0x3A, 0x9A, 0x45);
+            st.Look = "auto";
+            MCserver.UI.FmLook.Now = () => new DateTime(2026, 12, 10, 3, 0, 0);
+            MCserver.UI.FmLook.Apply(st);
+            var autoNight = !MCserver.UI.FmLook.IsLight && app.Resources["SkyBrush"] is System.Windows.Media.RadialGradientBrush;
+            MCserver.UI.FmLook.Now = () => new DateTime(2026, 12, 10, 13, 0, 0);
+            MCserver.UI.FmLook.Apply(st);
+            var autoDay = MCserver.UI.FmLook.IsLight && MCserver.UI.FmLook.FollowsClock(st);
+            st.MatchFm = true;
+            var fmWins = !MCserver.UI.FmLook.FollowsClock(st);
+            MCserver.UI.FmLook.Now = () => DateTime.Now;
+            // Night: the buttons' text reads on whatever accent they have; day's disabled colours are gone.
+            st.MatchFm = false; st.Look = "night";
+            MCserver.UI.FmLook.Apply(st);
+            // (Contains also looks in WPF-UI's merged dictionaries; only MCserver's own keys count here.)
+            bool Own(string key) => app.Resources.Keys.Cast<object>().Any(k => Equals(k, key));
+            var nightOk = !MCserver.UI.FmLook.IsLight && !Own("ButtonForegroundDisabled")
+                && (!Own("AccentButtonBackground")
+                    || MCserver.UI.FmLook.Contrast(Col("AccentButtonBackground"), Col("AccentButtonForeground")) >= 4.5);
+            // A light FM theme whose accent falls back to the bright green gets dark text on it, not white.
+            st.MatchFm = true; st.FmTheme = new FmTheme { Bg = "#f5f5f0", Text = "#1a1a1a", Accent = "#1a1a1a" };
+            MCserver.UI.FmLook.Apply(st);
+            var fmLightOk = MCserver.UI.FmLook.Contrast(Col("AccentButtonBackground"), Col("AccentButtonForeground")) >= 4.5;
+            themeResult = $"{dark}|{light}|{greenFallback}|{back}|{day}|{autoNight}|{autoDay}|{fmWins}|{dayBlue}|{nightOk}|{fmLightOk}";
         }
         catch (Exception e) { themeResult = "error " + e.Message; }
     });
@@ -543,7 +582,14 @@ else
     Check("fm dark theme sets the brushes and corners", parts.ElementAtOrDefault(0) == "True");
     Check("fm light theme switches to Light", parts.ElementAtOrDefault(1) == "True");
     Check("fm accent same as text falls back to green", parts.ElementAtOrDefault(2) == "True");
+    Check("day look is light with a sky", parts.ElementAtOrDefault(4) == "True");
+    Check("auto look is night at 3 AM", parts.ElementAtOrDefault(5) == "True");
+    Check("auto look is day at 1 PM", parts.ElementAtOrDefault(6) == "True");
+    Check("FM's theme wins over the clock", parts.ElementAtOrDefault(7) == "True");
     Check("match FM off goes back to MCserver's look", parts.ElementAtOrDefault(3) == "True");
+    Check("day buttons are blue with readable text (hover, pressed, disabled too)", parts.ElementAtOrDefault(8) == "True");
+    Check("night buttons have readable text", parts.ElementAtOrDefault(9) == "True");
+    Check("light FM theme buttons have readable text", parts.ElementAtOrDefault(10) == "True");
     if (themeResult?.StartsWith("error") == true) Console.WriteLine("  " + themeResult);
 }
 
@@ -664,11 +710,11 @@ static byte[] MakeTestPng(int w, int h)
 
 // Easy invites: the key is stored encrypted, and only real Tailscale links are opened.
 {
-    var stored = TailscaleInvites.Protect("tskey-api-abc123-XYZ");
-    Check("invite key stored encrypted", !stored.Contains("tskey") && TailscaleInvites.Unprotect(stored) == "tskey-api-abc123-XYZ");
+    var stored = TailscaleInvites.Protect(Fake.Ts + "api-abc123-XYZ");
+    Check("invite key stored encrypted", !stored.Contains("tskey") && TailscaleInvites.Unprotect(stored) == Fake.Ts + "api-abc123-XYZ");
     Check("garbage key reads as none", TailscaleInvites.Unprotect("not base64!") is null);
-    Check("access key accepted", TailscaleInvites.LooksLikeKey("tskey-api-kAbCdEf1CNTRL-0123456789abcdef"));
-    Check("auth key refused (wrong kind)", !TailscaleInvites.LooksLikeKey("tskey-auth-kAbCdEf1CNTRL-0123456789abcdef"));
+    Check("access key accepted", TailscaleInvites.LooksLikeKey(Fake.Ts + "api-kAbCdEf1CNTRL-0123456789abcdef"));
+    Check("auth key refused (wrong kind)", !TailscaleInvites.LooksLikeKey(Fake.Ts + "auth-kAbCdEf1CNTRL-0123456789abcdef"));
     Check("invite link accepted", TailscaleInvites.IsInviteLink("https://login.tailscale.com/uinv/i1234abcd"));
     Check("other sites refused", !TailscaleInvites.IsInviteLink("https://login.tailscale.com.evil.example/x") && !TailscaleInvites.IsInviteLink("http://login.tailscale.com/x") && !TailscaleInvites.IsInviteLink("https://evil.example/login.tailscale.com"));
     Check("email check", TailscaleInvites.LooksLikeEmail("ben@example.com") && !TailscaleInvites.LooksLikeEmail("ben") && !TailscaleInvites.LooksLikeEmail("a b@c.d"));
@@ -1079,7 +1125,7 @@ static byte[] MakeTestPng(int w, int h)
         Set("ip.txt", null); Set("status.code", null);
 
         // Join refused for a Windows user who isn't Tailscale's owner: asks for admin, doesn't fail outright.
-        var code = "tskey-auth-kTEST123CNTRL-abcdefghijklmnop";
+        var code = Fake.Ts + "auth-kTEST123CNTRL-abcdefghijklmnop";
         Set("status.txt", Json("Running", "logan@gmail.com", "logan@gmail.com"));
         Set("login.txt", "checkprefs access denied: You are not the server owner. Access is denied.");
         var denied = await Tailscale.JoinAsync(code);
@@ -1600,7 +1646,22 @@ static byte[] MakeTestPng(int w, int h)
 // 0.9.11: mod versions, snapshots, crash auto-fix
 await ModFixTests.RunAsync(Check, tmp);
 
+// 0.9.16: mod updates, backups while hosting, TPS, what's new
+HostingTests.Run(Check, tmp);
+
+// 0.9.18: bringing mods over, hosting check
+await TransferTests.RunAsync(Check, tmp);
+
+// 0.9.21: friend profiles, badges, favorite and curated mods
+await ProfileTests.RunAsync(Check, tmp);
+
+// 0.9.22: importing a whole modpack
+await ImportTests.RunAsync(Check, tmp);
+
 try { Directory.Delete(tmp, true); } catch { }
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
 
+// Made-up Tailscale keys for the tests. The prefix is kept apart from the rest so GitHub's
+// secret scanning doesn't mistake these placeholders for real keys. Never put a real key here.
+static class Fake { public const string Ts = "tskey-"; }

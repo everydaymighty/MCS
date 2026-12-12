@@ -3,12 +3,12 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
         xmlns:local="clr-namespace:MCserver.UI"
-        Title="MCserver" Width="1240" Height="800" MinWidth="1000" MinHeight="640"
+        Title="MCserver" Width="1360" Height="800" MinWidth="1140" MinHeight="640"
         WindowStartupLocation="CenterScreen"
         ExtendsContentIntoTitleBar="True"
         WindowBackdropType="Mica"
         WindowCornerPreference="Round"
-        Background="{DynamicResource WindowBrush}">
+        Background="{DynamicResource BackdropBrush}">
 
     <Grid>
         <Grid.RowDefinitions>
@@ -34,6 +34,10 @@
                     <ui:Button Appearance="Transparent" Padding="8,4" Command="{Binding CheckUpdateCommand}" ToolTip="Check for updates">
                         <ui:SymbolIcon Symbol="ArrowSync24" FontSize="16" />
                     </ui:Button>
+                    <!-- 0.9.12: night, day, or follow the clock -->
+                    <ui:Button Appearance="Transparent" Padding="8,4" Command="{Binding CycleLookCommand}" ToolTip="{Binding LookTip}">
+                        <ui:SymbolIcon Symbol="{Binding LookIcon}" FontSize="16" />
+                    </ui:Button>
                     <ui:Button Appearance="Transparent" Padding="8,4" Click="Help_Click" ToolTip="How it works">
                         <ui:SymbolIcon Symbol="QuestionCircle24" FontSize="16" />
                     </ui:Button>
@@ -48,97 +52,67 @@
         </ui:TitleBar>
 
         <Grid Grid.Row="1" Margin="20,4,20,20">
+            <!-- hosting panel | packs | me + friends. 0.9.13: both side panels are turned in 3D (TiltPanel),
+                 and the gaps are handles: drag to resize, double-click to fold the panel in or out. -->
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="LeftCol" Width="270" MinWidth="0" MaxWidth="460" />
                 <ColumnDefinition Width="20" />
-                <ColumnDefinition Width="350" />
+                <ColumnDefinition Width="*" MinWidth="320" />
+                <ColumnDefinition Width="20" />
+                <ColumnDefinition x:Name="RightCol" Width="350" MinWidth="0" MaxWidth="520" />
             </Grid.ColumnDefinitions>
 
-            <!-- ============ Left: status + packs ============ -->
-            <Grid Grid.Column="0">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="16" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-
-                <!-- Hero card -->
-                <Border Grid.Row="0" CornerRadius="14" Padding="24,22" BorderThickness="1">
+            <!-- ============ Left: hosting (a tall panel, turned to mirror the right one) ============ -->
+            <local:TiltPanel x:Name="LeftTilt" Grid.Column="0" Hinge="Left">
+            <Grid>
+                <Border x:Name="HeroPanel" CornerRadius="14" Padding="20,22,20,20" BorderThickness="0">
                     <Border.Style>
                         <Style TargetType="Border">
                             <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
-                            <Setter Property="Background">
-                                <Setter.Value>
-                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                        <GradientStop Color="#22252D" Offset="0" />
-                                        <GradientStop Color="#1A1C22" Offset="1" />
-                                    </LinearGradientBrush>
-                                </Setter.Value>
-                            </Setter>
+                            <!-- 0.9.12: night and day brushes, set by FmLook -->
+                            <Setter Property="Background" Value="{DynamicResource HeroBrush}" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding Hero}" Value="Hosting">
-                                    <Setter Property="BorderBrush" Value="#3C6B37" />
-                                    <Setter Property="Background">
-                                        <Setter.Value>
-                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                <GradientStop Color="#24402A" Offset="0" />
-                                                <GradientStop Color="#1A231C" Offset="1" />
-                                            </LinearGradientBrush>
-                                        </Setter.Value>
-                                    </Setter>
+                                    <Setter Property="BorderBrush" Value="{DynamicResource HeroHostingLine}" />
+                                    <Setter Property="Background" Value="{DynamicResource HeroHostingBrush}" />
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding Hero}" Value="FriendHosting">
-                                    <Setter Property="BorderBrush" Value="#2E5A78" />
-                                    <Setter Property="Background">
-                                        <Setter.Value>
-                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                <GradientStop Color="#1F3546" Offset="0" />
-                                                <GradientStop Color="#181E25" Offset="1" />
-                                            </LinearGradientBrush>
-                                        </Setter.Value>
-                                    </Setter>
+                                    <Setter Property="BorderBrush" Value="{DynamicResource HeroFriendLine}" />
+                                    <Setter Property="Background" Value="{DynamicResource HeroFriendBrush}" />
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding Hero}" Value="NeedTailscale">
-                                    <Setter Property="BorderBrush" Value="#5E4E25" />
-                                    <Setter Property="Background">
-                                        <Setter.Value>
-                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                <GradientStop Color="#3A3220" Offset="0" />
-                                                <GradientStop Color="#1F1D18" Offset="1" />
-                                            </LinearGradientBrush>
-                                        </Setter.Value>
-                                    </Setter>
+                                    <Setter Property="BorderBrush" Value="{DynamicResource HeroWarnLine}" />
+                                    <Setter Property="Background" Value="{DynamicResource HeroWarnBrush}" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
                     <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
                         <StackPanel>
                             <TextBlock Text="{Binding HeroTitle}" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding HeroSub}" Margin="0,6,0,0" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" FontSize="14" />
-                            <StackPanel Orientation="Horizontal" Margin="0,16,0,0" Visibility="{Binding ShowAddress, Converter={StaticResource BoolVis}}">
-                                <Border CornerRadius="{DynamicResource SmallCorner}" Background="#66000000" Padding="12,7" BorderBrush="#33FFFFFF" BorderThickness="1">
-                                    <TextBlock Text="{Binding Address}" FontFamily="{StaticResource Mono}" FontSize="16" VerticalAlignment="Center" />
+                            <WrapPanel Orientation="Horizontal" Margin="0,16,0,0" Visibility="{Binding ShowAddress, Converter={StaticResource BoolVis}}">
+                                <Border CornerRadius="{DynamicResource SmallCorner}" Background="{DynamicResource TileBrush}" Padding="12,7" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Margin="0,0,8,8">
+                                    <TextBlock Text="{Binding Address}" FontFamily="{StaticResource Mono}" FontSize="15" VerticalAlignment="Center" TextWrapping="Wrap" />
                                 </Border>
-                                <ui:Button Margin="8,0,0,0" Command="{Binding CopyAddressCommand}" Padding="12,8">
+                                <ui:Button Margin="0,0,0,8" Command="{Binding CopyAddressCommand}" Padding="12,8">
                                     <StackPanel Orientation="Horizontal">
                                         <ui:SymbolIcon Symbol="Copy24" FontSize="16" />
                                         <TextBlock Text="Copy" Margin="6,0,0,0" />
                                     </StackPanel>
                                 </ui:Button>
-                            </StackPanel>
-                            <TextBlock Text="{Binding PlayersLine}" Margin="0,12,0,0" Foreground="#BFE6B8"
+                            </WrapPanel>
+                            <TextBlock Text="{Binding PlayersLine}" Margin="0,12,0,0" Foreground="{DynamicResource GrassBrush}"
                                        Visibility="{Binding PlayersLine, Converter={StaticResource EmptyCollapsed}}" />
                         </StackPanel>
 
                         <!-- Actions per state -->
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="20,0,0,0">
-                            <ui:Button Appearance="Primary" Padding="18,10" Command="{Binding GetTailscaleCommand}"
+                        <StackPanel Grid.Row="1" Margin="0,22,0,0">
+                            <ui:Button Appearance="Primary" Padding="18,10" HorizontalAlignment="Stretch" Command="{Binding GetTailscaleCommand}"
                                        Visibility="{Binding Hero, Converter={StaticResource EqVis}, ConverterParameter=NeedTailscale}">
                                 <StackPanel Orientation="Horizontal">
                                     <ui:SymbolIcon Symbol="PlugConnected24" FontSize="18" />
@@ -146,7 +120,7 @@
                                 </StackPanel>
                             </ui:Button>
 
-                            <StackPanel Visibility="{Binding Hero, Converter={StaticResource EqVis}, ConverterParameter=Idle}" MinWidth="240">
+                            <StackPanel Visibility="{Binding Hero, Converter={StaticResource EqVis}, ConverterParameter=Idle}">
                                 <ComboBox ItemsSource="{Binding Packs}" SelectedItem="{Binding SelectedPack}" DisplayMemberPath="Title"
                                           Visibility="{Binding HasPacks, Converter={StaticResource BoolVis}}" Margin="0,0,0,8" />
                                 <ui:Button Appearance="Primary" Padding="18,10" HorizontalAlignment="Stretch" Click="FindPack_Click"
@@ -166,7 +140,7 @@
                                 </ui:Button>
                             </StackPanel>
 
-                            <ui:Button Appearance="Danger" Padding="18,10" Command="{Binding StopHostingCommand}"
+                            <ui:Button Appearance="Danger" Padding="18,10" HorizontalAlignment="Stretch" Command="{Binding StopHostingCommand}"
                                        IsEnabled="{Binding Busy, Converter={StaticResource Not}}"
                                        Visibility="{Binding Hero, Converter={StaticResource EqVis}, ConverterParameter=Hosting}">
                                 <StackPanel Orientation="Horizontal">
@@ -198,9 +172,22 @@
                         </StackPanel>
                     </Grid>
                 </Border>
+            </Grid>
+            </local:TiltPanel>
+
+            <!-- 0.9.13: fold handles (drag to resize, double-click to fold in and out) -->
+            <GridSplitter x:Name="LeftHandle" Grid.Column="1" Style="{StaticResource FoldHandle}" />
+            <GridSplitter x:Name="RightHandle" Grid.Column="3" Style="{StaticResource FoldHandle}" />
+
+            <!-- ============ Middle: packs ============ -->
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
                 <!-- Tabs: packs / launchers / server log -->
-                <TabControl Grid.Row="2" x:Name="Tabs" Background="Transparent">
+                <TabControl Grid.Row="0" x:Name="Tabs" Background="Transparent">
                     <TabItem>
                         <TabItem.Header>
                             <StackPanel Orientation="Horizontal">
@@ -231,6 +218,8 @@
                                     </StackPanel>
                                     <ui:Button.ContextMenu>
                                         <ContextMenu>
+                                            <MenuItem Header="Any modpack file: .mrpack, CurseForge modpack or server pack" FontWeight="SemiBold" Command="{Binding ImportPackFileCommand}" />
+                                            <Separator />
                                             <MenuItem Header="Modrinth pack (.mrpack)" Command="{Binding InstallMrpackCommand}" />
                                             <MenuItem Header="Server pack (.zip), e.g. from CurseForge" Command="{Binding ImportServerPackCommand}" />
                                         </ContextMenu>
@@ -500,6 +489,250 @@
                                            Visibility="{Binding ModsLoaderNote, Converter={StaticResource EmptyCollapsed}}" />
                                 <TextBlock Text="{Binding ModsLastChange}" Foreground="{DynamicResource GrassBrush}" FontSize="12" Margin="2,2,0,0" TextWrapping="Wrap"
                                            Visibility="{Binding ModsLastChange, Converter={StaticResource EmptyCollapsed}}" />
+                                <!-- 0.9.16: newer versions on Modrinth that fit the pack, one click to update (Undo puts them back) -->
+                                <Border Margin="0,8,0,0" Padding="12,10" CornerRadius="{DynamicResource CardCorner}" Background="{DynamicResource CardBrush}"
+                                        Visibility="{Binding HasPacks, Converter={StaticResource BoolVis}}">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="30" Height="30" CornerRadius="9" Background="{DynamicResource TileBrush}" VerticalAlignment="Center" Margin="0,0,10,0">
+                                                <ui:SymbolIcon Symbol="ArrowSync24" FontSize="15" Foreground="{DynamicResource GrassBrush}" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock Text="Mod updates" FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding ModUpdatesLine}" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                                <ui:ProgressRing IsIndeterminate="True" Width="16" Height="16" Margin="0,0,8,0"
+                                                                 Visibility="{Binding CheckingModUpdates, Converter={StaticResource BoolVis}}" />
+                                                <ui:Button Appearance="Transparent" Padding="8,5" Margin="0,0,4,0" Command="{Binding ToggleModUpdatesCommand}"
+                                                           Visibility="{Binding HasModUpdates, Converter={StaticResource BoolVis}}" ToolTip="Show or hide the list">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="Details" FontSize="12" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+                                                        <ui:SymbolIcon Symbol="ChevronDown16" FontSize="11" Margin="4,1,0,0" Foreground="{DynamicResource MutedBrush}" />
+                                                    </StackPanel>
+                                                </ui:Button>
+                                                <ui:Button Padding="10,5" Margin="0,0,6,0" Command="{Binding CheckModUpdatesCommand}"
+                                                           IsEnabled="{Binding CheckingModUpdates, Converter={StaticResource Not}}" ToolTip="Look on Modrinth again">
+                                                    <ui:SymbolIcon Symbol="ArrowClockwise24" FontSize="14" />
+                                                </ui:Button>
+                                                <ui:Button Appearance="Primary" Padding="12,5" Command="{Binding UpdateAllModsCommand}"
+                                                           IsEnabled="{Binding UpdatingMods, Converter={StaticResource Not}}"
+                                                           Visibility="{Binding CanUpdateAll, Converter={StaticResource BoolVis}}">
+                                                    <TextBlock>
+                                                        <Run Text="Update all (" /><Run Text="{Binding ModUpdateCount, Mode=OneWay}" /><Run Text=")" />
+                                                    </TextBlock>
+                                                </ui:Button>
+                                            </StackPanel>
+                                        </Grid>
+                                        <ScrollViewer MaxHeight="190" Margin="40,8,0,0" VerticalScrollBarVisibility="Auto"
+                                                      Visibility="{Binding ModUpdatesOpen, Converter={StaticResource BoolVis}}">
+                                            <ItemsControl ItemsSource="{Binding ModUpdates}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type local:ModUpdateVm}">
+                                                        <Grid Margin="0,3">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <StackPanel x:Name="Text">
+                                                                <TextBlock TextTrimming="CharacterEllipsis">
+                                                                    <Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" />
+                                                                    <Run Text="  " /><Run Text="{Binding Versions, Mode=OneWay}" Foreground="{DynamicResource MutedBrush}" FontSize="12" />
+                                                                </TextBlock>
+                                                                <TextBlock Text="{Binding Note}" Foreground="{DynamicResource FaintBrush}" FontSize="11" TextWrapping="Wrap"
+                                                                           Visibility="{Binding HasNote, Converter={StaticResource BoolVis}}" />
+                                                            </StackPanel>
+                                                            <ui:Button Grid.Column="1" Content="Update" Padding="10,3" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0"
+                                                                       Visibility="{Binding CanUpdate, Converter={StaticResource BoolVis}}"
+                                                                       IsEnabled="{Binding Busy, Converter={StaticResource Not}}"
+                                                                       Command="{Binding DataContext.UpdateOneModCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
+                                                            <Border Grid.Column="1" Style="{StaticResource Chip}" Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                                    Visibility="{Binding HeldBack, Converter={StaticResource BoolVis}}">
+                                                                <TextBlock Text="Held back" FontSize="11" Foreground="{DynamicResource MutedBrush}" />
+                                                            </Border>
+                                                        </Grid>
+                                                        <DataTemplate.Triggers>
+                                                            <DataTrigger Binding="{Binding HeldBack}" Value="True">
+                                                                <Setter TargetName="Text" Property="Opacity" Value="0.6" />
+                                                            </DataTrigger>
+                                                        </DataTemplate.Triggers>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </StackPanel>
+                                </Border>
+                                <!-- 0.9.18: bring mods from another pack or a launcher's modpack, checked against this pack; and the hosting check -->
+                                <Border Margin="0,8,0,0" Padding="12,10" CornerRadius="{DynamicResource CardCorner}" Background="{DynamicResource CardBrush}"
+                                        Visibility="{Binding HasPacks, Converter={StaticResource BoolVis}}">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="30" Height="30" CornerRadius="9" Background="{DynamicResource TileBrush}" VerticalAlignment="Center" Margin="0,0,10,0">
+                                                <ui:SymbolIcon Symbol="ArrowImport24" FontSize="15" Foreground="{DynamicResource GrassBrush}" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock Text="Bring mods from another pack" FontWeight="SemiBold" />
+                                                <TextBlock Text="From your other packs or your launchers' modpacks (Prism, CurseForge…). Each mod is checked first." Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                                <ui:Button Padding="10,5" Margin="0,0,6,0" Command="{Binding CheckHostingCommand}" ToolTip="Does the pack have everything its mods need to host?">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <ui:SymbolIcon Symbol="CheckmarkCircle24" FontSize="14" />
+                                                        <TextBlock Text="Ready to host?" Margin="6,0,0,0" />
+                                                    </StackPanel>
+                                                </ui:Button>
+                                                <ui:Button Appearance="Primary" Padding="12,5" Command="{Binding ToggleTransferCommand}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="Bring mods" />
+                                                        <ui:SymbolIcon Symbol="ChevronDown16" FontSize="11" Margin="6,1,0,0" />
+                                                    </StackPanel>
+                                                </ui:Button>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <!-- Hosting check result -->
+                                        <StackPanel Margin="40,8,0,0" Visibility="{Binding HostingLine, Converter={StaticResource EmptyCollapsed}}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding HostingLine}" TextWrapping="Wrap" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
+                                                <ui:Button Grid.Column="1" Appearance="Primary" Content="Fix it" Padding="12,4" Margin="8,0,0,0" Command="{Binding FixHostingCommand}"
+                                                           Visibility="{Binding HasHostingIssues, Converter={StaticResource BoolVis}}" />
+                                            </Grid>
+                                            <ItemsControl ItemsSource="{Binding HostingIssues}" Margin="0,4,0,0">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type local:HostingIssueVm}">
+                                                        <StackPanel Orientation="Horizontal" Margin="0,2">
+                                                            <Ellipse Width="7" Height="7" Fill="#E0A040" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                            <TextBlock Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" />
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+
+                                        <!-- The transfer panel -->
+                                        <StackPanel Margin="40,10,0,0" Visibility="{Binding TransferOpen, Converter={StaticResource BoolVis}}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="From:" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,8,0" />
+                                                <ComboBox Grid.Column="1" ItemsSource="{Binding TransferSources}" SelectedItem="{Binding TransferSource}" DisplayMemberPath="Label" />
+                                                <ui:Button Grid.Column="2" Padding="10,6" Margin="8,0,0,0" Command="{Binding NewPackFromSourceCommand}"
+                                                           ToolTip="Make a new MCserver pack from this modpack: same Minecraft and loader, every mod that works, and its settings">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <ui:SymbolIcon Symbol="Add24" FontSize="14" />
+                                                        <TextBlock Text="New pack from it" Margin="6,0,0,0" />
+                                                    </StackPanel>
+                                                </ui:Button>
+                                            </Grid>
+                                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                                <ui:ProgressRing IsIndeterminate="True" Width="14" Height="14" Margin="0,0,8,0"
+                                                                 Visibility="{Binding TransferLoading, Converter={StaticResource BoolVis}}" />
+                                                <TextBlock Text="{Binding TransferLine}" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <!-- 0.9.19: search the list (name, file name or mod id); ticks stay on mods the search hides -->
+                                            <ui:TextBox Margin="0,8,0,0" PlaceholderText="Search these mods" Text="{Binding TransferFilter, UpdateSourceTrigger=PropertyChanged}"
+                                                        Icon="{ui:SymbolIcon Search24}" ClearButtonEnabled="True"
+                                                        Visibility="{Binding HasTransferMods, Converter={StaticResource BoolVis}}" />
+                                            <TextBlock Text="{Binding TransferFilterLine}" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="2,4,0,0"
+                                                       Visibility="{Binding TransferFilterLine, Converter={StaticResource EmptyCollapsed}}" />
+                                            <TextBlock Text="No mods here match that. Try part of the name or the jar's file name." Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="2,6,0,0"
+                                                       Visibility="{Binding TransferNoMatch, Converter={StaticResource BoolVis}}" />
+                                            <!-- 0.9.19: a list that only draws the rows in view, so hundreds of mods with pictures stay quick -->
+                                            <ListBox ItemsSource="{Binding TransferMods}" MaxHeight="300" Margin="0,6,0,0" Background="Transparent" BorderThickness="0"
+                                                     VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
+                                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                                     Visibility="{Binding HasTransferMods, Converter={StaticResource BoolVis}}">
+                                                <ListBox.ItemContainerStyle>
+                                                    <Style TargetType="ListBoxItem">
+                                                        <Setter Property="Template">
+                                                            <Setter.Value>
+                                                                <ControlTemplate TargetType="ListBoxItem"><ContentPresenter /></ControlTemplate>
+                                                            </Setter.Value>
+                                                        </Setter>
+                                                    </Style>
+                                                </ListBox.ItemContainerStyle>
+                                                    <ListBox.ItemTemplate>
+                                                        <DataTemplate DataType="{x:Type local:TransferModVm}">
+                                                            <Grid Margin="0,3" x:Name="Row">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                    <ColumnDefinition Width="Auto" />
+                                                                    <ColumnDefinition Width="*" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <CheckBox IsChecked="{Binding Selected}" IsEnabled="{Binding CanCopy}" VerticalAlignment="Center" MinWidth="0" Margin="0,0,4,0" />
+                                                                <!-- The mod's own picture, or a plain tile until (or unless) it has one -->
+                                                                <Border Grid.Column="1" Width="30" Height="30" CornerRadius="6" Background="{DynamicResource TileBrush}" ClipToBounds="True"
+                                                                        VerticalAlignment="Center" Margin="0,0,10,0">
+                                                                    <Grid>
+                                                                        <ui:SymbolIcon Symbol="PuzzlePiece24" FontSize="14" Foreground="{DynamicResource FaintBrush}"
+                                                                                       Visibility="{Binding HasIcon, Converter={StaticResource NotBoolVis}}" />
+                                                                        <Image Source="{Binding Icon}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                                    </Grid>
+                                                                </Border>
+                                                                <Ellipse x:Name="Dot" Grid.Column="2" Width="8" Height="8" Fill="{DynamicResource GrassBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                                <StackPanel Grid.Column="3" VerticalAlignment="Center">
+                                                                    <TextBlock TextTrimming="CharacterEllipsis">
+                                                                        <Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" />
+                                                                        <Run Text="  " /><Run Text="{Binding Sub, Mode=OneWay}" Foreground="{DynamicResource FaintBrush}" FontSize="11" />
+                                                                    </TextBlock>
+                                                                    <TextBlock Text="{Binding Note}" Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap" />
+                                                                </StackPanel>
+                                                            </Grid>
+                                                            <DataTemplate.Triggers>
+                                                                <DataTrigger Binding="{Binding Tone}" Value="warn">
+                                                                    <Setter TargetName="Dot" Property="Fill" Value="#E0B341" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Tone}" Value="bad">
+                                                                    <Setter TargetName="Dot" Property="Fill" Value="#E06C6C" />
+                                                                    <Setter TargetName="Row" Property="Opacity" Value="0.65" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding Tone}" Value="done">
+                                                                    <Setter TargetName="Dot" Property="Fill" Value="#8A8F99" />
+                                                                    <Setter TargetName="Row" Property="Opacity" Value="0.55" />
+                                                                </DataTrigger>
+                                                            </DataTemplate.Triggers>
+                                                        </DataTemplate>
+                                                    </ListBox.ItemTemplate>
+                                            </ListBox>
+                                            <Grid Margin="0,8,0,0" Visibility="{Binding HasTransferMods, Converter={StaticResource BoolVis}}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <ui:Button Padding="10,5" Content="{Binding TickAllLabel}" Command="{Binding SelectAllFittingCommand}"
+                                                           ToolTip="With a search, only the mods it shows are ticked" />
+                                                <CheckBox Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" IsChecked="{Binding TransferConfig}"
+                                                          Content="Bring their settings too" ToolTip="Copies each mod's config files, never over the ones this pack already has" />
+                                                <ui:Button Grid.Column="2" Appearance="Primary" Padding="14,6" Command="{Binding CopyModsCommand}"
+                                                           IsEnabled="{Binding CanCopyMods}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <ui:SymbolIcon Symbol="ArrowImport24" FontSize="14" />
+                                                        <TextBlock Text="{Binding CopyLabel}" Margin="6,0,0,0" />
+                                                    </StackPanel>
+                                                </ui:Button>
+                                            </Grid>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
                                 <TextBlock Text="Get a pack on the Packs tab first. Then you can see and change every mod in it here."
                                            Foreground="{DynamicResource FaintBrush}" Margin="2,8,0,0" TextWrapping="Wrap"
                                            Visibility="{Binding HasPacks, Converter={StaticResource NotBoolVis}}" />
@@ -670,7 +903,11 @@
                                         </ListBox.ItemContainerStyle>
                                         <ListBox.ItemTemplate>
                                             <DataTemplate DataType="{x:Type local:ModItemVm}">
-                                                <Border x:Name="Row" CornerRadius="{DynamicResource SmallCorner}" Padding="8,6" Background="Transparent" ToolTip="{Binding Description}">
+                                                <Border x:Name="Row" CornerRadius="{DynamicResource SmallCorner}" Padding="8,6" Background="Transparent" Cursor="Hand">
+                                                    <!-- 0.9.13: click a mod to see what it is, open its page or find its file -->
+                                                    <Border.InputBindings>
+                                                        <MouseBinding Gesture="LeftClick" Command="{Binding DataContext.ToggleModDetailsCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
+                                                    </Border.InputBindings>
                                                     <StackPanel>
                                                     <Grid>
                                                         <Grid.ColumnDefinitions>
@@ -701,6 +938,29 @@
                                                             <ui:SymbolIcon Symbol="Delete24" FontSize="15" />
                                                         </ui:Button>
                                                     </Grid>
+                                                    <!-- 0.9.13: details, opened in place by clicking the mod -->
+                                                    <Border Background="{DynamicResource TileBrush}" CornerRadius="{DynamicResource SmallCorner}" Padding="10,8" Margin="42,8,0,2"
+                                                            Visibility="{Binding DetailsOpen, Converter={StaticResource BoolVis}}">
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding DetailsText}" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" FontSize="12" />
+                                                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                                                <ui:Button Padding="10,4" FontSize="12" Margin="0,0,6,0" Visibility="{Binding HasPage, Converter={StaticResource BoolVis}}"
+                                                                           Command="{Binding DataContext.OpenModItemPageCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                                    <StackPanel Orientation="Horizontal">
+                                                                        <ui:SymbolIcon Symbol="Open24" FontSize="13" />
+                                                                        <TextBlock Text="Open on Modrinth" Margin="5,0,0,0" />
+                                                                    </StackPanel>
+                                                                </ui:Button>
+                                                                <ui:Button Padding="10,4" FontSize="12"
+                                                                           Command="{Binding DataContext.ShowModFileCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                                    <StackPanel Orientation="Horizontal">
+                                                                        <ui:SymbolIcon Symbol="FolderOpen24" FontSize="13" />
+                                                                        <TextBlock Text="Show the file" Margin="5,0,0,0" />
+                                                                    </StackPanel>
+                                                                </ui:Button>
+                                                            </StackPanel>
+                                                        </StackPanel>
+                                                    </Border>
                                                     <!-- The Version menu, opened in place under the mod -->
                                                     <Border Background="{DynamicResource TileBrush}" CornerRadius="{DynamicResource SmallCorner}" Padding="10,8" Margin="42,8,0,2"
                                                             Visibility="{Binding VersionsOpen, Converter={StaticResource BoolVis}}">
@@ -772,14 +1032,24 @@
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Text="Play this pack:" VerticalAlignment="Center" Margin="0,0,10,0" FontWeight="SemiBold" />
                                         <ComboBox Grid.Column="1" ItemsSource="{Binding Packs}" SelectedItem="{Binding LauncherPack}" DisplayMemberPath="Title" MinWidth="220" />
-                                        <ui:Button Grid.Column="2" Appearance="Transparent" Padding="8,6" Margin="8,0,0,0" ToolTip="Look for launchers again"
-                                                   Command="{Binding RefreshLaunchersCommand}">
-                                            <ui:SymbolIcon Symbol="ArrowClockwise24" FontSize="16" />
-                                        </ui:Button>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="8,0,0,0">
+                                            <!-- 0.9.22: bring a whole modpack in from a file (.mrpack, CurseForge modpack, server pack) -->
+                                            <ui:Button Padding="12,6" ToolTip="Bring a whole modpack into MCserver from a file: a Modrinth .mrpack, a CurseForge modpack .zip or a server pack .zip"
+                                                       Command="{Binding ImportPackFileCommand}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <ui:SymbolIcon Symbol="ArrowImport24" FontSize="15" />
+                                                    <TextBlock Text="Import a pack" Margin="6,0,0,0" />
+                                                </StackPanel>
+                                            </ui:Button>
+                                            <ui:Button Appearance="Transparent" Padding="8,6" Margin="6,0,0,0" ToolTip="Look for launchers again"
+                                                       Command="{Binding RefreshLaunchersCommand}">
+                                                <ui:SymbolIcon Symbol="ArrowClockwise24" FontSize="16" />
+                                            </ui:Button>
+                                        </StackPanel>
                                     </Grid>
                                     <TextBlock Text="{Binding LauncherPackNote}" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"
                                                Visibility="{Binding LauncherPackNote, Converter={StaticResource EmptyCollapsed}}" />
-                                    <TextBlock Text="Set it up once below. When the pack updates, MCserver refreshes the mods in linked instances for you."
+                                    <TextBlock Text="Set it up once below. When the pack updates, MCserver refreshes the mods in linked instances for you. Make a pack turns a launcher's modpack (like All the Mods 10) into an MCserver pack, whole."
                                                Foreground="{DynamicResource FaintBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
                                 </StackPanel>
                             </Border>
@@ -838,6 +1108,15 @@
                                                                             <ui:SymbolIcon Symbol="Folder24" FontSize="15" />
                                                                         </ui:Button>
                                                                         <ui:Button Padding="10,5" Margin="4,0,0,0" IsEnabled="{Binding Busy, Converter={StaticResource Not}}"
+                                                                                   Visibility="{Binding CanMakePack, Converter={StaticResource BoolVis}}"
+                                                                                   ToolTip="Import this whole modpack into MCserver as a new pack: same Minecraft and loader, every mod that works, its settings, resource packs and shaders"
+                                                                                   Command="{Binding DataContext.MakePackFromInstanceCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                                            <StackPanel Orientation="Horizontal">
+                                                                                <ui:SymbolIcon Symbol="ArrowImport24" FontSize="13" />
+                                                                                <TextBlock Text="Make a pack" Margin="6,0,0,0" FontSize="12" />
+                                                                            </StackPanel>
+                                                                        </ui:Button>
+                                                                        <ui:Button Padding="10,5" Margin="4,0,0,0" IsEnabled="{Binding Busy, Converter={StaticResource Not}}"
                                                                                    ToolTip="Replace this instance's mods with the pack's (your old mods are kept as a backup)"
                                                                                    Command="{Binding DataContext.SyncInstanceCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
                                                                             <StackPanel Orientation="Horizontal">
@@ -863,7 +1142,7 @@
                         <TabItem.Header>
                             <StackPanel Orientation="Horizontal">
                                 <ui:SymbolIcon Symbol="WindowConsole20" FontSize="16" Margin="0,0,6,0" />
-                                <TextBlock Text="Server log" />
+                                <TextBlock Text="Console" />
                                 <Border Style="{StaticResource Chip}" Margin="8,0,0,0" Padding="6,0">
                                     <TextBlock Text="{Binding ServerPill}" FontSize="11" Foreground="{DynamicResource MutedBrush}" />
                                 </Border>
@@ -871,10 +1150,60 @@
                         </TabItem.Header>
                         <Grid Margin="0,12,0,0">
                             <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
-                            <Border Background="#0B0C0E" CornerRadius="{DynamicResource CardCorner}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Padding="4">
+                            <!-- 0.9.16: live RAM, CPU and TPS of the hosted server (last 2 minutes) -->
+                            <Grid Margin="0,0,0,10" Visibility="{Binding ServerRunning, Converter={StaticResource BoolVis}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Background="{DynamicResource CardBrush}" CornerRadius="{DynamicResource CardCorner}" Padding="12,8" ToolTip="Memory the server uses, and its limit (Settings → Server memory)">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="34" />
+                                        </Grid.RowDefinitions>
+                                        <DockPanel>
+                                            <TextBlock Text="RAM" FontSize="11" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Bottom" />
+                                            <TextBlock Text="{Binding RamText}" FontWeight="SemiBold" HorizontalAlignment="Right" FontFamily="{StaticResource Mono}" FontSize="12" />
+                                        </DockPanel>
+                                        <local:Spark Grid.Row="1" Margin="0,4,0,0" Values="{Binding RamPoints}" Maximum="{Binding RamMax}" Stroke="{DynamicResource GrassBrush}" />
+                                    </Grid>
+                                </Border>
+                                <Border Grid.Column="2" Background="{DynamicResource CardBrush}" CornerRadius="{DynamicResource CardCorner}" Padding="12,8" ToolTip="Share of the whole PC's processor">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="34" />
+                                        </Grid.RowDefinitions>
+                                        <DockPanel>
+                                            <TextBlock Text="CPU" FontSize="11" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Bottom" />
+                                            <TextBlock Text="{Binding CpuText}" FontWeight="SemiBold" HorizontalAlignment="Right" FontFamily="{StaticResource Mono}" FontSize="12" />
+                                        </DockPanel>
+                                        <local:Spark Grid.Row="1" Margin="0,4,0,0" Values="{Binding CpuPoints}" Maximum="100" Stroke="#4CC2FF" />
+                                    </Grid>
+                                </Border>
+                                <Border Grid.Column="4" Background="{DynamicResource CardBrush}" CornerRadius="{DynamicResource CardCorner}" Padding="12,8" ToolTip="{Binding TpsTip}">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="34" />
+                                        </Grid.RowDefinitions>
+                                        <DockPanel>
+                                            <TextBlock Text="TPS" FontSize="11" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Bottom" />
+                                            <TextBlock Text="{Binding TpsText}" FontWeight="SemiBold" HorizontalAlignment="Right" FontFamily="{StaticResource Mono}" FontSize="12" />
+                                        </DockPanel>
+                                        <local:Spark Grid.Row="1" Margin="0,4,0,0" Values="{Binding TpsPoints}" Maximum="20" Stroke="#F2C14E" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                            <Border Grid.Row="1" Background="#0B0C0E" CornerRadius="{DynamicResource CardCorner}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" Padding="4">
                                 <Grid>
                                     <TextBlock Text="The server log shows up here once you start hosting." Foreground="{DynamicResource FaintBrush}" Margin="12"
                                                Visibility="{Binding ServerRunning, Converter={StaticResource NotBoolVis}}" />
@@ -901,7 +1230,7 @@
                                     </ListBox>
                                 </Grid>
                             </Border>
-                            <Grid Grid.Row="1" Margin="0,8,0,0">
+                            <Grid Grid.Row="2" Margin="0,8,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -914,7 +1243,7 @@
                     </TabItem>
                 </TabControl>
 
-                <StackPanel Grid.Row="3">
+                <StackPanel Grid.Row="1">
                 <!-- 0.9.11: "Fixed it" note after an auto-fix or a version switch, with Undo -->
                 <Border Margin="0,12,0,0" Padding="14,12"
                         Visibility="{Binding FixNoteVisible, Converter={StaticResource BoolVis}}">
@@ -959,18 +1288,33 @@
                 </Border>
 
                 <!-- Progress strip -->
-                <Border Style="{StaticResource Card}" Margin="0,12,0,0"
+                <!-- 0.9.15: a soft card with an icon, like the rest of the window (no hard outline) -->
+                <Border Margin="0,12,0,0" Padding="14,12" CornerRadius="14" Background="{DynamicResource CardBrush}"
                         Visibility="{Binding ShowProgress, Converter={StaticResource BoolVis}}">
-                    <StackPanel>
-                        <TextBlock Text="{Binding ProgressText}" Margin="0,0,0,8" />
-                        <ProgressBar Height="4" Maximum="100" Value="{Binding ProgressValue}" IsIndeterminate="{Binding ProgressIndeterminate}" />
-                    </StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource TileBrush}" VerticalAlignment="Center">
+                            <ui:SymbolIcon Symbol="ArrowDownload24" FontSize="17" Foreground="{DynamicResource GrassBrush}" />
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding ProgressText}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <Border Height="6" CornerRadius="3" Margin="0,8,0,0" Background="{DynamicResource TileBrush}" ClipToBounds="True">
+                                <ProgressBar Height="6" Minimum="0" Maximum="100" Value="{Binding ProgressValue}" IsIndeterminate="{Binding ProgressIndeterminate}"
+                                             Background="Transparent" BorderThickness="0" Foreground="{DynamicResource GrassBrush}" />
+                            </Border>
+                        </StackPanel>
+                    </Grid>
                 </Border>
                 </StackPanel>
             </Grid>
 
             <!-- ============ Right: me + friends ============ -->
-            <Border Grid.Column="2" Background="{DynamicResource PanelBrush}" CornerRadius="14" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+            <!-- 0.9.13: turned in 3D, its window-side edge stays put -->
+            <local:TiltPanel x:Name="RightTilt" Grid.Column="4" Hinge="Right">
+            <Border x:Name="RightPanel" Background="{DynamicResource PanelBrush}" CornerRadius="14" BorderThickness="0">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -980,18 +1324,12 @@
 
                     <!-- Me -->
                     <Grid Grid.Row="0" Height="330">
-                        <Border CornerRadius="14,14,0,0">
-                            <Border.Background>
-                                <RadialGradientBrush GradientOrigin="0.5,0.75" Center="0.5,0.7" RadiusX="0.75" RadiusY="0.6">
-                                    <GradientStop Color="#2A3B2C" Offset="0" />
-                                    <GradientStop Color="#141519" Offset="1" />
-                                </RadialGradientBrush>
-                            </Border.Background>
-                        </Border>
+                        <!-- Night: a dark green glow. Day: sky over grass (SkyBrush, set by FmLook). -->
+                        <Border CornerRadius="14,14,0,0" Background="{DynamicResource SkyBrush}" />
                         <Ellipse Width="150" Height="22" VerticalAlignment="Bottom" Margin="0,0,0,66" Fill="#55000000">
                             <Ellipse.Effect><BlurEffect Radius="10" /></Ellipse.Effect>
                         </Ellipse>
-                        <local:SkinViewer x:Name="Skin" Margin="0,8,0,70" ToolTip="Drag to spin" />
+                        <local:SkinViewer x:Name="Skin" Margin="0,14,0,70" ToolTip="Drag to spin" />
                         <TextBlock Text="{Binding SkinHint}" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" TextAlignment="Center"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" Margin="30,0,30,60" MaxWidth="240"
                                    Visibility="{Binding SkinMissing, Converter={StaticResource BoolVis}}" />
@@ -1027,12 +1365,21 @@
                                         <TextBlock Text="{Binding MyStatus}" Foreground="{DynamicResource MutedBrush}" />
                                     </StackPanel>
                                 </StackPanel>
-                                <ui:Button Grid.Column="1" Appearance="Secondary" Padding="10,6" VerticalAlignment="Center" Command="{Binding EditNameCommand}" ToolTip="Set your Minecraft name">
-                                    <StackPanel Orientation="Horizontal">
-                                        <ui:SymbolIcon Symbol="Edit24" FontSize="14" />
-                                        <TextBlock Text="Name" Margin="5,0,0,0" />
-                                    </StackPanel>
-                                </ui:Button>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <!-- 0.9.21: what friends see when they press me -->
+                                    <ui:Button Appearance="Secondary" Padding="10,6" Margin="0,0,6,0" Command="{Binding OpenMyProfileCommand}" ToolTip="Your profile: badges, favorite and curated mods">
+                                        <StackPanel Orientation="Horizontal">
+                                            <ui:SymbolIcon Symbol="Person24" FontSize="14" />
+                                            <TextBlock Text="Profile" Margin="5,0,0,0" />
+                                        </StackPanel>
+                                    </ui:Button>
+                                    <ui:Button Appearance="Secondary" Padding="10,6" Command="{Binding EditNameCommand}" ToolTip="Set your Minecraft name">
+                                        <StackPanel Orientation="Horizontal">
+                                            <ui:SymbolIcon Symbol="Edit24" FontSize="14" />
+                                            <TextBlock Text="Name" Margin="5,0,0,0" />
+                                        </StackPanel>
+                                    </ui:Button>
+                                </StackPanel>
                             </Grid>
                             <Grid Visibility="{Binding EditingName, Converter={StaticResource BoolVis}}">
                                 <Grid.ColumnDefinitions>
@@ -1098,7 +1445,7 @@
                             </ItemsControl>
                         </Border>
                         <!-- Who's hosting -->
-                        <Border Margin="14,0,14,8" Padding="10,8" CornerRadius="{DynamicResource SmallCorner}" Background="#16241A" BorderBrush="#2C4A33" BorderThickness="1">
+                        <Border Margin="14,0,14,8" Padding="10,8" CornerRadius="{DynamicResource SmallCorner}" Background="{DynamicResource HostPillBrush}" BorderBrush="{DynamicResource HostPillLine}" BorderThickness="1">
                             <StackPanel Orientation="Horizontal">
                                 <Ellipse Width="10" Height="10" Margin="0,0,8,0" VerticalAlignment="Center">
                                     <Ellipse.Style>
@@ -1130,7 +1477,12 @@
                             <ItemsControl ItemsSource="{Binding Friends}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type local:FriendVm}">
-                                        <Border x:Name="Row" CornerRadius="{DynamicResource CardCorner}" Padding="8,8" Margin="0,0,0,2" Background="Transparent">
+                                        <Border x:Name="Row" CornerRadius="{DynamicResource CardCorner}" Padding="8,8" Margin="0,0,0,2" Background="Transparent"
+                                                Cursor="Hand" ToolTip="See their profile">
+                                            <!-- 0.9.21: press a friend to open their profile -->
+                                            <Border.InputBindings>
+                                                <MouseBinding Gesture="LeftClick" Command="{Binding DataContext.OpenFriendProfileCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" />
+                                            </Border.InputBindings>
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="Auto" />
@@ -1159,7 +1511,7 @@
                                                 <ui:Button Grid.Column="2" Appearance="Secondary" Padding="10,6" VerticalAlignment="Center" ToolTip="Pass the server to this friend"
                                                            Visibility="{Binding CanHandOff, Converter={StaticResource BoolVis}}"
                                                            IsEnabled="{Binding Busy, Converter={StaticResource Not}}"
-                                                           Command="{Binding DataContext.HandOffCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                           Command="{Binding DataContext.HandOffCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}">
                                                     <StackPanel Orientation="Horizontal">
                                                         <ui:SymbolIcon Symbol="ArrowSwap24" FontSize="14" />
                                                         <TextBlock Text="Hand off" Margin="5,0,0,0" />
@@ -1182,6 +1534,7 @@
                     </Grid>
                 </Grid>
             </Border>
+            </local:TiltPanel>
         </Grid>
 
         <!-- Help overlay -->
@@ -1212,6 +1565,51 @@
                     </ItemsControl>
                     <ui:Button Appearance="Primary" Content="Got it" HorizontalAlignment="Right" Padding="20,8" Click="HelpClose_Click" />
                 </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- 0.9.16: what's new, once after an update -->
+        <Grid x:Name="WhatsNewOverlay" Grid.RowSpan="2" Background="#B0000000" Visibility="Collapsed" MouseDown="Overlay_MouseDown">
+            <Border Style="{StaticResource Card}" Width="560" MaxHeight="600" Padding="28,24" VerticalAlignment="Center" HorizontalAlignment="Center" MouseDown="HelpCard_MouseDown">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <StackPanel Orientation="Horizontal">
+                        <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource TileBrush}" VerticalAlignment="Center" Margin="0,0,12,0">
+                            <ui:SymbolIcon Symbol="Checkmark24" FontSize="17" Foreground="{DynamicResource GrassBrush}" />
+                        </Border>
+                        <TextBlock x:Name="WhatsNewTitle" Text="What's new" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="1" Margin="0,14,0,0" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl x:Name="WhatsNewList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,0,0,12">
+                                        <TextBlock Text="{Binding Version, StringFormat='MCserver {0}'}" Style="{StaticResource SectionTitle}" Margin="0,0,0,6" />
+                                        <ItemsControl ItemsSource="{Binding Items}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Margin="0,0,0,6">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource GrassBrush}" VerticalAlignment="Top" Margin="2,7,10,0" />
+                                                        <TextBlock Grid.Column="1" Text="{Binding}" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                    <ui:Button Grid.Row="2" Appearance="Primary" Content="Got it" HorizontalAlignment="Right" Margin="0,16,0,0" Padding="20,8" Click="WhatsNewClose_Click" />
+                </Grid>
             </Border>
         </Grid>
 
@@ -1343,7 +1741,7 @@
 
                     <Grid Margin="0,24,0,0">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding Version, StringFormat=MCserver {0}}" Foreground="{DynamicResource FaintBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Version, StringFormat='MCserver {0}'}" Foreground="{DynamicResource FaintBrush}" VerticalAlignment="Center" />
                             <ui:Button Appearance="Transparent" Padding="8,4" Margin="6,0,0,0" Command="{Binding CheckUpdateCommand}">
                                 <TextBlock Text="Check for updates" FontSize="12" />
                             </ui:Button>
@@ -1433,6 +1831,338 @@
             </Border>
         </Grid>
 
+        <!-- 0.9.21: a friend's profile (press a friend on the right) -->
+        <Grid x:Name="ProfileOverlay" Grid.RowSpan="2" Background="#B0000000" Visibility="Collapsed" MouseDown="Overlay_MouseDown">
+            <Grid.Resources>
+                <DataTemplate x:Key="ProfileModRow" DataType="{x:Type local:ProfileModVm}">
+                    <Border x:Name="Row" CornerRadius="{DynamicResource SmallCorner}" Padding="6,5" Background="Transparent" Cursor="Hand"
+                            ToolTip="Open its page">
+                        <Border.InputBindings>
+                            <MouseBinding Gesture="LeftClick" Command="{Binding DataContext.OpenProfileModCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
+                        </Border.InputBindings>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Width="28" Height="28" CornerRadius="6" Background="{DynamicResource TileBrush}" Margin="0,0,10,0" ClipToBounds="True">
+                                <Image Source="{Binding Icon, TargetNullValue={x:Null}}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Sub}" Foreground="{DynamicResource FaintBrush}" FontSize="11" TextTrimming="CharacterEllipsis"
+                                           Visibility="{Binding HasSub, Converter={StaticResource BoolVis}}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <DataTemplate.Triggers>
+                        <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Row" Property="Background" Value="{DynamicResource CardHover}" />
+                        </Trigger>
+                        <DataTrigger Binding="{Binding HasPage}" Value="False">
+                            <Setter TargetName="Row" Property="Cursor" Value="Arrow" />
+                            <Setter TargetName="Row" Property="ToolTip" Value="{x:Null}" />
+                        </DataTrigger>
+                    </DataTemplate.Triggers>
+                </DataTemplate>
+                <DataTemplate x:Key="ProfilePackRow" DataType="{x:Type local:ProfilePackVm}">
+                    <Grid Margin="0,3">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="32" Height="32" CornerRadius="6" Background="{DynamicResource TileBrush}" Margin="0,0,10,0">
+                            <ui:SymbolIcon Symbol="Cube24" FontSize="16" Foreground="{DynamicResource GrassBrush}" />
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Line}" Foreground="{DynamicResource FaintBrush}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Grid>
+                </DataTemplate>
+                <DataTemplate x:Key="BadgeChip" DataType="{x:Type local:BadgeVm}">
+                    <Border CornerRadius="12" Background="{Binding Back}" Padding="10,4,6,4" Margin="0,0,6,6" ToolTip="{Binding Tip}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Icon}" Foreground="{Binding Fore}" Margin="0,0,5,0" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Label}" Foreground="{Binding Fore}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,4,0" />
+                            <ui:Button Appearance="Transparent" Padding="3" Margin="0" VerticalAlignment="Center" ToolTip="Take this badge off"
+                                       Visibility="{Binding Mine, Converter={StaticResource BoolVis}}"
+                                       Command="{Binding DataContext.TakeBadgeCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                <ui:SymbolIcon Symbol="Dismiss16" FontSize="10" Foreground="{Binding Fore}" />
+                            </ui:Button>
+                        </StackPanel>
+                    </Border>
+                </DataTemplate>
+            </Grid.Resources>
+            <Border Style="{StaticResource Card}" Width="680" Padding="26,22" Margin="0,30" VerticalAlignment="Center" HorizontalAlignment="Center" MouseDown="HelpCard_MouseDown">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <!-- Who -->
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="64" Height="64" CornerRadius="{DynamicResource SmallCorner}" ClipToBounds="True" Background="{DynamicResource TileBrush}" Margin="0,0,14,0">
+                            <Image Source="{Binding FriendHead}" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding ProfileName}" FontSize="24" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding ProfileSub}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
+                            <ui:Button Appearance="Secondary" Padding="9,7" Margin="0,0,6,0" ToolTip="Ask them for their newest profile"
+                                       IsEnabled="{Binding ProfileLoading, Converter={StaticResource Not}}" Command="{Binding RefreshProfileCommand}">
+                                <ui:SymbolIcon Symbol="ArrowClockwise24" FontSize="15" />
+                            </ui:Button>
+                            <ui:Button Padding="9,7" Click="ProfileClose_Click" ToolTip="Close">
+                                <ui:SymbolIcon Symbol="Dismiss24" FontSize="15" />
+                            </ui:Button>
+                        </StackPanel>
+                    </Grid>
+                    <ScrollViewer Grid.Row="1" MaxHeight="560" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
+                        <StackPanel>
+                            <TextBlock Text="{Binding ProfileStatus}" Foreground="{DynamicResource FaintBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,14" />
+
+                            <!-- Badges -->
+                            <Grid Margin="0,0,0,8">
+                                <TextBlock Text="Badges" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                                <ui:Button HorizontalAlignment="Right" Appearance="Secondary" Padding="10,5" Command="{Binding ToggleGiveBadgeCommand}"
+                                           ToolTip="Give them a badge, like Creator co">
+                                    <StackPanel Orientation="Horizontal">
+                                        <ui:SymbolIcon Symbol="Tag24" FontSize="14" />
+                                        <TextBlock Text="Give a badge" Margin="5,0,0,0" />
+                                    </StackPanel>
+                                </ui:Button>
+                            </Grid>
+                            <TextBlock Text="No badges yet. Give them one and it shows here and on their own profile."
+                                       Foreground="{DynamicResource FaintBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8"
+                                       Visibility="{Binding HasProfileBadges, Converter={StaticResource NotBoolVis}}" />
+                            <ItemsControl ItemsSource="{Binding ProfileBadges}" ItemTemplate="{StaticResource BadgeChip}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
+                            <Border Background="{DynamicResource TileBrush}" CornerRadius="{DynamicResource SmallCorner}" Padding="12,10" Margin="0,2,0,6"
+                                    Visibility="{Binding GivingBadge, Converter={StaticResource BoolVis}}">
+                                <StackPanel>
+                                    <TextBlock Text="Pick one, or make your own." Foreground="{DynamicResource MutedBrush}" FontSize="12" Margin="0,0,0,8" />
+                                    <ItemsControl ItemsSource="{Binding BadgePresets}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type local:BadgePresetVm}">
+                                                <Button Cursor="Hand" Margin="0,0,6,6" ToolTip="Give this badge"
+                                                        Command="{Binding DataContext.GivePresetBadgeCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                    <Button.Template>
+                                                        <ControlTemplate TargetType="Button">
+                                                            <Border x:Name="Chip" CornerRadius="12" Background="{Binding Back}" Padding="10,4">
+                                                                <StackPanel Orientation="Horizontal">
+                                                                    <TextBlock Text="{Binding Icon}" Foreground="{Binding Fore}" Margin="0,0,5,0" />
+                                                                    <TextBlock Text="{Binding Label}" Foreground="{Binding Fore}" FontWeight="SemiBold" />
+                                                                </StackPanel>
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter TargetName="Chip" Property="Opacity" Value="0.8" />
+                                                                </Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Button.Template>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Grid Margin="0,4,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ui:TextBox PlaceholderText="Your own badge, like Map maker" MaxLength="24"
+                                                    Text="{Binding BadgeDraft, UpdateSourceTrigger=PropertyChanged}" KeyDown="BadgeDraft_KeyDown" />
+                                        <ui:Button Grid.Column="1" Appearance="Primary" Content="Give" Padding="16,8" Margin="6,0,0,0" Command="{Binding GiveCustomBadgeCommand}" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Packs -->
+                            <TextBlock Text="Packs they made" Style="{StaticResource SectionTitle}" Margin="0,14,0,6" />
+                            <TextBlock Text="None that they made with New pack and share with you."
+                                       Foreground="{DynamicResource FaintBrush}" FontSize="12" TextWrapping="Wrap"
+                                       Visibility="{Binding HasMadePacks, Converter={StaticResource NotBoolVis}}" />
+                            <ItemsControl ItemsSource="{Binding ProfileMadePacks}" ItemTemplate="{StaticResource ProfilePackRow}" />
+                            <StackPanel Visibility="{Binding HasOtherPacks, Converter={StaticResource BoolVis}}">
+                                <TextBlock Text="Their other packs" Style="{StaticResource SectionTitle}" Margin="0,14,0,6" />
+                                <ItemsControl ItemsSource="{Binding ProfileOtherPacks}" ItemTemplate="{StaticResource ProfilePackRow}" />
+                            </StackPanel>
+
+                            <!-- Their picks -->
+                            <TextBlock Text="Favorite mods" Style="{StaticResource SectionTitle}" Margin="0,16,0,6" />
+                            <TextBlock Text="They haven't picked any yet. Anyone picks theirs from their own profile (Profile, under their name)."
+                                       Foreground="{DynamicResource FaintBrush}" FontSize="12" TextWrapping="Wrap"
+                                       Visibility="{Binding HasProfileFavorites, Converter={StaticResource NotBoolVis}}" />
+                            <ItemsControl ItemsSource="{Binding ProfileFavorites}" ItemTemplate="{StaticResource ProfileModRow}" />
+
+                            <TextBlock Text="Curated mods" Style="{StaticResource SectionTitle}" Margin="0,16,0,6" />
+                            <TextBlock Text="Mods they stand behind, like ones they made. None yet."
+                                       Foreground="{DynamicResource FaintBrush}" FontSize="12" TextWrapping="Wrap"
+                                       Visibility="{Binding HasProfileCurated, Converter={StaticResource NotBoolVis}}" />
+                            <ItemsControl ItemsSource="{Binding ProfileCurated}" ItemTemplate="{StaticResource ProfileModRow}" />
+
+                            <!-- All their mods -->
+                            <StackPanel Visibility="{Binding HasProfileMods, Converter={StaticResource BoolVis}}">
+                                <Grid Margin="0,16,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="220" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding ProfileModsHeader}" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                                    <ui:TextBox Grid.Column="1" PlaceholderText="Find a mod" Text="{Binding ProfileModsFilter, UpdateSourceTrigger=PropertyChanged}" />
+                                </Grid>
+                                <ItemsControl ItemsSource="{Binding ProfileMods}" ItemTemplate="{StaticResource ProfileModRow}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- 0.9.21: my own profile (what friends see when they press me), where I pick favorite and curated mods -->
+        <Grid x:Name="MyProfileOverlay" Grid.RowSpan="2" Background="#B0000000" Visibility="Collapsed" MouseDown="Overlay_MouseDown">
+            <Grid.Resources>
+                <DataTemplate x:Key="MyPickRow" DataType="{x:Type local:ProfileModVm}">
+                    <Grid Margin="0,2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="28" Height="28" CornerRadius="6" Background="{DynamicResource TileBrush}" Margin="0,0,10,0" ClipToBounds="True">
+                            <Image Source="{Binding Icon, TargetNullValue={x:Null}}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                        </Border>
+                        <TextBlock Grid.Column="1" Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <ui:Button Grid.Column="2" Appearance="Transparent" Padding="6,4" ToolTip="Take it off this list"
+                                   Command="{Binding DataContext.RemovePickCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                            <ui:SymbolIcon Symbol="Dismiss16" FontSize="12" />
+                        </ui:Button>
+                    </Grid>
+                </DataTemplate>
+                <DataTemplate x:Key="MyBadgeChip" DataType="{x:Type local:BadgeVm}">
+                    <Border CornerRadius="12" Background="{Binding Back}" Padding="10,4" Margin="0,0,6,6" ToolTip="{Binding Tip}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Icon}" Foreground="{Binding Fore}" Margin="0,0,5,0" />
+                            <TextBlock Text="{Binding Label}" Foreground="{Binding Fore}" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding Badge.From, StringFormat=' · from {0}'}" Foreground="{Binding Fore}" Opacity="0.75" FontSize="11" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                </DataTemplate>
+            </Grid.Resources>
+            <Border Style="{StaticResource Card}" Width="680" Padding="26,22" Margin="0,30" VerticalAlignment="Center" HorizontalAlignment="Center" MouseDown="HelpCard_MouseDown">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="64" Height="64" CornerRadius="{DynamicResource SmallCorner}" ClipToBounds="True" Background="{DynamicResource TileBrush}" Margin="0,0,14,0">
+                            <Image Source="{Binding ProfileHead}" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="Your profile" FontSize="24" FontWeight="SemiBold" />
+                            <TextBlock Text="Friends see this when they press you in their Friends list." Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <ui:Button Grid.Column="2" Padding="9,7" VerticalAlignment="Top" Click="MyProfileClose_Click" ToolTip="Close">
+                            <ui:SymbolIcon Symbol="Dismiss24" FontSize="15" />
+                        </ui:Button>
+                    </Grid>
+                    <ScrollViewer Grid.Row="1" MaxHeight="560" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
+                        <StackPanel>
+                            <TextBlock Text="Badges friends gave you" Style="{StaticResource SectionTitle}" Margin="0,4,0,8" />
+                            <TextBlock Text="None yet. Friends give badges from your profile on their side."
+                                       Foreground="{DynamicResource FaintBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8"
+                                       Visibility="{Binding HasMyBadges, Converter={StaticResource NotBoolVis}}" />
+                            <ItemsControl ItemsSource="{Binding MyBadges}" ItemTemplate="{StaticResource MyBadgeChip}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
+
+                            <TextBlock Text="Your favorite mods" Style="{StaticResource SectionTitle}" Margin="0,14,0,6" />
+                            <TextBlock Text="Tick Favorite on any mod below, or add one from Modrinth."
+                                       Foreground="{DynamicResource FaintBrush}" FontSize="12" TextWrapping="Wrap"
+                                       Visibility="{Binding HasMyFavorites, Converter={StaticResource NotBoolVis}}" />
+                            <ItemsControl ItemsSource="{Binding MyFavorites}" ItemTemplate="{StaticResource MyPickRow}" />
+
+                            <TextBlock Text="Your curated mods" Style="{StaticResource SectionTitle}" Margin="0,14,0,6" />
+                            <TextBlock Text="Mods you stand behind, like ones you made. Tick Curate below, or paste a Modrinth link."
+                                       Foreground="{DynamicResource FaintBrush}" FontSize="12" TextWrapping="Wrap"
+                                       Visibility="{Binding HasMyCurated, Converter={StaticResource NotBoolVis}}" />
+                            <ItemsControl ItemsSource="{Binding MyCurated}" ItemTemplate="{StaticResource MyPickRow}" />
+
+                            <Grid Margin="0,10,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:TextBox PlaceholderText="Paste a Modrinth link, like a mod you made" Text="{Binding CuratedLink, UpdateSourceTrigger=PropertyChanged}" />
+                                <ui:Button Grid.Column="1" Appearance="Primary" Content="Add to curated" Padding="12,8" Margin="6,0,0,0" Command="{Binding AddCuratedLinkCommand}" />
+                                <ui:Button Grid.Column="2" Content="Add to favorites" Padding="12,8" Margin="6,0,0,0" Command="{Binding AddFavoriteLinkCommand}" />
+                            </Grid>
+
+                            <Grid Margin="0,18,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="220" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding MyModsHeader}" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                                <ui:TextBox Grid.Column="1" PlaceholderText="Find a mod" Text="{Binding MyModsFilter, UpdateSourceTrigger=PropertyChanged}" />
+                            </Grid>
+                            <TextBlock Text="Naming the mods in your packs..." Foreground="{DynamicResource FaintBrush}" FontSize="12"
+                                       Visibility="{Binding MyModsLoading, Converter={StaticResource BoolVis}}" />
+                            <ItemsControl ItemsSource="{Binding MyMods}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:MyModVm}">
+                                        <Grid Margin="0,2">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="28" Height="28" CornerRadius="6" Background="{DynamicResource TileBrush}" Margin="0,0,10,0" ClipToBounds="True">
+                                                <Image Source="{Binding Icon, TargetNullValue={x:Null}}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Sub}" Foreground="{DynamicResource FaintBrush}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                            <CheckBox Grid.Column="2" Content="Favorite" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                      IsChecked="{Binding IsFavorite, Mode=TwoWay}"
+                                                      Command="{Binding DataContext.ToggleFavoriteCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
+                                            <CheckBox Grid.Column="3" Content="Curate" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                      IsChecked="{Binding IsCurated, Mode=TwoWay}"
+                                                      Command="{Binding DataContext.ToggleCuratedCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+
         <!-- New pack -->
         <Grid x:Name="NewPackOverlay" Grid.RowSpan="2" Background="#B0000000" Visibility="Collapsed" MouseDown="Overlay_MouseDown">
             <Border Style="{StaticResource Card}" Width="560" Padding="28,24" VerticalAlignment="Center" HorizontalAlignment="Center" MouseDown="HelpCard_MouseDown">
@@ -1506,7 +2236,7 @@
                     </Grid.RowDefinitions>
                     <StackPanel>
                         <TextBlock Text="{Binding HistoryTitle}" FontSize="22" FontWeight="SemiBold" />
-                        <TextBlock Text="Kept on this PC only. The last 5 of each are kept." Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0" />
+                        <TextBlock Text="Kept on this PC only. The last 5 of each are kept, plus the last 6 made while hosting." Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0" TextWrapping="Wrap" />
                     </StackPanel>
                     <ScrollViewer Grid.Row="1" Margin="0,14,0,0" VerticalScrollBarVisibility="Auto">
                         <StackPanel>
@@ -1519,7 +2249,10 @@
                                     </StackPanel>
                                 </ui:Button>
                             </Grid>
-                            <TextBlock Text="Made when hosting stops and before a friend's world replaces yours." Foreground="{DynamicResource FaintBrush}" FontSize="12" Margin="0,4,0,8" TextWrapping="Wrap" />
+                            <TextBlock Text="Made when hosting stops, before a friend's world replaces yours, and every 30 minutes while you host. Restore puts one back; the world you have now is backed up first." Foreground="{DynamicResource FaintBrush}" FontSize="12" Margin="0,4,0,6" TextWrapping="Wrap" />
+                            <!-- 0.9.16 -->
+                            <CheckBox Content="Back up every 30 minutes while hosting" IsChecked="{Binding AutoBackup}" Margin="0,0,0,8"
+                                      ToolTip="The server keeps running: it saves, the world is copied, and saving goes on. Only when someone played since the last one." />
                             <TextBlock Text="No backups yet. One is made each time hosting stops." Foreground="{DynamicResource FaintBrush}" Margin="0,0,0,8"
                                        Visibility="{Binding NoWorldBackups, Converter={StaticResource BoolVis}}" />
                             <ItemsControl ItemsSource="{Binding WorldBackups}" ItemTemplate="{StaticResource HistoryRow}" />
