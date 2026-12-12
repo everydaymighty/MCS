@@ -82,6 +82,10 @@ public static class WhatsNew
 
     public static readonly Note[] Notes =
     {
+        new("0.9.20", new[]
+        {
+            "Day look: the main buttons are blue again, with dark text you can read, instead of white text on pale green. The \"who's hosting\" bar is light blue to match, and buttons you can't press yet are easier to read too.",
+        }),
         new("0.9.19", new[]
         {
             "Bring mods: a search box over the list. Type part of a mod's name or file name to find it among hundreds. Mods you ticked stay ticked when the search hides them, and still come over.",

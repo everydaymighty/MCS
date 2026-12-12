@@ -15,6 +15,24 @@ namespace MCserver.UI;
 public static class FmLook
 {
     static readonly Color Green = Color.FromRgb(0x6C, 0xCB, 0x5F);
+
+    /// <summary>
+    /// 0.9.20: the blue MCserver's primary buttons have at night (Windows' accent blue, light shade),
+    /// now also used by day, with dark text on it.
+    /// </summary>
+    public static readonly Color ButtonBlue = Color.FromRgb(0x76, 0xB9, 0xED);
+
+    /// <summary>The Windows accent blue that checkboxes, toggles and accent text use by day.</summary>
+    static readonly Color DayAccentBlue = Color.FromRgb(0x00, 0x78, 0xD4);
+
+    /// <summary>The button colours MCserver sets itself, over WPF-UI's own (tests read these keys).</summary>
+    static readonly string[] ButtonKeys =
+    {
+        "AccentButtonBackground", "AccentButtonBackgroundPointerOver", "AccentButtonBackgroundPressed",
+        "AccentButtonForeground", "AccentButtonForegroundPointerOver", "AccentButtonForegroundPressed",
+    };
+
+    static readonly string[] DisabledKeys = { "ButtonBackgroundDisabled", "ButtonForegroundDisabled" };
     static bool _wasLight;
     static bool _themed;
 
@@ -70,12 +88,17 @@ public static class FmLook
             Fm: true));
     }
 
+    /// <param name="UiAccent">The accent for checkboxes, toggles and accent text, when it isn't <paramref name="Accent"/>.</param>
+    /// <param name="Button">The primary buttons' own colour, when it isn't the accent's.</param>
     record Look(Color Window, Color Panel, Color Card, Color CardHover, Color Line, Color LineHover, Color Tile,
-        Color Muted, Color Faint, Color? Text, Color Accent, double Corners, bool Light, bool Fm = false);
+        Color Muted, Color Faint, Color? Text, Color Accent, double Corners, bool Light, bool Fm = false,
+        Color? UiAccent = null, Color? Button = null);
 
     /// <summary>
     /// 0.9.12: MCserver's own day look: a white floor under a grey fog. Fog-grey window, white cards,
     /// dark text, a deeper green that reads on white.
+    /// 0.9.20: the primary buttons are blue again (the night blue, with dark text), because the green
+    /// ones showed white text on a pale green that was hard to read. Green stays for "online" and "in pack".
     /// </summary>
     static Look Day() => new(
         // 0.9.13: panels and cards are a little see-through, so the fog behind the whole window shows.
@@ -84,7 +107,8 @@ public static class FmLook
         Line: Color.FromRgb(0xD2, 0xD6, 0xDB), LineHover: Color.FromRgb(0xB8, 0xBE, 0xC6),
         Tile: Color.FromArgb(0xA8, 0xE2, 0xE5, 0xE9),
         Muted: Color.FromRgb(0x5B, 0x62, 0x70), Faint: Color.FromRgb(0x84, 0x8B, 0x97),
-        Text: Color.FromRgb(0x1B, 0x1E, 0x24), Accent: Color.FromRgb(0x3A, 0x9A, 0x45), Corners: 10, Light: true);
+        Text: Color.FromRgb(0x1B, 0x1E, 0x24), Accent: Color.FromRgb(0x3A, 0x9A, 0x45), Corners: 10, Light: true,
+        UiAccent: DayAccentBlue, Button: ButtonBlue);
 
     static Look Default() => new(
         Window: Color.FromRgb(0x10, 0x11, 0x14), Panel: Color.FromRgb(0x14, 0x15, 0x19),
@@ -106,9 +130,10 @@ public static class FmLook
             _wasLight = l.Light;
         }
         // Primary buttons take FM's accent; MCserver's own look keeps the Windows accent colour.
-        if (l.Text is not null) ApplicationAccentColorManager.Apply(l.Accent, l.Light ? ApplicationTheme.Light : ApplicationTheme.Dark, false);
+        if (l.Text is not null) ApplicationAccentColorManager.Apply(l.UiAccent ?? l.Accent, l.Light ? ApplicationTheme.Light : ApplicationTheme.Dark, false);
         else if (_themed) ApplicationAccentColorManager.ApplySystemAccent();
         _themed = l.Text is not null;
+        ApplyButtons(app, res, l);
 
         Set(res, "WindowBrush", l.Window);
         Set(res, "PanelBrush", l.Panel);
@@ -162,8 +187,65 @@ public static class FmLook
         Set(res, "HeroHostingLine", Hex(day ? "#9CCB95" : "#3C6B37"));
         Set(res, "HeroFriendLine", Hex(day ? "#93BEDC" : "#2E5A78"));
         Set(res, "HeroWarnLine", Hex(day ? "#D9BE7A" : "#5E4E25"));
-        Set(res, "HostPillBrush", Hex(day ? "#E6F4E4" : "#16241A"));
-        Set(res, "HostPillLine", Hex(day ? "#A9D3A2" : "#2C4A33"));
+        // 0.9.20: by day the "who's hosting" bar is a light blue, to go with the blue buttons.
+        Set(res, "HostPillBrush", Hex(day ? "#E8F2FB" : "#16241A"));
+        Set(res, "HostPillLine", Hex(day ? "#A6CBEC" : "#2C4A33"));
+    }
+
+    /// <summary>
+    /// 0.9.20: the primary buttons' colours, set by MCserver itself. WPF-UI's own button brush could keep
+    /// an accent from an earlier look after switching to day (white text on a pale green), so the
+    /// colour goes straight onto the buttons, and the text on it is whichever of dark or white reads best.
+    /// </summary>
+    static void ApplyButtons(Application app, ResourceDictionary res, Look l)
+    {
+        var fill = l.Button ?? (app.TryFindResource("AccentFillColorDefault") is Color c ? c : (Color?)null);
+        if (fill is not { } f)
+        {
+            foreach (var k in ButtonKeys) res.Remove(k);
+        }
+        else
+        {
+            var text = TextOn(f, l.Text ?? Colors.White);
+            // Hover a little deeper (by day) or lighter (at night), pressed a little more.
+            var hover = l.Light ? Mix(f, Colors.Black, 0.07) : Mix(f, Colors.White, 0.10);
+            var pressed = l.Light ? Mix(f, Colors.Black, 0.14) : Mix(f, Colors.Black, 0.10);
+            Set(res, "AccentButtonBackground", f);
+            Set(res, "AccentButtonBackgroundPointerOver", hover);
+            Set(res, "AccentButtonBackgroundPressed", pressed);
+            Set(res, "AccentButtonForeground", text);
+            Set(res, "AccentButtonForegroundPointerOver", TextOn(hover, text));
+            Set(res, "AccentButtonForegroundPressed", TextOn(pressed, text));
+        }
+
+        // A button that can't be pressed yet: by day, a solid light grey with grey text that can still
+        // be read (WPF-UI's own is nearly see-through with very faint text). Night keeps WPF-UI's.
+        if (l.Light && !l.Fm)
+        {
+            Set(res, "ButtonBackgroundDisabled", Color.FromRgb(0xE6, 0xE9, 0xED));
+            Set(res, "ButtonForegroundDisabled", Color.FromRgb(0x5F, 0x66, 0x72));
+        }
+        else
+        {
+            foreach (var k in DisabledKeys) res.Remove(k);
+        }
+    }
+
+    /// <summary>
+    /// Text for a button of this colour: <paramref name="dark"/> when it's dark enough to read on it,
+    /// otherwise black or white, whichever stands out more.
+    /// </summary>
+    public static Color TextOn(Color fill, Color dark)
+    {
+        if (Luminance(dark) < 0.2 && Contrast(fill, dark) >= 4.5) return dark;
+        return Contrast(fill, Colors.Black) >= Contrast(fill, Colors.White) ? Colors.Black : Colors.White;
+    }
+
+    /// <summary>WCAG contrast ratio between two colours (1 to 21; 4.5 reads well for normal text).</summary>
+    public static double Contrast(Color a, Color b)
+    {
+        double la = Luminance(a), lb = Luminance(b);
+        return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
     }
 
     static Color Hex(string h) => Parse(h)!.Value;
