@@ -10,7 +10,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>MCserver</AssemblyName>
     <RootNamespace>MCserver</RootNamespace>
-    <Version>0.9.20</Version>
+    <Version>0.9.21</Version>
     <Product>MCserver</Product>
     <Company>everydaymighty</Company>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>

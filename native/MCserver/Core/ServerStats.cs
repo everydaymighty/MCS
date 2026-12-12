@@ -82,6 +82,12 @@ public static class WhatsNew
 
     public static readonly Note[] Notes =
     {
+        new("0.9.21", new[]
+        {
+            "Friend profiles: press a friend on the right to see their profile. It shows the packs they made, their other packs, every mod in them (with a search box), their favorite mods and the mods they curate. Only packs they share with you show up, and the profile still opens while they're offline.",
+            "Badges: give a friend a badge from their profile, like Creator co, or make up your own. Press the x on a badge to take it off. They see it on their own profile too.",
+            "Your profile: press Profile under your name to pick your favorite mods and the mods you curate, like ones you made (tick them, or paste a Modrinth link), and to see the badges friends gave you.",
+        }),
         new("0.9.20", new[]
         {
             "Day look: the main buttons are blue again, with dark text you can read, instead of white text on pale green. The \"who's hosting\" bar is light blue to match, and buttons you can't press yet are easier to read too.",
