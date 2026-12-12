@@ -5,7 +5,7 @@ name: Windows app
 # GitHub Release with the installer, which the in-app Update button picks up.
 on:
   push:
-    branches: [main]
+    branches: [main, claude/project-thread-9xjeno]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -70,3 +70,27 @@ jobs:
           name: MCserver-native
           path: out/MCserver.exe
           if-no-files-found: error
+      # Hand-off to praeco.site: cloud sessions can't download Actions artifacts, but they
+      # can fetch git branches. So a push (not a PR) also puts the tested exe and its
+      # mcserver-windows.json on the one-commit branch mcserver-build, replaced each time.
+      # praeco's scripts/take-mcserver.sh copies them into website/download.
+      - name: Put MCserver.exe on the mcserver-build branch
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ver=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' native/MCserver/MCserver.csproj | head -1)
+          test -n "$ver"
+          mkdir handoff
+          cp out/MCserver.exe "handoff/MCserver-$ver.exe"
+          sha=$(sha256sum out/MCserver.exe | cut -d' ' -f1)
+          size=$(stat -c %s out/MCserver.exe)
+          day=$(date -u +%F)
+          printf '{\n  "version": "%s",\n  "url": "https://praeco.site/download/MCserver-%s.exe",\n  "sha256": "%s",\n  "size": %s,\n  "date": "%s"\n}\n' "$ver" "$ver" "$sha" "$size" "$day" > handoff/mcserver-windows.json
+          cat handoff/mcserver-windows.json
+          cd handoff
+          git init -q -b mcserver-build
+          git add .
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "MCserver $ver built from $GITHUB_SHA"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:mcserver-build
