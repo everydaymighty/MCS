@@ -539,6 +539,17 @@ else
             var day = MCserver.UI.FmLook.IsLight && app.Resources["SkyBrush"] is System.Windows.Media.LinearGradientBrush
                 && ((System.Windows.Media.SolidColorBrush)app.Resources["PanelBrush"]).Color == System.Windows.Media.Color.FromArgb(0xB8, 0xF4, 0xF5, 0xF7)
                 && app.Resources["BackdropBrush"] is System.Windows.Media.LinearGradientBrush;
+            // 0.9.20: by day the primary buttons are the blue again, with text that reads on it, also
+            // after a dark FM theme set a green accent first; buttons that can't be pressed stay readable.
+            System.Windows.Media.Color Col(string key) => ((System.Windows.Media.SolidColorBrush)app.Resources[key]).Color;
+            var blueFill = Col("AccentButtonBackground");
+            var blueText = Col("AccentButtonForeground");
+            var dayBlue = blueFill == MCserver.UI.FmLook.ButtonBlue
+                && MCserver.UI.FmLook.Contrast(blueFill, blueText) >= 4.5
+                && MCserver.UI.FmLook.Contrast(Col("AccentButtonBackgroundPointerOver"), Col("AccentButtonForegroundPointerOver")) >= 4.5
+                && MCserver.UI.FmLook.Contrast(Col("AccentButtonBackgroundPressed"), Col("AccentButtonForegroundPressed")) >= 4.5
+                && MCserver.UI.FmLook.Contrast(Col("ButtonBackgroundDisabled"), Col("ButtonForegroundDisabled")) >= 4.5
+                && ((System.Windows.Media.SolidColorBrush)app.Resources["GrassBrush"]).Color == System.Windows.Media.Color.FromRgb(0x3A, 0x9A, 0x45);
             st.Look = "auto";
             MCserver.UI.FmLook.Now = () => new DateTime(2026, 12, 10, 3, 0, 0);
             MCserver.UI.FmLook.Apply(st);
@@ -549,7 +560,19 @@ else
             st.MatchFm = true;
             var fmWins = !MCserver.UI.FmLook.FollowsClock(st);
             MCserver.UI.FmLook.Now = () => DateTime.Now;
-            themeResult = $"{dark}|{light}|{greenFallback}|{back}|{day}|{autoNight}|{autoDay}|{fmWins}";
+            // Night: the buttons' text reads on whatever accent they have; day's disabled colours are gone.
+            st.MatchFm = false; st.Look = "night";
+            MCserver.UI.FmLook.Apply(st);
+            // (Contains also looks in WPF-UI's merged dictionaries; only MCserver's own keys count here.)
+            bool Own(string key) => app.Resources.Keys.Cast<object>().Any(k => Equals(k, key));
+            var nightOk = !MCserver.UI.FmLook.IsLight && !Own("ButtonForegroundDisabled")
+                && (!Own("AccentButtonBackground")
+                    || MCserver.UI.FmLook.Contrast(Col("AccentButtonBackground"), Col("AccentButtonForeground")) >= 4.5);
+            // A light FM theme whose accent falls back to the bright green gets dark text on it, not white.
+            st.MatchFm = true; st.FmTheme = new FmTheme { Bg = "#f5f5f0", Text = "#1a1a1a", Accent = "#1a1a1a" };
+            MCserver.UI.FmLook.Apply(st);
+            var fmLightOk = MCserver.UI.FmLook.Contrast(Col("AccentButtonBackground"), Col("AccentButtonForeground")) >= 4.5;
+            themeResult = $"{dark}|{light}|{greenFallback}|{back}|{day}|{autoNight}|{autoDay}|{fmWins}|{dayBlue}|{nightOk}|{fmLightOk}";
         }
         catch (Exception e) { themeResult = "error " + e.Message; }
     });
@@ -564,6 +587,9 @@ else
     Check("auto look is day at 1 PM", parts.ElementAtOrDefault(6) == "True");
     Check("FM's theme wins over the clock", parts.ElementAtOrDefault(7) == "True");
     Check("match FM off goes back to MCserver's look", parts.ElementAtOrDefault(3) == "True");
+    Check("day buttons are blue with readable text (hover, pressed, disabled too)", parts.ElementAtOrDefault(8) == "True");
+    Check("night buttons have readable text", parts.ElementAtOrDefault(9) == "True");
+    Check("light FM theme buttons have readable text", parts.ElementAtOrDefault(10) == "True");
     if (themeResult?.StartsWith("error") == true) Console.WriteLine("  " + themeResult);
 }
 
