@@ -154,6 +154,8 @@ public partial class InstanceVm : ObservableObject
         : $"{(Inst.Loader is { } l && l != "vanilla" ? Launchers.LoaderName(l) + " · " : "")}Minecraft {Inst.McVersion}";
     public string LinkedTo { get; init; } = "";
     public bool IsLinked => LinkedTo.Length > 0;
+    /// <summary>0.9.21: a modded instance not set up by MCserver can be made into a pack, whole.</summary>
+    public bool CanMakePack => !IsLinked && Inst.McVersion is not null && Inst.Loader is { } l && l != "vanilla";
     [ObservableProperty] bool _busy;
 }
 
@@ -2240,6 +2242,54 @@ public partial class MainViewModel : ObservableObject
         var dlg = new OpenFileDialog { Title = "Pick a server pack .zip (e.g. All the Mods 10 server files)", Filter = "Server pack (*.zip)|*.zip" };
         if (FmApi.ShowInFront(dlg) != true) return;
         await RunInstall(Path.GetFileNameWithoutExtension(dlg.FileName), p => MCserver.Core.Packs.ImportServerPackAsync(dlg.FileName, p));
+    }
+
+    /// <summary>0.9.21: one button for any modpack file. It works out whether it's a .mrpack, a CurseForge modpack
+    /// or a server pack, and brings the whole pack in.</summary>
+    [RelayCommand]
+    async Task ImportPackFile()
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "Pick a modpack file (.mrpack, or a CurseForge modpack or server pack .zip)",
+            Filter = "Modpacks (*.mrpack;*.zip)|*.mrpack;*.zip|All files (*.*)|*.*",
+        };
+        if (FmApi.ShowInFront(dlg) != true) return;
+        var file = dlg.FileName;
+        var title = Path.GetFileNameWithoutExtension(file);
+        ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Importing {title}…";
+        try
+        {
+            var who = MyName.Length > 0 ? MyName : null;
+            var r = await Task.Run(() => MCserver.Core.Packs.ImportFileAsync(file, p => _ui(() => OnInstallProgress(p)), who));
+            RefreshPacks(); Refresh();
+            var vm = Packs.FirstOrDefault(p => p.Pack.Slug == r.Meta.Slug);
+            if (vm is not null) { ModsPack = vm; LauncherPack = vm; }
+            _ = Core.ResyncLinkedAsync(r.Meta.Slug).ContinueWith(_ => _ui(RefreshLaunchers));
+            var line = $"{r.Meta.Title} ({Launchers.LoaderName(r.Meta.Loader)} {r.Meta.McVersion}): {r.Files} files"
+                + (r.FromPc > 0 ? $", {r.FromPc} of them found on your PC" : "") + ".";
+            if (r.Missing.Count == 0)
+                Toast?.Invoke("Pack imported", line + " Host it to play; friends get it automatically.", "good");
+            else
+                ShowMissing(r, line);
+            if (vm?.Pack is { Meta: not null } pack) await CheckHostingCoreAsync(pack);
+        }
+        catch (Exception e) { Toast?.Invoke("Couldn't import the pack", e.Message, "bad"); }
+        finally { ShowProgress = false; }
+    }
+
+    /// <summary>Files whose makers only allow downloads on CurseForge's site: say which, and offer the folder to put them in.</summary>
+    void ShowMissing(PackImportResult r, string line)
+    {
+        const int Shown = 15;
+        var names = r.Missing.Take(Shown).Select(m => "• " + m.Title + (m.Title == m.FileName ? "" : $"  ({m.FileName})"));
+        var more = r.Missing.Count > Shown ? $"\n…and {r.Missing.Count - Shown} more." : "";
+        var text = $"{line}\n\n{r.Missing.Count} {(r.Missing.Count == 1 ? "file" : "files")} couldn't be downloaded, because the makers only allow it on CurseForge's website:\n\n"
+            + string.Join("\n", names) + more
+            + "\n\nDownload them from CurseForge and put them in the pack's mods folder (resource packs in resourcepacks). Open the pack's folder now?";
+        var answer = System.Windows.MessageBox.Show(text, "Some files need downloading by hand", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Information);
+        if (answer == System.Windows.MessageBoxResult.Yes)
+            try { System.Diagnostics.Process.Start("explorer.exe", Path.Combine(Paths.Packs, r.Meta.Slug)); } catch { }
     }
 
     [RelayCommand]

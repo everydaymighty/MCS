@@ -218,6 +218,8 @@
                                     </StackPanel>
                                     <ui:Button.ContextMenu>
                                         <ContextMenu>
+                                            <MenuItem Header="Any modpack file: .mrpack, CurseForge modpack or server pack" FontWeight="SemiBold" Command="{Binding ImportPackFileCommand}" />
+                                            <Separator />
                                             <MenuItem Header="Modrinth pack (.mrpack)" Command="{Binding InstallMrpackCommand}" />
                                             <MenuItem Header="Server pack (.zip), e.g. from CurseForge" Command="{Binding ImportServerPackCommand}" />
                                         </ContextMenu>
@@ -1030,14 +1032,24 @@
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Text="Play this pack:" VerticalAlignment="Center" Margin="0,0,10,0" FontWeight="SemiBold" />
                                         <ComboBox Grid.Column="1" ItemsSource="{Binding Packs}" SelectedItem="{Binding LauncherPack}" DisplayMemberPath="Title" MinWidth="220" />
-                                        <ui:Button Grid.Column="2" Appearance="Transparent" Padding="8,6" Margin="8,0,0,0" ToolTip="Look for launchers again"
-                                                   Command="{Binding RefreshLaunchersCommand}">
-                                            <ui:SymbolIcon Symbol="ArrowClockwise24" FontSize="16" />
-                                        </ui:Button>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="8,0,0,0">
+                                            <!-- 0.9.21: bring a whole modpack in from a file (.mrpack, CurseForge modpack, server pack) -->
+                                            <ui:Button Padding="12,6" ToolTip="Bring a whole modpack into MCserver from a file: a Modrinth .mrpack, a CurseForge modpack .zip or a server pack .zip"
+                                                       Command="{Binding ImportPackFileCommand}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <ui:SymbolIcon Symbol="ArrowImport24" FontSize="15" />
+                                                    <TextBlock Text="Import a pack" Margin="6,0,0,0" />
+                                                </StackPanel>
+                                            </ui:Button>
+                                            <ui:Button Appearance="Transparent" Padding="8,6" Margin="6,0,0,0" ToolTip="Look for launchers again"
+                                                       Command="{Binding RefreshLaunchersCommand}">
+                                                <ui:SymbolIcon Symbol="ArrowClockwise24" FontSize="16" />
+                                            </ui:Button>
+                                        </StackPanel>
                                     </Grid>
                                     <TextBlock Text="{Binding LauncherPackNote}" Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"
                                                Visibility="{Binding LauncherPackNote, Converter={StaticResource EmptyCollapsed}}" />
-                                    <TextBlock Text="Set it up once below. When the pack updates, MCserver refreshes the mods in linked instances for you."
+                                    <TextBlock Text="Set it up once below. When the pack updates, MCserver refreshes the mods in linked instances for you. Make a pack turns a launcher's modpack (like All the Mods 10) into an MCserver pack, whole."
                                                Foreground="{DynamicResource FaintBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
                                 </StackPanel>
                             </Border>
@@ -1094,6 +1106,15 @@
                                                                         <ui:Button Appearance="Transparent" Padding="8,5" ToolTip="Open game folder"
                                                                                    Command="{Binding DataContext.OpenInstanceFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
                                                                             <ui:SymbolIcon Symbol="Folder24" FontSize="15" />
+                                                                        </ui:Button>
+                                                                        <ui:Button Padding="10,5" Margin="4,0,0,0" IsEnabled="{Binding Busy, Converter={StaticResource Not}}"
+                                                                                   Visibility="{Binding CanMakePack, Converter={StaticResource BoolVis}}"
+                                                                                   ToolTip="Import this whole modpack into MCserver as a new pack: same Minecraft and loader, every mod that works, its settings, resource packs and shaders"
+                                                                                   Command="{Binding DataContext.MakePackFromInstanceCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                                            <StackPanel Orientation="Horizontal">
+                                                                                <ui:SymbolIcon Symbol="ArrowImport24" FontSize="13" />
+                                                                                <TextBlock Text="Make a pack" Margin="6,0,0,0" FontSize="12" />
+                                                                            </StackPanel>
                                                                         </ui:Button>
                                                                         <ui:Button Padding="10,5" Margin="4,0,0,0" IsEnabled="{Binding Busy, Converter={StaticResource Not}}"
                                                                                    ToolTip="Replace this instance's mods with the pack's (your old mods are kept as a backup)"

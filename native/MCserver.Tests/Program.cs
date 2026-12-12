@@ -1652,6 +1652,9 @@ HostingTests.Run(Check, tmp);
 // 0.9.18: bringing mods over, hosting check
 await TransferTests.RunAsync(Check, tmp);
 
+// 0.9.21: importing a whole modpack
+await ImportTests.RunAsync(Check, tmp);
+
 try { Directory.Delete(tmp, true); } catch { }
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
