@@ -35,7 +35,8 @@ static class ImportTests
 """;
 
     static string CfFile(long id, string name, string? url, string versions, string? sha1 = null) =>
-        $$"""{"data":{"id":{{id}},"fileName":"{{name}}","downloadUrl":{{(url is null ? "null" : $"\"{url}\"")}},"gameVersions":{{versions}},"hashes":[{{(sha1 is null ? "" : $"{{\"algo\":1,\"value\":\"{sha1}\"}}")}}]}}""";
+        "{\"data\":{\"id\":" + id + ",\"fileName\":\"" + name + "\",\"downloadUrl\":" + (url is null ? "null" : "\"" + url + "\"") +
+        ",\"gameVersions\":" + versions + ",\"hashes\":[" + (sha1 is null ? "" : "{\"algo\":1,\"value\":\"" + sha1 + "\"}") + "]}}";
 
     public static async Task RunAsync(Action<string, bool> check, string tmp)
     {
