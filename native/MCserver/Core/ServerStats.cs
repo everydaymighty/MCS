@@ -82,6 +82,12 @@ public static class WhatsNew
 
     public static readonly Note[] Notes =
     {
+        new("0.9.23", new[]
+        {
+            "LogsPC is Co-creator: MCserver gives LogsPC a gold Co-creator badge that everyone sees, in the friends list, on his profile and next to his own name.",
+            "Badges next to names: every badge a friend has shows beside their name in the friends list, and yours show beside your name on your card.",
+            "Your name is no longer covered: the Profile and Name buttons sit under your name now.",
+        }),
         new("0.9.22", new[]
         {
             "Launchers: Make a pack beside a launcher's modpack (like All the Mods 10 in Prism) turns the whole thing into an MCserver pack in one go: same Minecraft and loader, every mod that works, its settings, scripts, resource packs and shaders.",
@@ -90,7 +96,7 @@ public static class WhatsNew
         new("0.9.21", new[]
         {
             "Friend profiles: press a friend on the right to see their profile. It shows the packs they made, their other packs, every mod in them (with a search box), their favorite mods and the mods they curate. Only packs they share with you show up, and the profile still opens while they're offline.",
-            "Badges: give a friend a badge from their profile, like Creator co, or make up your own. Press the x on a badge to take it off. They see it on their own profile too.",
+            "Badges: give a friend a badge from their profile, like Co-creator, or make up your own. Press the x on a badge to take it off. They see it on their own profile too.",
             "Your profile: press Profile under your name to pick your favorite mods and the mods you curate, like ones you made (tick them, or paste a Modrinth link), and to see the badges friends gave you.",
         }),
         new("0.9.20", new[]

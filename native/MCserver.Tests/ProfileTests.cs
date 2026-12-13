@@ -10,8 +10,8 @@ static class ProfileTests
         var s = new Settings();
 
         // ---------------------------------------------------------------- badges I give
-        Check("badge: Creator co given to LogsPC", Profiles.Give(s, "LogsPC", "Creator co") is null
-            && Profiles.GivenTo(s, "logspc").Single().Label == "Creator co" && Profiles.GivenTo(s, "LOGSPC").Single().Color == "#E7B43B");
+        Check("badge: Co-creator given to LogsPC", Profiles.Give(s, "LogsPC", "Co-creator") is null
+            && Profiles.GivenTo(s, "logspc").Single().Label == "Co-creator" && Profiles.GivenTo(s, "LOGSPC").Single().Color == "#E7B43B");
         Check("badge: preset matched whatever the case", Profiles.Give(s, "LogsPC", "creator CO") is null && Profiles.GivenTo(s, "LogsPC").Count == 1);
         Check("badge: own badge", Profiles.Give(s, "LogsPC", "  Map   maker ") is null && Profiles.GivenTo(s, "LogsPC")[1].Label == "Map maker"
             && Profiles.GivenTo(s, "LogsPC")[1].Color == Profiles.DefaultColor);
@@ -22,11 +22,26 @@ static class ProfileTests
             && Profiles.Give(s, "LogsPC", "One more") is { } why && why.Contains("12"));
         Check("badge: taken off", Profiles.Take(s, "logspc", "MAP MAKER") && !Profiles.GivenTo(s, "LogsPC").Any(b => b.Label == "Map maker")
             && !Profiles.Take(s, "LogsPC", "Map maker"));
-        foreach (var b in Profiles.GivenTo(s, "LogsPC").ToList()) if (b.Label != "Creator co") Profiles.Take(s, "LogsPC", b.Label);
-        Check("badge: only Creator co left", Profiles.GivenTo(s, "LogsPC").Select(b => b.Label).SequenceEqual(new[] { "Creator co" }));
-        Profiles.Take(s, "LogsPC", "Creator co");
+        foreach (var b in Profiles.GivenTo(s, "LogsPC").ToList()) if (b.Label != "Co-creator") Profiles.Take(s, "LogsPC", b.Label);
+        Check("badge: only Co-creator left", Profiles.GivenTo(s, "LogsPC").Select(b => b.Label).SequenceEqual(new[] { "Co-creator" }));
+        Profiles.Take(s, "LogsPC", "Co-creator");
         Check("badge: friend with none leaves no entry", !s.FriendBadges.ContainsKey("logspc"));
-        Profiles.Give(s, "LogsPC", "Creator co");
+        Profiles.Give(s, "LogsPC", "Co-creator");
+
+        // ---------------------------------------------------------------- 0.9.23: MCserver's own badges, shown next to names
+        Check("official: LogsPC is Co-creator for everyone", Profiles.OfficialFor("LogsPC").Single() is { Label: "Co-creator", From: "MCserver" }
+            && Profiles.OfficialFor(" logspc ").Any() && !Profiles.OfficialFor("ELE").Any() && !Profiles.OfficialFor(null).Any());
+        Check("official: same badge whatever it's called", Profiles.Canon("Creator co") == Profiles.Canon("co-CREATOR") && Profiles.Canon("OG") != Profiles.Canon("Co-creator"));
+        var fresh = new Settings();
+        Check("official: on LogsPC's name with no badge given", Profiles.ShownFor(fresh, "LogsPC", null, "bol-pc").Select(x => x.badge.Label).SequenceEqual(new[] { "Co-creator" })
+            && Profiles.ShownFor(fresh, "ELE", null, "bol-pc").Count == 0);
+        Profiles.Give(fresh, "LogsPC", "Creator co");
+        Profiles.Give(fresh, "LogsPC", "Modder");
+        var shown = Profiles.ShownFor(fresh, "LogsPC", new FriendProfile { Badges = new() { new Badge { Label = "OG", FromPc = "ele" }, new Badge { Label = "Modder", FromPc = "bol-pc" } } }, "Bol-PC");
+        Check("official: once, then mine, then others'", shown.Select(x => x.badge.Label).SequenceEqual(new[] { "Co-creator", "Modder", "OG" })
+            && !shown[0].mine && shown[1].mine && !shown[2].mine);
+        Check("official: on my own name when I'm LogsPC", Profiles.MineShown(new Settings(), "LogsPC").Single().Label == "Co-creator"
+            && Profiles.MineShown(new Settings(), "Bol-PC").Count == 0);
 
         // ---------------------------------------------------------------- my picks
         var sodium = new ProfileMod { Title = "Sodium", ProjectId = "AANobbMI", Icon = "https://cdn.modrinth.com/data/AANobbMI/icon.png", Source = "modrinth" };
@@ -55,7 +70,7 @@ static class ProfileTests
         var round = Profiles.ParseAnswer(JsonNode.Parse(answer.ToJsonString()));
         Check("profile: answer reads back", round is { } r && r.profile.Packs.Count == 2 && r.profile.Packs[0].Made && !r.profile.Packs[1].Made
             && r.profile.Packs[0].Mods.Count == 2 && r.profile.Favorites.Single().Title == "Sodium" && r.profile.Curated.Single().Title == "Logs Lanterns");
-        Check("profile: badges for the asker", round!.Value.forMe.Single().Label == "Creator co");
+        Check("profile: badges for the asker", round!.Value.forMe.Single().Label == "Co-creator");
         Check("profile: badges friends gave me, with who", round.Value.profile.Badges.Single() is { Label: "Builder", From: "Ele", FromPc: "ele-pc" });
         Check("profile: all mods once", Profiles.AllMods(round.Value.profile).Select(m => m.Title).SequenceEqual(new[] { "Sodium", "Some Jar" }));
         Check("profile: no badges for a stranger", Profiles.BuildAnswer(s, packs, null)["badgesForYou"] is null
@@ -71,7 +86,7 @@ static class ProfileTests
 
         // ---------------------------------------------------------------- badges friends gave me
         var me = new Settings();
-        Check("received: kept by giver", Profiles.Receive(me, "Bol-PC", "Bol", round.Value.forMe) && Profiles.AllReceived(me).Single() is { Label: "Creator co", From: "Bol", FromPc: "bol-pc" });
+        Check("received: kept by giver", Profiles.Receive(me, "Bol-PC", "Bol", round.Value.forMe) && Profiles.AllReceived(me).Single() is { Label: "Co-creator", From: "Bol", FromPc: "bol-pc" });
         Check("received: same again changes nothing", !Profiles.Receive(me, "Bol-PC", "Bol", round.Value.forMe));
         Check("received: taken off when the giver takes it off", Profiles.Receive(me, "Bol-PC", "Bol", new List<Badge>()) && Profiles.AllReceived(me).Count == 0 && !me.ReceivedBadges.ContainsKey("bol-pc"));
 
@@ -81,7 +96,7 @@ static class ProfileTests
         Check("profile: odd PC names stay in the friends folder", Profiles.LoadFriend("../../x") is null && Profiles.LoadFriend("unknown") is null);
         var json = System.Text.Json.JsonSerializer.Serialize(s, Http.JsonOpts);
         var back = System.Text.Json.JsonSerializer.Deserialize<Settings>(json, Http.JsonOpts)!;
-        Check("settings: badges and picks saved", back.FriendBadges["logspc"].Single().Label == "Creator co" && back.FavoriteMods.Single().ProjectId == "AANobbMI"
+        Check("settings: badges and picks saved", back.FriendBadges["logspc"].Single().Label == "Co-creator" && back.FavoriteMods.Single().ProjectId == "AANobbMI"
             && back.ReceivedBadges["ele-pc"].Single().From == "Ele");
 
         // ---------------------------------------------------------------- my packs' mods, named once
@@ -120,7 +135,7 @@ static class ProfileTests
         try
         {
             var live = Profiles.ParseAnswer(await h.AskProfileAsync("127.0.0.1"));
-            Check("PROFILE: answered over the network", live is { } l && l.profile.Packs.Count == 2 && l.forMe.Single().Label == "Creator co" && asker == "127.0.0.1");
+            Check("PROFILE: answered over the network", live is { } l && l.profile.Packs.Count == 2 && l.forMe.Single().Label == "Co-creator" && asker == "127.0.0.1");
             var old = new Handoff();
             Check("PROFILE: an app without it says ERROR", old.ProfileProvider is null);
         }

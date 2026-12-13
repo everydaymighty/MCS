@@ -20,6 +20,10 @@ public partial class FriendVm : ObservableObject
     [ObservableProperty] bool _isHost;
     [ObservableProperty] bool _isOffline;
     [ObservableProperty] bool _busy;
+    /// <summary>0.9.23: badges shown next to their name, like LogsPC's Co-creator.</summary>
+    [ObservableProperty] List<BadgeVm> _badges = new();
+    [ObservableProperty] bool _hasBadges;
+    internal string BadgeSig = "";
     public FriendInfo Info { get; set; } = null!;
     public string Key => Info.Ip ?? Info.Name;
 }
@@ -849,6 +853,7 @@ public partial class MainViewModel : ObservableObject
             vm.StatusBrush = Palette.For(f.Kind);
             vm.ActivityBrush = f.Kind is ActivityKind.Hosting or ActivityKind.Playing or ActivityKind.InGame ? Palette.For(f.Kind) : Palette.Muted;
         }
+        RefreshNameBadges();
         var online = list.Count(f => f.Online);
         OnlineCount = list.Count == 0 ? "" : $"{online} online";
         NoFriends = list.Count == 0;
