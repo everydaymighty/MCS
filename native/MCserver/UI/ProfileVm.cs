@@ -126,9 +126,11 @@ public partial class MainViewModel
         _profilesHooked = true;
         Core.ProfileFetched += pc => _ = _ui(() =>
         {
+            _nameProfiles.Remove(Profiles.Key(pc));
             if (_profileOf is { } f && Profiles.Key(f.Name) == Profiles.Key(pc) && !ProfileLoading)
                 ShowProfile(f, Profiles.LoadFriend(f.Name), live: true);
             if (_myProfileOpen) LoadMyBadges();
+            RefreshNameBadges();
         });
     }
 
@@ -238,13 +240,11 @@ public partial class MainViewModel
     void ShowBadges(FriendInfo f, FriendProfile? p)
     {
         ProfileBadges.Clear();
-        foreach (var b in Profiles.GivenTo(Core.Settings, f.Name)) ProfileBadges.Add(BadgeVm.From(b, mine: true));
-        // Badges others gave them; the ones from me are already above.
-        var me = Profiles.Key(Core.Tailscale.Hostname);
-        foreach (var b in p?.Badges ?? new())
-            if (b.FromPc is null || b.FromPc != me)
-                ProfileBadges.Add(BadgeVm.From(b, mine: false));
+        // MCserver's own (like LogsPC's Co-creator), mine, then the ones others gave them.
+        foreach (var (b, mine) in Profiles.ShownFor(Core.Settings, f.Name, p, Core.Tailscale.Hostname))
+            ProfileBadges.Add(BadgeVm.From(b, mine));
         HasProfileBadges = ProfileBadges.Count > 0;
+        RefreshNameBadges();
     }
 
     void ApplyProfileModsFilter()
@@ -256,6 +256,41 @@ public partial class MainViewModel
         HasProfileMods = _profileAllMods.Count > 0;
         var n = _profileAllMods.Count;
         ProfileModsHeader = n == 0 ? "" : f.Length > 0 && ProfileMods.Count != n ? $"All their mods · {ProfileMods.Count} of {n}" : $"All their mods · {n}";
+    }
+
+    // ------------------------------------------------------------------ badges next to names (0.9.23)
+
+    /// <summary>Badges next to my name on my card: MCserver's own and the ones friends gave me.</summary>
+    public ObservableCollection<BadgeVm> MyNameBadges { get; } = new();
+    [ObservableProperty] bool _hasMyNameBadges;
+    string _myNameSig = "";
+    /// <summary>Friends' saved profiles, read once and dropped when a new one comes in.</summary>
+    readonly Dictionary<string, FriendProfile?> _nameProfiles = new();
+
+    /// <summary>Puts the right badges next to every name in the friends list and on my card. Cheap: changes only what moved.</summary>
+    void RefreshNameBadges()
+    {
+        HookProfiles();
+        var myPc = Core.Tailscale.Hostname;
+        foreach (var vm in Friends)
+        {
+            if (vm.Info is not { } f) continue;
+            var key = Profiles.Key(f.Name);
+            if (!_nameProfiles.TryGetValue(key, out var p)) _nameProfiles[key] = p = Profiles.LoadFriend(f.Name);
+            var shown = Profiles.ShownFor(Core.Settings, f.Name, p, myPc);
+            var sig = string.Join("|", shown.Select(x => $"{x.badge.Label}/{x.badge.Icon}/{x.badge.Color}"));
+            if (sig == vm.BadgeSig) continue;
+            vm.BadgeSig = sig;
+            vm.Badges = shown.Select(x => BadgeVm.From(x.badge, x.mine)).ToList();
+            vm.HasBadges = vm.Badges.Count > 0;
+        }
+        var mineShown = Profiles.MineShown(Core.Settings, myPc);
+        var mySig = string.Join("|", mineShown.Select(b => $"{b.Label}/{b.Icon}/{b.Color}/{b.From}"));
+        if (mySig == _myNameSig) return;
+        _myNameSig = mySig;
+        MyNameBadges.Clear();
+        foreach (var b in mineShown) MyNameBadges.Add(BadgeVm.From(b, mine: false));
+        HasMyNameBadges = MyNameBadges.Count > 0;
     }
 
     [RelayCommand]
@@ -357,7 +392,7 @@ public partial class MainViewModel
     void LoadMyBadges()
     {
         MyBadges.Clear();
-        foreach (var b in Profiles.AllReceived(Core.Settings)) MyBadges.Add(BadgeVm.From(b, mine: false));
+        foreach (var b in Profiles.MineShown(Core.Settings, Core.Tailscale.Hostname)) MyBadges.Add(BadgeVm.From(b, mine: false));
         HasMyBadges = MyBadges.Count > 0;
     }
 

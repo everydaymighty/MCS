@@ -1342,13 +1342,10 @@
                         </ui:Button>
 
                         <StackPanel VerticalAlignment="Bottom" Margin="18,0,18,14">
-                            <Grid Visibility="{Binding EditingName, Converter={StaticResource NotBoolVis}}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock FontSize="20" FontWeight="SemiBold">
+                            <!-- 0.9.23: name on its own line with its badges beside it, buttons below, so nothing covers the name -->
+                            <StackPanel Visibility="{Binding EditingName, Converter={StaticResource NotBoolVis}}">
+                                <WrapPanel Orientation="Horizontal">
+                                    <TextBlock FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,8,0" VerticalAlignment="Center">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="Text" Value="{Binding MyName}" />
@@ -1360,12 +1357,30 @@
                                             </Style>
                                         </TextBlock.Style>
                                     </TextBlock>
-                                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                                        <Ellipse Width="8" Height="8" Fill="{Binding MyStatusBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                        <TextBlock Text="{Binding MyStatus}" Foreground="{DynamicResource MutedBrush}" />
-                                    </StackPanel>
+                                    <ItemsControl ItemsSource="{Binding MyNameBadges}" VerticalAlignment="Center" Margin="0,4,0,0"
+                                                  Visibility="{Binding HasMyNameBadges, Converter={StaticResource BoolVis}}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel Orientation="Horizontal" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type local:BadgeVm}">
+                                                <Border CornerRadius="8" Background="{Binding Back}" Padding="7,2" Margin="0,0,5,4" ToolTip="{Binding Tip}" VerticalAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding Icon}" Foreground="{Binding Fore}" FontSize="12" VerticalAlignment="Center" />
+                                                        <TextBlock Text="{Binding Label}" Foreground="{Binding Fore}" FontSize="12" FontWeight="SemiBold" Margin="3,0,0,0" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </WrapPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                    <Ellipse Width="8" Height="8" Fill="{Binding MyStatusBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock Text="{Binding MyStatus}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                     <!-- 0.9.21: what friends see when they press me -->
                                     <ui:Button Appearance="Secondary" Padding="10,6" Margin="0,0,6,0" Command="{Binding OpenMyProfileCommand}" ToolTip="Your profile: badges, favorite and curated mods">
                                         <StackPanel Orientation="Horizontal">
@@ -1380,7 +1395,7 @@
                                         </StackPanel>
                                     </ui:Button>
                                 </StackPanel>
-                            </Grid>
+                            </StackPanel>
                             <Grid Visibility="{Binding EditingName, Converter={StaticResource BoolVis}}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -1497,13 +1512,32 @@
                                                              HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-3,-3" />
                                                 </Grid>
                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                    <WrapPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                                         <Border Style="{StaticResource Chip}" Background="#244A2A" Margin="6,0,0,0" Padding="5,0"
                                                                 Visibility="{Binding IsHost, Converter={StaticResource BoolVis}}">
                                                             <TextBlock Text="host" FontSize="10" Foreground="{DynamicResource GrassBrush}" />
                                                         </Border>
-                                                    </StackPanel>
+                                                        <!-- 0.9.23: badges next to their name, like LogsPC's Co-creator -->
+                                                        <ItemsControl ItemsSource="{Binding Badges}" VerticalAlignment="Center"
+                                                                      Visibility="{Binding HasBadges, Converter={StaticResource BoolVis}}">
+                                                            <ItemsControl.ItemsPanel>
+                                                                <ItemsPanelTemplate>
+                                                                    <WrapPanel Orientation="Horizontal" />
+                                                                </ItemsPanelTemplate>
+                                                            </ItemsControl.ItemsPanel>
+                                                            <ItemsControl.ItemTemplate>
+                                                                            <DataTemplate DataType="{x:Type local:BadgeVm}">
+                                                                                <Border CornerRadius="8" Background="{Binding Back}" Padding="5,0" Margin="5,0,0,0" ToolTip="{Binding Tip}" VerticalAlignment="Center">
+                                                                                    <StackPanel Orientation="Horizontal">
+                                                                                        <TextBlock Text="{Binding Icon}" Foreground="{Binding Fore}" FontSize="10" VerticalAlignment="Center" />
+                                                                                        <TextBlock Text="{Binding Label}" Foreground="{Binding Fore}" FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0" VerticalAlignment="Center" />
+                                                                                    </StackPanel>
+                                                                                </Border>
+                                                                            </DataTemplate>
+                                                                        </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </WrapPanel>
                                                     <TextBlock Text="{Binding Activity}" Foreground="{Binding ActivityBrush}" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
                                                     <TextBlock Text="{Binding SubName}" Foreground="{DynamicResource FaintBrush}" FontSize="11" TextTrimming="CharacterEllipsis"
                                                                Visibility="{Binding SubName, Converter={StaticResource EmptyCollapsed}}" />
@@ -1932,7 +1966,7 @@
                             <Grid Margin="0,0,0,8">
                                 <TextBlock Text="Badges" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
                                 <ui:Button HorizontalAlignment="Right" Appearance="Secondary" Padding="10,5" Command="{Binding ToggleGiveBadgeCommand}"
-                                           ToolTip="Give them a badge, like Creator co">
+                                           ToolTip="Give them a badge, like Co-creator">
                                     <StackPanel Orientation="Horizontal">
                                         <ui:SymbolIcon Symbol="Tag24" FontSize="14" />
                                         <TextBlock Text="Give a badge" Margin="5,0,0,0" />

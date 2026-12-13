@@ -17,7 +17,7 @@ public class ProfileMod
     public string? Url { get; set; }
 }
 
-/// <summary>A badge one friend gave another, like "Creator co".</summary>
+/// <summary>A badge one friend gave another, like "Co-creator".</summary>
 public class Badge
 {
     public string Label { get; set; } = "";
@@ -82,12 +82,55 @@ public static partial class Profiles
 
     public static readonly IReadOnlyList<BadgePreset> Presets = new[]
     {
-        new BadgePreset("Creator co", "★", "#E7B43B"),   // star, gold
+        new BadgePreset("Co-creator", "★", "#E7B43B"),   // star, gold
         new BadgePreset("Modder", "⚙", "#5AA9E6"),       // gear, blue
         new BadgePreset("Builder", "▣", "#6CCB5F"),      // block, green
         new BadgePreset("Host hero", "♛", "#A78BFA"),    // crown, purple
         new BadgePreset("OG", "✦", "#F08A4B"),           // spark, orange
     };
+
+    /// <summary>
+    /// Badges MCserver itself gives, so every copy shows them on that PC's name for everyone (0.9.23).
+    /// Keyed by the PC's Tailscale name, like the friends list.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, Badge[]> Official = new Dictionary<string, Badge[]>
+    {
+        ["logspc"] = new[] { new Badge { Label = "Co-creator", Icon = "★", Color = "#E7B43B", From = "MCserver" } },
+    };
+
+    public static IEnumerable<Badge> OfficialFor(string? pcName) =>
+        Official.TryGetValue(Key(pcName), out var l) ? l : Array.Empty<Badge>();
+
+    /// <summary>Two labels for the same badge: case, spaces and dashes don't count, and "Creator co" is "Co-creator".</summary>
+    public static string Canon(string? label)
+    {
+        var s = new string((label ?? "").Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+        return s == "creatorco" ? "cocreator" : s;
+    }
+
+    /// <summary>
+    /// The badges shown on a friend's name: MCserver's own, then the ones I gave, then the ones others gave them
+    /// (from their profile), each label once.
+    /// </summary>
+    public static List<(Badge badge, bool mine)> ShownFor(Settings s, string? friendPc, FriendProfile? profile, string? myPc)
+    {
+        var seen = new HashSet<string>();
+        var list = new List<(Badge, bool)>();
+        void Add(Badge b, bool mine) { if (seen.Add(Canon(b.Label))) list.Add((b, mine)); }
+        foreach (var b in OfficialFor(friendPc)) Add(b, false);
+        if (friendPc is not null) foreach (var b in GivenTo(s, friendPc)) Add(b, true);
+        var me = Key(myPc);
+        foreach (var b in profile?.Badges ?? new())
+            if (b.FromPc is null || b.FromPc != me) Add(b, false);
+        return list;
+    }
+
+    /// <summary>The badges on my own name: MCserver's own, then the ones friends gave me, each label once.</summary>
+    public static List<Badge> MineShown(Settings s, string? myPc)
+    {
+        var seen = new HashSet<string>();
+        return OfficialFor(myPc).Concat(AllReceived(s)).Where(b => seen.Add(Canon(b.Label))).ToList();
+    }
 
     /// <summary>The key a friend is kept under: their PC's Tailscale name, which stays when they go offline.</summary>
     public static string Key(string? pcName) => (pcName ?? "").Trim().ToLowerInvariant();
@@ -128,9 +171,9 @@ public static partial class Profiles
         var key = Key(friendPc);
         if (key.Length == 0) return "That friend has no name to keep it under.";
         if (CleanLabel(label) is not { } clean) return "Type a name for the badge.";
-        var preset = Presets.FirstOrDefault(p => p.Label.Equals(clean, StringComparison.OrdinalIgnoreCase));
+        var preset = Presets.FirstOrDefault(p => Canon(p.Label) == Canon(clean));
         var list = GivenTo(s, key).ToList();
-        if (list.Any(b => b.Label.Equals(clean, StringComparison.OrdinalIgnoreCase))) return null;
+        if (list.Any(b => Canon(b.Label) == Canon(clean))) return null;
         if (list.Count >= MaxBadgesPerFriend) return $"A friend can have up to {MaxBadgesPerFriend} badges from you. Take one off first.";
         list.Add(CleanBadge(new Badge
         {
