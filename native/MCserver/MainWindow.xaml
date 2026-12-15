@@ -1361,23 +1361,13 @@
                                             </Style>
                                         </TextBlock.Style>
                                     </TextBlock>
-                                    <ItemsControl ItemsSource="{Binding MyNameBadges}" VerticalAlignment="Center" Margin="0,4,0,0"
+                                    <ItemsControl ItemsSource="{Binding MyNameBadges}" ItemTemplate="{StaticResource NameBadgeBig}" VerticalAlignment="Center" Margin="8,4,0,0"
                                                   Visibility="{Binding HasMyNameBadges, Converter={StaticResource BoolVis}}">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
                                                 <WrapPanel Orientation="Horizontal" />
                                             </ItemsPanelTemplate>
                                         </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate DataType="{x:Type local:BadgeVm}">
-                                                <Border CornerRadius="8" Background="{Binding Back}" Padding="7,2" Margin="0,0,5,4" ToolTip="{Binding Tip}" VerticalAlignment="Center">
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <TextBlock Text="{Binding Icon}" Foreground="{Binding Fore}" FontSize="12" VerticalAlignment="Center" />
-                                                        <TextBlock Text="{Binding Label}" Foreground="{Binding Fore}" FontSize="12" FontWeight="SemiBold" Margin="3,0,0,0" VerticalAlignment="Center" />
-                                                    </StackPanel>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
                                     </ItemsControl>
                                 </WrapPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
@@ -1522,24 +1512,14 @@
                                                                 Visibility="{Binding IsHost, Converter={StaticResource BoolVis}}">
                                                             <TextBlock Text="host" FontSize="10" Foreground="{DynamicResource GrassBrush}" />
                                                         </Border>
-                                                        <!-- 0.9.23: badges next to their name, like LogsPC's Co-creator -->
-                                                        <ItemsControl ItemsSource="{Binding Badges}" VerticalAlignment="Center"
+                                                        <!-- 0.9.23: badges next to their name, like LogsPC's Co-creator (0.9.24: filled, with a glow) -->
+                                                        <ItemsControl ItemsSource="{Binding Badges}" ItemTemplate="{StaticResource NameBadge}" VerticalAlignment="Center"
                                                                       Visibility="{Binding HasBadges, Converter={StaticResource BoolVis}}">
                                                             <ItemsControl.ItemsPanel>
                                                                 <ItemsPanelTemplate>
                                                                     <WrapPanel Orientation="Horizontal" />
                                                                 </ItemsPanelTemplate>
                                                             </ItemsControl.ItemsPanel>
-                                                            <ItemsControl.ItemTemplate>
-                                                                            <DataTemplate DataType="{x:Type local:BadgeVm}">
-                                                                                <Border CornerRadius="8" Background="{Binding Back}" Padding="5,0" Margin="5,0,0,0" ToolTip="{Binding Tip}" VerticalAlignment="Center">
-                                                                                    <StackPanel Orientation="Horizontal">
-                                                                                        <TextBlock Text="{Binding Icon}" Foreground="{Binding Fore}" FontSize="10" VerticalAlignment="Center" />
-                                                                                        <TextBlock Text="{Binding Label}" Foreground="{Binding Fore}" FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0" VerticalAlignment="Center" />
-                                                                                    </StackPanel>
-                                                                                </Border>
-                                                                            </DataTemplate>
-                                                                        </ItemsControl.ItemTemplate>
                                                         </ItemsControl>
                                                     </WrapPanel>
                                                     <TextBlock Text="{Binding Activity}" Foreground="{Binding ActivityBrush}" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
@@ -1919,10 +1899,13 @@
                     </Grid>
                 </DataTemplate>
                 <DataTemplate x:Key="BadgeChip" DataType="{x:Type local:BadgeVm}">
-                    <Border CornerRadius="12" Background="{Binding Back}" Padding="10,4,6,4" Margin="0,0,6,6" ToolTip="{Binding Tip}">
+                    <Border CornerRadius="14" Background="{Binding Back}" BorderBrush="{Binding Edge}" BorderThickness="1" Padding="12,5,6,5" Margin="0,0,8,8" ToolTip="{Binding Tip}">
+                        <Border.Effect>
+                            <DropShadowEffect ShadowDepth="0" Color="{Binding Glow}" BlurRadius="{Binding GlowSize}" Opacity="{Binding GlowOpacity}" />
+                        </Border.Effect>
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{Binding Icon}" Foreground="{Binding Fore}" Margin="0,0,5,0" VerticalAlignment="Center" />
-                            <TextBlock Text="{Binding Label}" Foreground="{Binding Fore}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,4,0" />
+                            <TextBlock Text="{Binding Icon}" Foreground="{Binding Fore}" FontSize="15" Margin="0,0,6,0" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Label}" Foreground="{Binding Fore}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,4,0" />
                             <ui:Button Appearance="Transparent" Padding="3" Margin="0" VerticalAlignment="Center" ToolTip="Take this badge off"
                                        Visibility="{Binding Mine, Converter={StaticResource BoolVis}}"
                                        Command="{Binding DataContext.TakeBadgeCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
@@ -1999,10 +1982,10 @@
                                                         Command="{Binding DataContext.GivePresetBadgeCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
                                                     <Button.Template>
                                                         <ControlTemplate TargetType="Button">
-                                                            <Border x:Name="Chip" CornerRadius="12" Background="{Binding Back}" Padding="10,4">
+                                                            <Border x:Name="Chip" CornerRadius="14" Background="{Binding Back}" BorderBrush="#33FFFFFF" BorderThickness="1" Padding="12,5">
                                                                 <StackPanel Orientation="Horizontal">
-                                                                    <TextBlock Text="{Binding Icon}" Foreground="{Binding Fore}" Margin="0,0,5,0" />
-                                                                    <TextBlock Text="{Binding Label}" Foreground="{Binding Fore}" FontWeight="SemiBold" />
+                                                                    <TextBlock Text="{Binding Icon}" Foreground="{Binding Fore}" FontSize="14" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                                    <TextBlock Text="{Binding Label}" Foreground="{Binding Fore}" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" />
                                                                 </StackPanel>
                                                             </Border>
                                                             <ControlTemplate.Triggers>
@@ -2091,11 +2074,14 @@
                     </Grid>
                 </DataTemplate>
                 <DataTemplate x:Key="MyBadgeChip" DataType="{x:Type local:BadgeVm}">
-                    <Border CornerRadius="12" Background="{Binding Back}" Padding="10,4" Margin="0,0,6,6" ToolTip="{Binding Tip}">
+                    <Border CornerRadius="14" Background="{Binding Back}" BorderBrush="{Binding Edge}" BorderThickness="1" Padding="12,5" Margin="0,0,8,8" ToolTip="{Binding Tip}">
+                        <Border.Effect>
+                            <DropShadowEffect ShadowDepth="0" Color="{Binding Glow}" BlurRadius="{Binding GlowSize}" Opacity="{Binding GlowOpacity}" />
+                        </Border.Effect>
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{Binding Icon}" Foreground="{Binding Fore}" Margin="0,0,5,0" />
-                            <TextBlock Text="{Binding Label}" Foreground="{Binding Fore}" FontWeight="SemiBold" />
-                            <TextBlock Text="{Binding Badge.From, StringFormat=' · from {0}'}" Foreground="{Binding Fore}" Opacity="0.75" FontSize="11" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Icon}" Foreground="{Binding Fore}" FontSize="15" Margin="0,0,6,0" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Label}" Foreground="{Binding Fore}" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Badge.From, StringFormat=' · from {0}'}" Foreground="{Binding Fore}" Opacity="0.8" FontSize="12" VerticalAlignment="Center" />
                         </StackPanel>
                     </Border>
                 </DataTemplate>
