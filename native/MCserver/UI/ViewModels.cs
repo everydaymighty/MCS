@@ -1500,6 +1500,31 @@ public partial class MainViewModel : ObservableObject
         ShowModsTab?.Invoke();
     }
 
+    // 0.9.24: the small buttons on each pack in the Packs tab open the Mods tab on that pack, with the part asked for.
+
+    [RelayCommand]
+    async Task PackModUpdates(PackVm pack)
+    {
+        OpenMods(pack);
+        if (ModsPack?.Pack is not { Meta: not null } p) return;
+        await CheckModUpdatesCoreAsync(p, quiet: false);
+        if (ModsPack?.Pack.Slug == p.Slug && HasModUpdates) ModUpdatesOpen = true;
+    }
+
+    [RelayCommand]
+    void PackBringMods(PackVm pack)
+    {
+        OpenMods(pack);
+        if (!TransferOpen) ToggleTransfer();
+    }
+
+    [RelayCommand]
+    Task PackReadyToHost(PackVm pack)
+    {
+        OpenMods(pack);
+        return CheckHosting();
+    }
+
     // ------------------------------------------------------------------ history: world backups, mod snapshots, passing the host
 
     /// <summary>

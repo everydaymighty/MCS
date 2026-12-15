@@ -86,6 +86,7 @@ public static class WhatsNew
         {
             "Packs page: your own packs come first, and the ones we made (New pack, Make a pack, or a friend's) sit at the top of them with a Made by us tag.",
             "Popular on Modrinth: the most downloaded modpacks now show under your packs, ready to Get, leaving out the ones you already have.",
+            "Updates, Bring mods and Ready to host? are small buttons on each pack in the Packs tab now, and on the Mods tab they share one slim row instead of two big cards.",
         }),
         new("0.9.23", new[]
         {
