@@ -32,7 +32,38 @@ public static class FmLook
         "AccentButtonForeground", "AccentButtonForegroundPointerOver", "AccentButtonForegroundPressed",
     };
 
+    /// <summary>0.9.28: the night look's text: a soft white instead of pure white, easier on the eyes.</summary>
+    public static readonly Color NightInk = Color.FromRgb(0xE6, 0xE8, 0xEC);
+
     static readonly string[] DisabledKeys = { "ButtonBackgroundDisabled", "ButtonForegroundDisabled" };
+
+    /// <summary>
+    /// 0.9.28: WPF-UI's own control colours that MCserver's night look sets itself, so buttons, boxes and
+    /// lists sit quietly on the dark floor: solid fills a step above the cards, one thin flat edge instead of
+    /// WPF-UI's lighter top edge, and soft white text. Removed again for day and for FM's themes.
+    /// </summary>
+    static readonly (string Key, Color Color)[] NightControls =
+    {
+        ("ButtonBackground", Color.FromRgb(0x1B, 0x1D, 0x22)),
+        ("ButtonBackgroundPointerOver", Color.FromRgb(0x22, 0x25, 0x2B)),
+        ("ButtonBackgroundPressed", Color.FromRgb(0x17, 0x19, 0x1D)),
+        ("ButtonForeground", NightInk),
+        ("ButtonForegroundPointerOver", NightInk),
+        ("ButtonBorderBrushPressed", Color.FromRgb(0x22, 0x25, 0x2B)),
+        ("ControlElevationBorderBrush", Color.FromRgb(0x24, 0x27, 0x2D)),
+        ("TextControlElevationBorderBrush", Color.FromRgb(0x24, 0x27, 0x2D)),
+        ("TextControlBackground", Color.FromRgb(0x15, 0x17, 0x1B)),
+        ("TextControlBackgroundPointerOver", Color.FromRgb(0x19, 0x1B, 0x20)),
+        ("TextControlBackgroundFocused", Color.FromRgb(0x12, 0x13, 0x17)),
+        ("TextControlForeground", NightInk),
+        ("ComboBoxBackground", Color.FromRgb(0x1B, 0x1D, 0x22)),
+        ("ComboBoxBackgroundFocused", Color.FromRgb(0x1B, 0x1D, 0x22)),
+        ("ComboBoxBackgroundPointerOver", Color.FromRgb(0x22, 0x25, 0x2B)),
+        ("ComboBoxForeground", NightInk),
+    };
+
+    /// <summary>The night control keys MCserver sets (tests read these).</summary>
+    public static IEnumerable<string> NightControlKeys => NightControls.Select(c => c.Key);
     static bool _wasLight;
     static bool _themed;
 
@@ -90,9 +121,10 @@ public static class FmLook
 
     /// <param name="UiAccent">The accent for checkboxes, toggles and accent text, when it isn't <paramref name="Accent"/>.</param>
     /// <param name="Button">The primary buttons' own colour, when it isn't the accent's.</param>
+    /// <param name="Night">MCserver's own night look (0.9.28): quiet controls, soft white text, calmer primary buttons.</param>
     record Look(Color Window, Color Panel, Color Card, Color CardHover, Color Line, Color LineHover, Color Tile,
         Color Muted, Color Faint, Color? Text, Color Accent, double Corners, bool Light, bool Fm = false,
-        Color? UiAccent = null, Color? Button = null);
+        Color? UiAccent = null, Color? Button = null, bool Night = false);
 
     /// <summary>
     /// 0.9.12: MCserver's own day look: a white floor under a grey fog. Fog-grey window, white cards,
@@ -110,13 +142,18 @@ public static class FmLook
         Text: Color.FromRgb(0x1B, 0x1E, 0x24), Accent: Color.FromRgb(0x3A, 0x9A, 0x45), Corners: 10, Light: true,
         UiAccent: DayAccentBlue, Button: ButtonBlue);
 
+    /// <summary>
+    /// MCserver's own night look.
+    /// 0.9.28: cleaner and less bright. Cards sit just above the dark floor with a thin, faint edge,
+    /// chips and tiles are a step darker, and edges only show a little more on hover.
+    /// </summary>
     static Look Default() => new(
-        Window: Color.FromRgb(0x10, 0x11, 0x14), Panel: Color.FromRgb(0x14, 0x15, 0x19),
-        Card: Color.FromRgb(0x1D, 0x1F, 0x25), CardHover: Color.FromRgb(0x25, 0x28, 0x2F),
-        Line: Color.FromRgb(0x2C, 0x2F, 0x37), LineHover: Color.FromRgb(0x3A, 0x40, 0x4C),
-        Tile: Color.FromRgb(0x2A, 0x2D, 0x35),
-        Muted: Color.FromRgb(0x9E, 0xA3, 0xAE), Faint: Color.FromRgb(0x6B, 0x70, 0x7B),
-        Text: null, Accent: Green, Corners: 10, Light: false);
+        Window: Color.FromRgb(0x0F, 0x10, 0x13), Panel: Color.FromRgb(0x14, 0x15, 0x19),
+        Card: Color.FromRgb(0x17, 0x19, 0x1D), CardHover: Color.FromRgb(0x1C, 0x1E, 0x23),
+        Line: Color.FromRgb(0x21, 0x23, 0x29), LineHover: Color.FromRgb(0x2D, 0x31, 0x39),
+        Tile: Color.FromRgb(0x1F, 0x21, 0x26),
+        Muted: Color.FromRgb(0x9A, 0x9F, 0xAA), Faint: Color.FromRgb(0x6B, 0x70, 0x7B),
+        Text: null, Accent: Green, Corners: 10, Light: false, Night: true);
 
     static void ApplyColors(Look l)
     {
@@ -149,12 +186,13 @@ public static class FmLook
         res["CardCorner"] = new CornerRadius(l.Corners);
         res["SmallCorner"] = new CornerRadius(Math.Max(0, l.Corners * 0.8));
 
-        // FM's own text colour, where it has one (WPF-UI's text brushes otherwise).
+        // FM's own text colour, where it has one; the night look's soft white; WPF-UI's text brushes otherwise.
         foreach (var key in new[] { "TextFillColorPrimaryBrush" })
         {
-            if (l.Text is { } tc) Set(res, key, tc);
+            if ((l.Text ?? (l.Night ? NightInk : (Color?)null)) is { } tc) Set(res, key, tc);
             else res.Remove(key);
         }
+        ApplyNightControls(res, l);
 
         // FM's default font is Inter; use it when this PC has it.
         var inter = Fonts.SystemFontFamilies.Any(f => f.Source.Equals("Inter", StringComparison.OrdinalIgnoreCase));
@@ -162,6 +200,16 @@ public static class FmLook
         {
             if (l.Fm && inter) w.FontFamily = new FontFamily("Inter");
             else w.ClearValue(System.Windows.Controls.Control.FontFamilyProperty);
+        }
+    }
+
+    /// <summary>0.9.28: the night look's own control colours (see <see cref="NightControls"/>); gone for any other look.</summary>
+    static void ApplyNightControls(ResourceDictionary res, Look l)
+    {
+        foreach (var (key, color) in NightControls)
+        {
+            if (l.Night) Set(res, key, color);
+            else res.Remove(key);
         }
     }
 
@@ -177,19 +225,20 @@ public static class FmLook
         // 0.9.14: the backdrop behind the skin fades out at its edges, so it has no hard bottom edge.
         res["SkyBrush"] = day
             ? Linear(new Point(0.5, 0), new Point(0.5, 1), (0, Hex("#BCC2C9")), (0.55, Mix(Hex("#BCC2C9"), Colors.White, 0.6)), (1, Color.FromArgb(0, 0xFF, 0xFF, 0xFF)))
-            : Radial((0, Hex("#2A3B2C")), (0.7, Color.FromArgb(0x60, 0x1E, 0x27, 0x20)), (1, Color.FromArgb(0, 0x14, 0x15, 0x19)));
+            : Radial((0, Hex("#233227")), (0.7, Color.FromArgb(0x50, 0x1C, 0x24, 0x1E)), (1, Color.FromArgb(0, 0x14, 0x15, 0x19)));
         // The hosting panel is tall: fog most of the way, floor at the bottom. State colours tint the fog.
-        res["HeroBrush"] = day ? Fog("#C6CBD1", 0.84) : Diagonal("#22252D", "#1A1C22");
+        // 0.9.28: at night the hosting panel is a step quieter, closer to the floor.
+        res["HeroBrush"] = day ? Fog("#C6CBD1", 0.84) : Diagonal("#1B1D23", "#15161B");
         // By day the state colours are only a very light hint in the fog.
-        res["HeroHostingBrush"] = day ? Fog(Hint("#7FC774"), 0.84) : Diagonal("#24402A", "#1A231C");
-        res["HeroFriendBrush"] = day ? Fog(Hint("#6FA8D6"), 0.84) : Diagonal("#1F3546", "#181E25");
-        res["HeroWarnBrush"] = day ? Fog(Hint("#D9B45A"), 0.84) : Diagonal("#3A3220", "#1F1D18");
-        Set(res, "HeroHostingLine", Hex(day ? "#9CCB95" : "#3C6B37"));
-        Set(res, "HeroFriendLine", Hex(day ? "#93BEDC" : "#2E5A78"));
-        Set(res, "HeroWarnLine", Hex(day ? "#D9BE7A" : "#5E4E25"));
+        res["HeroHostingBrush"] = day ? Fog(Hint("#7FC774"), 0.84) : Diagonal("#1F3524", "#161D18");
+        res["HeroFriendBrush"] = day ? Fog(Hint("#6FA8D6"), 0.84) : Diagonal("#1A2C3A", "#151A20");
+        res["HeroWarnBrush"] = day ? Fog(Hint("#D9B45A"), 0.84) : Diagonal("#302A1C", "#1A1915");
+        Set(res, "HeroHostingLine", Hex(day ? "#9CCB95" : "#30552D"));
+        Set(res, "HeroFriendLine", Hex(day ? "#93BEDC" : "#264A63"));
+        Set(res, "HeroWarnLine", Hex(day ? "#D9BE7A" : "#4D4020"));
         // 0.9.20: by day the "who's hosting" bar is a light blue, to go with the blue buttons.
-        Set(res, "HostPillBrush", Hex(day ? "#E8F2FB" : "#16241A"));
-        Set(res, "HostPillLine", Hex(day ? "#A6CBEC" : "#2C4A33"));
+        Set(res, "HostPillBrush", Hex(day ? "#E8F2FB" : "#132017"));
+        Set(res, "HostPillLine", Hex(day ? "#A6CBEC" : "#24392A"));
     }
 
     /// <summary>
@@ -200,6 +249,8 @@ public static class FmLook
     static void ApplyButtons(Application app, ResourceDictionary res, Look l)
     {
         var fill = l.Button ?? (app.TryFindResource("AccentFillColorDefault") is Color c ? c : (Color?)null);
+        // 0.9.28: at night the Windows accent is a calmer, deeper shade of itself, with white text on it.
+        if (l.Night && fill is { } bright) fill = Calm(bright, l.Window);
         if (fill is not { } f)
         {
             foreach (var k in ButtonKeys) res.Remove(k);
@@ -208,7 +259,7 @@ public static class FmLook
         {
             var text = TextOn(f, l.Text ?? Colors.White);
             // Hover a little deeper (by day) or lighter (at night), pressed a little more.
-            var hover = l.Light ? Mix(f, Colors.Black, 0.07) : Mix(f, Colors.White, 0.10);
+            var hover = l.Light ? Mix(f, Colors.Black, 0.07) : Mix(f, Colors.White, l.Night ? 0.08 : 0.10);
             var pressed = l.Light ? Mix(f, Colors.Black, 0.14) : Mix(f, Colors.Black, 0.10);
             Set(res, "AccentButtonBackground", f);
             Set(res, "AccentButtonBackgroundPointerOver", hover);
@@ -229,6 +280,18 @@ public static class FmLook
         {
             foreach (var k in DisabledKeys) res.Remove(k);
         }
+    }
+
+    /// <summary>
+    /// 0.9.28: a calmer shade of a bright button colour for the night look: deepened towards the floor,
+    /// just enough that white text reads well on it (and still does on the lighter hover).
+    /// Colours that are already deep enough stay as they are.
+    /// </summary>
+    public static Color Calm(Color fill, Color floor)
+    {
+        var f = fill;
+        for (var t = 0.05; Contrast(f, Colors.White) < 5.2 && t <= 0.8; t += 0.05) f = Mix(fill, floor, t);
+        return f;
     }
 
     /// <summary>
