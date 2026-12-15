@@ -568,11 +568,29 @@ else
             var nightOk = !MCserver.UI.FmLook.IsLight && !Own("ButtonForegroundDisabled")
                 && (!Own("AccentButtonBackground")
                     || MCserver.UI.FmLook.Contrast(Col("AccentButtonBackground"), Col("AccentButtonForeground")) >= 4.5);
+            // 0.9.28: night is cleaner and less bright: quiet control colours with one flat edge, soft white text,
+            // thin faint card edges, and primary buttons a calmer shade with white text (hover too).
+            var nightQuiet = MCserver.UI.FmLook.NightControlKeys.All(Own)
+                && app.Resources["ControlElevationBorderBrush"] is System.Windows.Media.SolidColorBrush
+                && Col("TextFillColorPrimaryBrush") == MCserver.UI.FmLook.NightInk
+                && Col("LineBrush") == System.Windows.Media.Color.FromRgb(0x21, 0x23, 0x29)
+                && MCserver.UI.FmLook.Luminance(Col("CardBrush")) < MCserver.UI.FmLook.Luminance(System.Windows.Media.Color.FromRgb(0x1D, 0x1F, 0x25))
+                && (!Own("AccentButtonBackground")
+                    || (Col("AccentButtonForeground") == System.Windows.Media.Colors.White
+                        && MCserver.UI.FmLook.Contrast(Col("AccentButtonBackgroundPointerOver"), Col("AccentButtonForegroundPointerOver")) >= 4.5));
+            var calm = MCserver.UI.FmLook.Calm(System.Windows.Media.Color.FromRgb(0x06, 0x93, 0xFF), System.Windows.Media.Color.FromRgb(0x0F, 0x10, 0x13));
+            var calmOk = MCserver.UI.FmLook.Contrast(calm, System.Windows.Media.Colors.White) >= 5.2
+                && MCserver.UI.FmLook.Luminance(calm) < MCserver.UI.FmLook.Luminance(System.Windows.Media.Color.FromRgb(0x06, 0x93, 0xFF));
+            // ...and none of that stays on for day.
+            st.Look = "day";
+            MCserver.UI.FmLook.Apply(st);
+            var dayClean = !MCserver.UI.FmLook.NightControlKeys.Any(Own) && Col("TextFillColorPrimaryBrush") != MCserver.UI.FmLook.NightInk
+                && Col("AccentButtonBackground") == MCserver.UI.FmLook.ButtonBlue;
             // A light FM theme whose accent falls back to the bright green gets dark text on it, not white.
             st.MatchFm = true; st.FmTheme = new FmTheme { Bg = "#f5f5f0", Text = "#1a1a1a", Accent = "#1a1a1a" };
             MCserver.UI.FmLook.Apply(st);
             var fmLightOk = MCserver.UI.FmLook.Contrast(Col("AccentButtonBackground"), Col("AccentButtonForeground")) >= 4.5;
-            themeResult = $"{dark}|{light}|{greenFallback}|{back}|{day}|{autoNight}|{autoDay}|{fmWins}|{dayBlue}|{nightOk}|{fmLightOk}";
+            themeResult = $"{dark}|{light}|{greenFallback}|{back}|{day}|{autoNight}|{autoDay}|{fmWins}|{dayBlue}|{nightOk}|{fmLightOk}|{nightQuiet && calmOk}|{dayClean}";
         }
         catch (Exception e) { themeResult = "error " + e.Message; }
     });
@@ -590,6 +608,8 @@ else
     Check("day buttons are blue with readable text (hover, pressed, disabled too)", parts.ElementAtOrDefault(8) == "True");
     Check("night buttons have readable text", parts.ElementAtOrDefault(9) == "True");
     Check("light FM theme buttons have readable text", parts.ElementAtOrDefault(10) == "True");
+    Check("night look is quiet: flat thin edges, soft white text, calmer buttons", parts.ElementAtOrDefault(11) == "True");
+    Check("day look keeps none of the night look's control colours", parts.ElementAtOrDefault(12) == "True");
     if (themeResult?.StartsWith("error") == true) Console.WriteLine("  " + themeResult);
 }
 

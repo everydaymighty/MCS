@@ -6,9 +6,11 @@
         Title="MCserver" Width="1360" Height="800" MinWidth="1140" MinHeight="640"
         WindowStartupLocation="CenterScreen"
         ExtendsContentIntoTitleBar="True"
-        WindowBackdropType="Mica"
+        WindowBackdropType="None"
         WindowCornerPreference="Round"
         Background="{DynamicResource BackdropBrush}">
+    <!-- 0.9.28: no Mica. Mica took the window's own background away and showed a grey one at night;
+         now night and day both stand on BackdropBrush (FmLook). -->
 
     <Grid>
         <Grid.RowDefinitions>
