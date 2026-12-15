@@ -82,9 +82,14 @@ public static class WhatsNew
 
     public static readonly Note[] Notes =
     {
-        new("0.9.27", new[]
+        new("0.9.28", new[]
         {
             "Mods tab: press a mod in the Modrinth or CurseForge list to open it. You see its photos (big, with arrows and small pictures to pick from), its whole description, downloads, when it was updated, where it runs, which Minecraft versions and loaders it has, whether it fits your pack, and its links. Add it to the pack right there.",
+        }),
+        new("0.9.27", new[]
+        {
+            "Co-creator glows blue: LogsPC's Co-creator badge is a bright blue now, with a stronger glow, wherever it shows.",
+            "Give a badge: the Co-creator choice is blue too.",
         }),
         new("0.9.26", new[]
         {

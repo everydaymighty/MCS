@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 using MCserver.Core;
 using MCserver.UI;
 
-/// <summary>0.9.27 checks: a mod's details window in the Mods tab (photos, description, facts, links, Add).</summary>
+/// <summary>0.9.28 checks: a mod's details window in the Mods tab (photos, description, facts, links, Add).</summary>
 static class ModDetailsTests
 {
     public static void Run(Action<string, bool> Check)
