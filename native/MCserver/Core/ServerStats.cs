@@ -88,6 +88,11 @@ public static class WhatsNew
             "Thinner, quieter edges: cards, buttons, search boxes and lists have one thin faint edge, and only show it a little more when you point at them.",
             "Easier on the eyes: text is a soft white, and the blue buttons are a calmer, deeper blue with white text. The day look stays as it was.",
         }),
+        new("0.9.27", new[]
+        {
+            "Co-creator glows blue: LogsPC's Co-creator badge is a bright blue now, with a stronger glow, wherever it shows.",
+            "Give a badge: the Co-creator choice is blue too.",
+        }),
         new("0.9.26", new[]
         {
             "Packs page: your own packs come first, and the ones we made (New pack, Make a pack, or a friend's) sit at the top of them with a Made by us tag.",

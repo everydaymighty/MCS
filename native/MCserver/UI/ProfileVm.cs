@@ -15,7 +15,7 @@ public class BadgeVm
     public string Icon => Badge.Icon;
     /// <summary>Given by me (so I can take it off).</summary>
     public bool Mine { get; init; }
-    /// <summary>One of MCserver's own badges, like LogsPC's Co-creator: drawn in gold with a glow (0.9.24).</summary>
+    /// <summary>One of MCserver's own badges, like LogsPC's Co-creator: drawn with a strong glow in its color (0.9.25; blue since 0.9.27).</summary>
     public bool Official { get; init; }
     /// <summary>The text on the badge: dark on a light badge, white on a dark one, so it always reads.</summary>
     public Brush Fore { get; init; } = Brushes.White;
@@ -25,8 +25,8 @@ public class BadgeVm
     public Brush Edge { get; init; } = Brushes.Transparent;
     /// <summary>The badge's color, for the soft glow under it.</summary>
     public Color Glow { get; init; } = Colors.Black;
-    public double GlowOpacity => Official ? 0.75 : 0.35;
-    public double GlowSize => Official ? 10 : 5;
+    public double GlowOpacity => Official ? 0.95 : 0.35;
+    public double GlowSize => Official ? 16 : 5;
     public string Tip => Mine ? $"You gave them {Label}. Press × to take it off." : Badge.From is { } f ? $"{Label}, from {f}" : Label;
 
     public static BadgeVm From(Badge b, bool mine)
@@ -79,7 +79,7 @@ static class ProfileColors
     /// <summary>Text that reads on a badge of this color.</summary>
     public static Brush TextOn(Color c) => Solid(Lightness(c) > 0.6 ? Color.FromRgb(0x1C, 0x16, 0x08) : Colors.White, 0xFF);
 
-    /// <summary>A badge's fill: its color, lighter at the top. MCserver's own badges get a brighter gold sheen.</summary>
+    /// <summary>A badge's fill: its color, lighter at the top. MCserver's own badges get a brighter sheen.</summary>
     public static Brush Fill(Color c, bool official)
     {
         var g = new LinearGradientBrush { StartPoint = new System.Windows.Point(0, 0), EndPoint = new System.Windows.Point(0, 1) };
