@@ -20,6 +20,10 @@ public partial class FriendVm : ObservableObject
     [ObservableProperty] bool _isHost;
     [ObservableProperty] bool _isOffline;
     [ObservableProperty] bool _busy;
+    /// <summary>0.9.23: badges shown next to their name, like LogsPC's Co-creator.</summary>
+    [ObservableProperty] List<BadgeVm> _badges = new();
+    [ObservableProperty] bool _hasBadges;
+    internal string BadgeSig = "";
     public FriendInfo Info { get; set; } = null!;
     public string Key => Info.Ip ?? Info.Name;
 }
@@ -32,6 +36,8 @@ public partial class PackVm : ObservableObject
     public string Mc => Pack.Meta?.McVersion is { } v ? $"Minecraft {v}" : "";
     public string Version => Pack.Meta?.VersionNumber is { } v ? $"v{v}" : Pack.Meta?.Revision is { } r && r > DateTimeOffset.MinValue ? $"Updated {r.LocalDateTime:MMM d, h:mm tt}" : "";
     public bool FromModrinth => Pack.Meta?.ModrinthProject is not null;
+    /// <summary>0.9.26: made by us (New pack, Make a pack, or a friend's made pack). These come first, with a "Made by us" tag.</summary>
+    public bool Made => MCserver.Core.Packs.IsMade(Pack);
     /// <summary>The pack's own icon (icon.png, e.g. from New pack), or null for the cube.</summary>
     public ImageSource? IconImage { get; } 
     public bool HasIcon => IconImage is not null;
@@ -154,6 +160,8 @@ public partial class InstanceVm : ObservableObject
         : $"{(Inst.Loader is { } l && l != "vanilla" ? Launchers.LoaderName(l) + " · " : "")}Minecraft {Inst.McVersion}";
     public string LinkedTo { get; init; } = "";
     public bool IsLinked => LinkedTo.Length > 0;
+    /// <summary>0.9.22: a modded instance not set up by MCserver can be made into a pack, whole.</summary>
+    public bool CanMakePack => !IsLinked && Inst.McVersion is not null && Inst.Loader is { } l && l != "vanilla";
     [ObservableProperty] bool _busy;
 }
 
@@ -180,6 +188,10 @@ public partial class ModItemVm : ObservableObject
     public string Sub => Entry.ClientOnly ? $"{Entry.FileName} · only on players' PCs" : Entry.FileName;
     public string? Icon => Entry.Icon;
     public string Description => Entry.Description ?? "";
+    // 0.9.13: click a mod to open its details.
+    [ObservableProperty] bool _detailsOpen;
+    public string DetailsText => string.IsNullOrWhiteSpace(Entry.Description) ? "No description for this mod." : Entry.Description!;
+    public bool HasPage => !string.IsNullOrEmpty(Entry.ProjectId);
     [ObservableProperty] bool _busy;
 }
 
@@ -219,6 +231,13 @@ public partial class MainViewModel : ObservableObject
     public ObservableCollection<FriendVm> Friends { get; } = new();
     public ObservableCollection<PackVm> Packs { get; } = new();
     public ObservableCollection<HitVm> SearchResults { get; } = new();
+    /// <summary>0.9.26: popular modpacks on Modrinth, under your own packs (ones you already have are left out).</summary>
+    public ObservableCollection<HitVm> PopularPacks { get; } = new();
+    List<SearchHit> _popularAll = new();
+    [ObservableProperty] bool _hasPopular;
+    [ObservableProperty] bool _popularLoading;
+    [ObservableProperty] string _popularNote = "";
+    const int PopularShown = 10;
     public ObservableCollection<LogLine> Log { get; } = new();
     public ObservableCollection<OfferVm> Offers { get; } = new();
     public ObservableCollection<LauncherVm> LaunchersList { get; } = new();
@@ -239,7 +258,13 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] bool _hasModHits;
     [ObservableProperty] bool _canLoadMoreMods;
     public event Action? ShowModsTab;
-    partial void OnModsPackChanged(PackVm? value) { if (value?.Pack.Slug != _modsSlug) _ = LoadModsAsync(); }
+    partial void OnModsPackChanged(PackVm? value)
+    {
+        if (value?.Pack.Slug != _modsSlug) _ = LoadModsAsync();
+        // 0.9.18: the "bring mods from" list is checked against this pack, and the hosting check is per pack.
+        HostingIssues.Clear(); HasHostingIssues = false; HostingLine = "";
+        if (TransferOpen) { _ = RefreshTransferSourcesAsync(); _ = LoadTransferAsync(); }
+    }
     partial void OnModsFilterChanged(string value) => ApplyModsFilter();
     [ObservableProperty] PackVm? _launcherPack;
     [ObservableProperty] bool _noLaunchers;
@@ -396,6 +421,35 @@ public partial class MainViewModel : ObservableObject
     public event Action? ThemeChanged;
     public void NotifyThemeChanged() { OnPropertyChanged(nameof(HasFmTheme)); OnPropertyChanged(nameof(FmThemeName)); MatchFm = Core.Settings.MatchFm; }
 
+    // 0.9.12: night and day. The title bar's sun/moon button goes Night → Day → Auto (follows the clock).
+    public Wpf.Ui.Controls.SymbolRegular LookIcon => Core.Settings.Look switch
+    {
+        "day" => Wpf.Ui.Controls.SymbolRegular.WeatherSunny24,
+        "auto" => Wpf.Ui.Controls.SymbolRegular.Clock24,
+        _ => Wpf.Ui.Controls.SymbolRegular.WeatherMoon24,
+    };
+    public string LookTip => Core.Settings.Look switch
+    {
+        "day" => "Day look. Click for Auto (day from 7 AM to 7 PM).",
+        "auto" => $"Auto: {(MCserver.UI.FmLook.IsDaytime(MCserver.UI.FmLook.Now()) ? "day" : "night")} right now. Click for Night.",
+        _ => "Night look. Click for Day.",
+    };
+    public void RefreshLook() { OnPropertyChanged(nameof(LookIcon)); OnPropertyChanged(nameof(LookTip)); }
+
+    [RelayCommand]
+    void CycleLook()
+    {
+        var next = Core.Settings.Look switch { "night" => "day", "day" => "auto", _ => "night" };
+        Core.Settings.Look = next;
+        // Picking a look means MCserver's own, not FM's colours.
+        if (Core.Settings.MatchFm && Core.Settings.FmTheme is not null) { Core.Settings.MatchFm = false; MatchFm = false; }
+        Core.Settings.Save();
+        ThemeChanged?.Invoke();
+        RefreshLook();
+        Toast?.Invoke(next switch { "day" => "Day look", "auto" => "Auto look", _ => "Night look" },
+            next == "auto" ? "Day from 7 AM to 7 PM, night the rest." : "", "good");
+    }
+
     [ObservableProperty] bool _autoPassHost = true;
     [ObservableProperty] bool _autoApproveFriends = true;
     [ObservableProperty] bool _notifyFriends = true;
@@ -476,7 +530,8 @@ public partial class MainViewModel : ObservableObject
         Core.NetworkChanged += () => _ = _ui(Refresh);
         Core.HandoffPhase += t => _ = _ui(() => { ShowProgress = true; ProgressIndeterminate = true; ProgressText = t; });
         Core.WorldProgress += (stage, pct, detail) => _ = _ui(() => OnWorldProgress(stage, pct, detail));
-        Core.Server.LogLine += l => _ = _ui(() => AppendLog(l));
+        // 0.9.16: the answers to MCserver's own TPS question feed the graph instead of the console.
+        Core.Server.LogLine += l => _ = _ui(() => { if (!SwallowStatLine(l)) AppendLog(l); });
         InitModFix();
         Core.Server.StateChanged += () => _ = _ui(Refresh);
         Core.PacksChanged += () => _ = _ui(() => { RefreshPacks(); Refresh(); });
@@ -492,9 +547,11 @@ public partial class MainViewModel : ObservableObject
 
         MyName = Core.Settings.MinecraftName ?? "";
         RefreshPacks();
+        _ = LoadPopular();
         RefreshLaunchers();
         _ = LoadSkinAsync();
         _ = UpdateLoopAsync();
+        _ = HostingLoopAsync();
         await Core.StartAsync();
         Refresh();
     }
@@ -806,6 +863,7 @@ public partial class MainViewModel : ObservableObject
             vm.StatusBrush = Palette.For(f.Kind);
             vm.ActivityBrush = f.Kind is ActivityKind.Hosting or ActivityKind.Playing or ActivityKind.InGame ? Palette.For(f.Kind) : Palette.Muted;
         }
+        RefreshNameBadges();
         var online = list.Count(f => f.Online);
         OnlineCount = list.Count == 0 ? "" : $"{online} online";
         NoFriends = list.Count == 0;
@@ -815,9 +873,10 @@ public partial class MainViewModel : ObservableObject
     {
         var keep = SelectedPack?.Pack.Slug ?? Core.Settings.LastPack;
         Packs.Clear();
-        foreach (var p in MCserver.Core.Packs.ListInstalled()) Packs.Add(new PackVm(p));
+        foreach (var p in MCserver.Core.Packs.OrderForPage(MCserver.Core.Packs.ListInstalled())) Packs.Add(new PackVm(p));
         SelectedPack = Packs.FirstOrDefault(p => p.Pack.Slug == keep && p.Ready) ?? Packs.FirstOrDefault(p => p.Ready);
         HasPacks = Packs.Count > 0;
+        ShowPopular();
         LauncherPack = Packs.FirstOrDefault(p => p.Pack.Slug == LauncherPack?.Pack.Slug && p.Ready) ?? SelectedPack;
         ModsPack = Packs.FirstOrDefault(p => p.Pack.Slug == _modsSlug && p.Ready) ?? Packs.FirstOrDefault(p => p.Ready);
     }
@@ -878,10 +937,10 @@ public partial class MainViewModel : ObservableObject
         }
         if (offer is null && _onlineOffer is { } online)
         {
-            ShowProgress = true; ProgressIndeterminate = false; ProgressText = $"Downloading MCserver {online.Version}â€¦";
+            ShowProgress = true; ProgressIndeterminate = false; ProgressText = $"Downloading MCserver {online.Version}…";
             try
             {
-                await AppUpdate.InstallOnlineAsync(online, pct => _ui(() => { ProgressValue = pct; ProgressText = $"Downloading MCserver {online.Version} Â· {pct}%"; }), FmApi.FmMode);
+                await AppUpdate.InstallOnlineAsync(online, pct => _ui(() => { ProgressValue = pct; ProgressText = $"Downloading MCserver {online.Version} · {pct}%"; }), FmApi.FmMode);
                 QuitForUpdate?.Invoke();
             }
             catch (Exception e) { Toast?.Invoke("Update failed", e.Message, "bad"); ShowProgress = false; }
@@ -1164,6 +1223,8 @@ public partial class MainViewModel : ObservableObject
     }
     partial void OnModSearchTextChanged(string value)
     {
+        // 0.9.17: results come up as you type (after a short pause), no Search press needed.
+        _ = SearchAsYouTypeAsync(value);
         if (_sortTouched) return;
         // Typed text sorts by best match; back to popular when the box is cleared.
         var want = string.IsNullOrWhiteSpace(value) ? "downloads" : "relevance";
@@ -1217,6 +1278,7 @@ public partial class MainViewModel : ObservableObject
             if (_modsSlug != pack.Slug) return;
             _allMods = mods.OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).Select(m => new ModItemVm { Entry = m }).ToList();
             ApplyModsFilter();
+            MaybeAutoCheckModUpdates(pack);
             await RefreshBrowseAsync();
         }
         finally { ModsLoading = false; }
@@ -1232,6 +1294,17 @@ public partial class MainViewModel : ObservableObject
         ModsHeader = f.Length > 0 && PackMods.Count != n
             ? $"In this pack · {PackMods.Count} of {n} {(n == 1 ? "mod" : "mods")}"
             : $"In this pack · {n} {(n == 1 ? "mod" : "mods")}";
+    }
+
+    int _typeSeq;
+    async Task SearchAsYouTypeAsync(string value)
+    {
+        var seq = ++_typeSeq;
+        await Task.Delay(350);
+        if (seq != _typeSeq || ModSearchText != value || ModsPack?.Pack.Meta is null) return;
+        var t = value.Trim();
+        if (t.Length is > 0 and < 2) return;
+        await SearchMods();
     }
 
     [RelayCommand]
@@ -1257,8 +1330,10 @@ public partial class MainViewModel : ObservableObject
             }
             else
             {
-                hits = await Task.Run(() => ModBrowser.SearchAsync(pack, query, offset, category, sort));
-                more = hits.Count == 30;
+                // 0.9.17: close spellings find the mod too (the first page only; more pages are Modrinth's own).
+                hits = offset == 0 ? await Task.Run(() => FuzzySearch.SearchAsync(pack, query, category, sort))
+                    : await Task.Run(() => ModBrowser.SearchAsync(pack, query, offset, category, sort));
+                more = hits.Count >= 20;
             }
             if (seq != _modsSearchSeq) return;   // a newer search took over
             var names = ModBrowser.DefaultCategories.Concat(_modrinthCategories).GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First().Name);
@@ -1303,9 +1378,68 @@ public partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
+    void ToggleModDetails(ModItemVm mod) => mod.DetailsOpen = !mod.DetailsOpen;
+
+    [RelayCommand]
+    void OpenModItemPage(ModItemVm mod)
+    {
+        if (mod.Entry.ProjectId is { Length: > 0 } id && id.All(c => char.IsLetterOrDigit(c) || c is '-' or '_'))
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo($"https://modrinth.com/mod/{id}") { UseShellExecute = true }); } catch { }
+    }
+
+    [RelayCommand]
+    void ShowModFile(ModItemVm mod)
+    {
+        if (File.Exists(mod.Entry.Path))
+            try { System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{mod.Entry.Path}\""); } catch { }
+    }
+
+    [RelayCommand]
     void OpenModPage(ModHitVm hit)
     {
         if (hit.Hit.Url is { } url && url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+    }
+
+    // ------------------------------------------------------------------ 0.9.26: a mod's details window
+
+    [ObservableProperty] ModDetailsVm? _openModDetails;
+    public event Action? ShowModDetailsDialog;
+    int _modDetailsSeq;
+
+    /// <summary>Press a mod in the Modrinth / CurseForge list: open its photos, description and details.</summary>
+    [RelayCommand]
+    async Task ShowModDetails(ModHitVm hit)
+    {
+        var pack = ModsPack?.Pack;
+        var details = ModDetailsVm.From(hit, hit.Tags);
+        OpenModDetails = details;
+        ShowModDetailsDialog?.Invoke();
+        var seq = ++_modDetailsSeq;
+        if (!Browse.IsProjectId(hit.Hit.ProjectId, hit.Hit.Source)) return;
+        details.Loading = true;
+        try
+        {
+            var reply = await Task.Run(() => Browse.ProjectAsync(hit.Hit.ProjectId, hit.Hit.Source, pack));
+            if (seq == _modDetailsSeq) details.Fill(reply, pack, DateTimeOffset.Now);
+        }
+        catch (Exception e) { if (seq == _modDetailsSeq) details.Error = $"Couldn't load the rest from {details.SourceName}. {e.Message}"; }
+        finally { details.Loading = false; }
+    }
+
+    [RelayCommand]
+    void PickModPhoto(ModPhotoVm photo) { if (OpenModDetails is { } d && d.Photos.Contains(photo)) d.Photo = photo; }
+
+    [RelayCommand]
+    void NextModPhoto() => OpenModDetails?.Step(1);
+
+    [RelayCommand]
+    void PrevModPhoto() => OpenModDetails?.Step(-1);
+
+    [RelayCommand]
+    void OpenModLink(ModLink link)
+    {
+        if (ModDetails.Https(link.Url) is { } url)
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
     }
 
@@ -1406,6 +1540,31 @@ public partial class MainViewModel : ObservableObject
     {
         ModsPack = Packs.FirstOrDefault(p => p.Pack.Slug == pack.Pack.Slug);
         ShowModsTab?.Invoke();
+    }
+
+    // 0.9.26: the small buttons on each pack in the Packs tab open the Mods tab on that pack, with the part asked for.
+
+    [RelayCommand]
+    async Task PackModUpdates(PackVm pack)
+    {
+        OpenMods(pack);
+        if (ModsPack?.Pack is not { Meta: not null } p) return;
+        await CheckModUpdatesCoreAsync(p, quiet: false);
+        if (ModsPack?.Pack.Slug == p.Slug && HasModUpdates) ModUpdatesOpen = true;
+    }
+
+    [RelayCommand]
+    void PackBringMods(PackVm pack)
+    {
+        OpenMods(pack);
+        if (!TransferOpen) ToggleTransfer();
+    }
+
+    [RelayCommand]
+    Task PackReadyToHost(PackVm pack)
+    {
+        OpenMods(pack);
+        return CheckHosting();
     }
 
     // ------------------------------------------------------------------ history: world backups, mod snapshots, passing the host
@@ -1683,6 +1842,7 @@ public partial class MainViewModel : ObservableObject
         SkinHint = "Loading your character…";
         _ = LoadSkinAsync();
         _ = UpdateLoopAsync();
+        _ = HostingLoopAsync();
     }
 
     // ------------------------------------------------------------------ hosting
@@ -2122,7 +2282,7 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     async Task CheckUpdate()
     {
-        Toast?.Invoke("Checking for updatesâ€¦", "", "info");
+        Toast?.Invoke("Checking for updates…", "", "info");
         await CheckPeerUpdateAsync(forceOnline: true);
         if (_updateOffer is not null || _onlineOffer is not null) { await ApplyUpdate(); return; }
         if (OwnExeMissing) { Toast?.Invoke("Updates", "Updating only works in MCserver.exe.", "info"); return; }
@@ -2148,6 +2308,32 @@ public partial class MainViewModel : ObservableObject
         finally { Searching = false; }
     }
 
+    /// <summary>0.9.26: fills Popular on Modrinth at the bottom of the Packs page.</summary>
+    [RelayCommand]
+    async Task LoadPopular()
+    {
+        if (PopularLoading) return;
+        PopularLoading = true; PopularNote = "";
+        try
+        {
+            _popularAll = await MCserver.Core.Packs.PopularAsync(PopularShown + 10);
+            ShowPopular();
+            if (_popularAll.Count == 0) PopularNote = "Modrinth didn't list any popular packs just now.";
+        }
+        catch (Exception e) { PopularNote = "Couldn't load popular packs: " + e.Message; }
+        finally { PopularLoading = false; }
+    }
+
+    void ShowPopular()
+    {
+        var shown = MCserver.Core.Packs.PopularNotInstalled(_popularAll, Packs.Select(p => p.Pack), PopularShown);
+        var busy = PopularPacks.Where(h => h.Installing).Select(h => h.Hit.Id).ToHashSet();
+        if (PopularPacks.Select(h => h.Hit.Id).SequenceEqual(shown.Select(h => h.Id))) { HasPopular = PopularPacks.Count > 0; return; }
+        PopularPacks.Clear();
+        foreach (var h in shown) PopularPacks.Add(new HitVm { Hit = h, Installing = busy.Contains(h.Id) });
+        HasPopular = PopularPacks.Count > 0;
+    }
+
     [RelayCommand]
     Task Install(HitVm hit) => RunInstall(hit.Title, p => MCserver.Core.Packs.InstallPackAsync(hit.Hit.Id, p), hit);
 
@@ -2165,6 +2351,54 @@ public partial class MainViewModel : ObservableObject
         var dlg = new OpenFileDialog { Title = "Pick a server pack .zip (e.g. All the Mods 10 server files)", Filter = "Server pack (*.zip)|*.zip" };
         if (FmApi.ShowInFront(dlg) != true) return;
         await RunInstall(Path.GetFileNameWithoutExtension(dlg.FileName), p => MCserver.Core.Packs.ImportServerPackAsync(dlg.FileName, p));
+    }
+
+    /// <summary>0.9.22: one button for any modpack file. It works out whether it's a .mrpack, a CurseForge modpack
+    /// or a server pack, and brings the whole pack in.</summary>
+    [RelayCommand]
+    async Task ImportPackFile()
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "Pick a modpack file (.mrpack, or a CurseForge modpack or server pack .zip)",
+            Filter = "Modpacks (*.mrpack;*.zip)|*.mrpack;*.zip|All files (*.*)|*.*",
+        };
+        if (FmApi.ShowInFront(dlg) != true) return;
+        var file = dlg.FileName;
+        var title = Path.GetFileNameWithoutExtension(file);
+        ShowProgress = true; ProgressIndeterminate = true; ProgressText = $"Importing {title}…";
+        try
+        {
+            var who = MyName.Length > 0 ? MyName : null;
+            var r = await Task.Run(() => MCserver.Core.Packs.ImportFileAsync(file, p => _ui(() => OnInstallProgress(p)), who));
+            RefreshPacks(); Refresh();
+            var vm = Packs.FirstOrDefault(p => p.Pack.Slug == r.Meta.Slug);
+            if (vm is not null) { ModsPack = vm; LauncherPack = vm; }
+            _ = Core.ResyncLinkedAsync(r.Meta.Slug).ContinueWith(_ => _ui(RefreshLaunchers));
+            var line = $"{r.Meta.Title} ({Launchers.LoaderName(r.Meta.Loader)} {r.Meta.McVersion}): {r.Files} files"
+                + (r.FromPc > 0 ? $", {r.FromPc} of them found on your PC" : "") + ".";
+            if (r.Missing.Count == 0)
+                Toast?.Invoke("Pack imported", line + " Host it to play; friends get it automatically.", "good");
+            else
+                ShowMissing(r, line);
+            if (vm?.Pack is { Meta: not null } pack) await CheckHostingCoreAsync(pack);
+        }
+        catch (Exception e) { Toast?.Invoke("Couldn't import the pack", e.Message, "bad"); }
+        finally { ShowProgress = false; }
+    }
+
+    /// <summary>Files whose makers only allow downloads on CurseForge's site: say which, and offer the folder to put them in.</summary>
+    void ShowMissing(PackImportResult r, string line)
+    {
+        const int Shown = 15;
+        var names = r.Missing.Take(Shown).Select(m => "• " + m.Title + (m.Title == m.FileName ? "" : $"  ({m.FileName})"));
+        var more = r.Missing.Count > Shown ? $"\n…and {r.Missing.Count - Shown} more." : "";
+        var text = $"{line}\n\n{r.Missing.Count} {(r.Missing.Count == 1 ? "file" : "files")} couldn't be downloaded, because the makers only allow it on CurseForge's website:\n\n"
+            + string.Join("\n", names) + more
+            + "\n\nDownload them from CurseForge and put them in the pack's mods folder (resource packs in resourcepacks). Open the pack's folder now?";
+        var answer = System.Windows.MessageBox.Show(text, "Some files need downloading by hand", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Information);
+        if (answer == System.Windows.MessageBoxResult.Yes)
+            try { System.Diagnostics.Process.Start("explorer.exe", Path.Combine(Paths.Packs, r.Meta.Slug)); } catch { }
     }
 
     [RelayCommand]

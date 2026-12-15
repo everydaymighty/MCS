@@ -17,6 +17,10 @@ public partial class MinecraftServer
 
     public string? CurrentSlug { get; private set; }
     public string? CurrentTitle { get; private set; }
+    /// <summary>0.9.16: the running pack's memory limit, loader and Minecraft version (for the stats graphs and the TPS command).</summary>
+    public int MemoryMb { get; private set; }
+    public string? Loader { get; private set; }
+    public string? McVersion { get; private set; }
     public bool Ready { get; private set; }
     public bool Running => _proc is not null || _starting;
 
@@ -90,6 +94,8 @@ public partial class MinecraftServer
         _proc = p;
         CurrentSlug = slug;
         CurrentTitle = meta.Title ?? slug;
+        MemoryMb = mem; Loader = meta.Loader; McVersion = meta.McVersion;
+        _lastCpuAt = default;
         Ready = false;
         _intentionalStop = false;
         lock (_players) _players.Clear();
@@ -132,6 +138,49 @@ public partial class MinecraftServer
         for (int i = 0; i < 20 && _proc == local; i++) await Task.Delay(100);
     }
 
+    // ------------------------------------------------------------------ 0.9.16: live backups and stats
+
+    TaskCompletionSource<bool>? _saved;
+    TimeSpan _lastCpu;
+    DateTime _lastCpuAt;
+
+    /// <summary>
+    /// Get the world safe to copy while the server runs: stop autosaving, flush everything to disk and wait
+    /// for "Saved the game". Call ResumeSaves when the copy is done (always, even when this returns false).
+    /// </summary>
+    public async Task<bool> PauseSavesAsync(TimeSpan timeout)
+    {
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _saved = tcs;
+        try
+        {
+            if (!SendCommand("save-off") || !SendCommand("save-all flush")) return false;
+            return await Task.WhenAny(tcs.Task, Task.Delay(timeout)) == tcs.Task;
+        }
+        finally { _saved = null; }
+    }
+
+    public void ResumeSaves() => SendCommand("save-on");
+
+    /// <summary>The server's memory (working set) and CPU use since the last call, as % of the whole PC. Null when it isn't running.</summary>
+    public (long ramBytes, double cpuPct)? Sample()
+    {
+        var p = _proc;
+        if (p is null) return null;
+        try
+        {
+            p.Refresh();
+            var now = DateTime.UtcNow;
+            var cpu = p.TotalProcessorTime;
+            double pct = 0;
+            if (_lastCpuAt != default && now > _lastCpuAt)
+                pct = (cpu - _lastCpu).TotalMilliseconds / ((now - _lastCpuAt).TotalMilliseconds * Environment.ProcessorCount) * 100;
+            _lastCpu = cpu; _lastCpuAt = now;
+            return (p.WorkingSet64, Math.Clamp(pct, 0, 100));
+        }
+        catch { return null; }
+    }
+
     public bool SendCommand(string line)
     {
         var p = _proc;
@@ -164,6 +213,7 @@ public partial class MinecraftServer
 
     void HandleLine(string line)
     {
+        if (_saved is { } saved && line.Contains("Saved the game")) saved.TrySetResult(true);
         if (!Ready && DoneRx().IsMatch(line))
         {
             Ready = true;

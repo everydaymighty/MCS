@@ -32,11 +32,68 @@
             <CornerRadius x:Key="CardCorner">10</CornerRadius>
             <CornerRadius x:Key="SmallCorner">8</CornerRadius>
 
+            <!-- 0.9.13: the gap beside a side panel: drag to resize it, double-click to fold it in and out -->
+            <Style x:Key="FoldHandle" TargetType="GridSplitter">
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="VerticalAlignment" Value="Stretch" />
+                <Setter Property="ResizeDirection" Value="Columns" />
+                <Setter Property="ResizeBehavior" Value="PreviousAndNext" />
+                <Setter Property="ShowsPreview" Value="False" />
+                <Setter Property="Cursor" Value="SizeWE" />
+                <Setter Property="Focusable" Value="False" />
+                <Setter Property="ToolTip" Value="Drag to resize. Double-click to fold in or out." />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="GridSplitter">
+                            <Grid Background="Transparent">
+                                <Border x:Name="Grip" Width="4" Height="56" CornerRadius="2" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                        Background="{DynamicResource LineHover}" Opacity="0" />
+                            </Grid>
+                            <ControlTemplate.Triggers>
+                                <!-- 0.9.14: no line in the gap until the mouse is over it -->
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Grip" Property="Background" Value="{DynamicResource GrassBrush}" />
+                                    <Setter TargetName="Grip" Property="Opacity" Value="1" />
+                                    <Setter TargetName="Grip" Property="Height" Value="96" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
             <Style x:Key="SectionTitle" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="13" />
                 <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
             </Style>
+
+            <!-- 0.9.24: badges beside a name. Filled with their own color, a lighter edge and a soft glow, so they stand out;
+                 MCserver's own badges (LogsPC's Co-creator) glow brighter, in blue. NameBadgeBig is the one on your own card. -->
+            <DataTemplate x:Key="NameBadge" DataType="{x:Type local:BadgeVm}">
+                <Border CornerRadius="9" Background="{Binding Back}" BorderBrush="{Binding Edge}" BorderThickness="1"
+                        Padding="7,1,8,1" Margin="6,1,0,1" ToolTip="{Binding Tip}" VerticalAlignment="Center">
+                    <Border.Effect>
+                        <DropShadowEffect ShadowDepth="0" Color="{Binding Glow}" BlurRadius="{Binding GlowSize}" Opacity="{Binding GlowOpacity}" />
+                    </Border.Effect>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding Icon}" Foreground="{Binding Fore}" FontSize="12" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Label}" Foreground="{Binding Fore}" FontSize="12" FontWeight="Bold" Margin="4,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+            </DataTemplate>
+            <DataTemplate x:Key="NameBadgeBig" DataType="{x:Type local:BadgeVm}">
+                <Border CornerRadius="11" Background="{Binding Back}" BorderBrush="{Binding Edge}" BorderThickness="1"
+                        Padding="9,2,10,2" Margin="0,2,6,2" ToolTip="{Binding Tip}" VerticalAlignment="Center">
+                    <Border.Effect>
+                        <DropShadowEffect ShadowDepth="0" Color="{Binding Glow}" BlurRadius="{Binding GlowSize}" Opacity="{Binding GlowOpacity}" />
+                    </Border.Effect>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding Icon}" Foreground="{Binding Fore}" FontSize="14" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Label}" Foreground="{Binding Fore}" FontSize="14" FontWeight="Bold" Margin="5,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+            </DataTemplate>
 
             <Style x:Key="Chip" TargetType="Border">
                 <Setter Property="CornerRadius" Value="6" />

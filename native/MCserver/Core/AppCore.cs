@@ -60,6 +60,7 @@ public class AppCore
         Handoff.PeerProvider = async () => await WithManualAsync((await Core.Tailscale.QueryAsync()).peers);
         Handoff.IncomingHandoff = OnIncomingHandoffAsync;
         Handoff.PresenceProvider = BuildPresence;
+        Handoff.ProfileProvider = ip => Task.Run(() => BuildProfile(ip));
         PackSync.MayServe = (slug, ip) => PackSharing.Allows(Settings, slug, ip, _peers);
         Handoff.HostChanged += () => NetworkChanged?.Invoke();
         // A window snapshot (--snapshot) only renders; it never takes the network ports.
@@ -155,6 +156,88 @@ public class AppCore
         _ = AutoUpdatePacksAsync();
         // 0.9.10: fetch friends' custom skins whose hash changed (for the game mod's /v2/skins).
         _ = Skins.SyncFriendsAsync(results.Where(r => r.pres is not null).Select(r => (r.peer.Ip!, r.pres)));
+        // 0.9.21: keep friends' profiles fresh while they're online, so they still open when they're not.
+        _ = PrefetchProfilesAsync(results.Where(r => r.pres is not null && (bool?)r.pres["legacy"] != true).Select(r => r.peer).ToList());
+    }
+
+    // ------------------------------------------------------------------ friend profiles (0.9.21)
+
+    /// <summary>Names and pictures of the mods in my packs, for my profile.</summary>
+    public PackModNames ModNames { get; } = new();
+    /// <summary>A friend's profile was fetched (their PC name). Badges friends gave me may have changed too.</summary>
+    public event Action<string>? ProfileFetched;
+    readonly Dictionary<string, DateTimeOffset> _profileAsked = new();
+    int _prefetching;
+    static readonly TimeSpan ProfileRefresh = TimeSpan.FromMinutes(10);
+
+    /// <summary>My PROFILE answer for the PC at <paramref name="askerIp"/>: only packs shared with it.</summary>
+    internal JsonObject BuildProfile(string? askerIp)
+    {
+        var norm = SafePath.NormalizeIp(askerIp);
+        var asker = _peers.FirstOrDefault(p => p.Ip is not null && SafePath.NormalizeIp(p.Ip) == norm);
+        var packs = Packs.ListInstalled()
+            .Where(p => p.Ready && PackSharing.Allows(Settings, p.Slug, askerIp, _peers))
+            .Select(p =>
+            {
+                var mods = ModNames.ModsOf(p);
+                return new ProfilePack
+                {
+                    Slug = p.Slug, Title = p.Title, McVersion = p.Meta!.McVersion, Loader = p.Meta.Loader, Version = p.Meta.VersionNumber,
+                    Made = p.Meta.Source == "created", ModCount = mods.Count, Mods = mods,
+                };
+            }).ToList();
+        return Profiles.BuildAnswer(Settings, packs, asker?.Name);
+    }
+
+    /// <summary>A friend's profile: fresh from their MCserver when it answers, else the last one we kept. Live tells which.</summary>
+    public async Task<(FriendProfile? profile, bool live)> FetchProfileAsync(FriendInfo f)
+    {
+        if (f.Online && f.Ip is not null && await AskProfileAsync(f.Name, f.Ip, f.McName ?? f.Name) is { } fresh)
+            return (fresh, true);
+        return (Profiles.LoadFriend(f.Name), false);
+    }
+
+    async Task<FriendProfile?> AskProfileAsync(string pcName, string ip, string displayName)
+    {
+        lock (_profileAsked) _profileAsked[Profiles.Key(pcName)] = DateTimeOffset.UtcNow;
+        var parsed = Profiles.ParseAnswer(await Handoff.AskProfileAsync(ip));
+        if (parsed is not { } p) return null;
+        Profiles.SaveFriend(pcName, p.profile);
+        if (Profiles.Receive(Settings, pcName, p.profile.McName ?? displayName, p.forMe)) Settings.Save();
+        ProfileFetched?.Invoke(pcName);
+        return p.profile;
+    }
+
+    async Task PrefetchProfilesAsync(List<Peer> peers)
+    {
+        if (Interlocked.Exchange(ref _prefetching, 1) == 1) return;
+        try
+        {
+            foreach (var p in peers)
+            {
+                if (p.Ip is null) continue;
+                DateTimeOffset last;
+                lock (_profileAsked) _profileAsked.TryGetValue(Profiles.Key(p.Name), out last);
+                if (DateTimeOffset.UtcNow - last < ProfileRefresh) continue;
+                JsonNode? pres;
+                lock (_presence) _presence.TryGetValue(p.Ip, out pres);
+                try { await AskProfileAsync(p.Name, p.Ip, (string?)pres?["mcName"] ?? p.Name); } catch { }
+            }
+        }
+        finally { Interlocked.Exchange(ref _prefetching, 0); }
+    }
+
+    /// <summary>Give a friend a badge (kept here; their MCserver picks it up the next time it asks for my profile).</summary>
+    public string? GiveBadge(string friendPc, string label, string? icon = null, string? color = null)
+    {
+        var why = Profiles.Give(Settings, friendPc, label, icon, color);
+        if (why is null) Settings.Save();
+        return why;
+    }
+
+    public void TakeBadge(string friendPc, string label)
+    {
+        if (Profiles.Take(Settings, friendPc, label)) Settings.Save();
     }
 
     // ------------------------------------------------------------------ live map (BlueMap)

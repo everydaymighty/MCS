@@ -22,6 +22,8 @@ public record RemoteHostState(string Ip, string Name, string? PackSlug, long? Si
 ///                      answered by the host only (AppCore.HandleWaypointsMessage).
 ///   PRESENCE_RESP 0.9.10 adds skin {hash (sha1 of the png), slim} when wearing a skin made in the editor.
 ///   SKIN (0.9.10) { name } → SKIN_RESP { ok, png (base64, ≤ 64 KB), slim, hash, error? } (Skins.HandlePeerMessage).
+///   PROFILE (0.9.21) → PROFILE_RESP { mcName, packs [{slug, title, made, modCount, mods}], favorites, curated,
+///                      badges (given to me), badgesForYou (I gave the asker) } (Profiles.BuildAnswer).
 /// Older apps answer PRESENCE with ERROR, which we treat as "MCserver open, no details".
 /// </summary>
 public class Handoff
@@ -38,6 +40,8 @@ public class Handoff
     public Func<JsonObject, Task<(bool accepted, JsonObject extra)>>? IncomingHandoff { get; set; }
     /// <summary>Builds our answer to PRESENCE for the asking PC's address (packs not shared with it are left out).</summary>
     public Func<string?, JsonObject>? PresenceProvider { get; set; }
+    /// <summary>Builds our answer to PROFILE for the asking PC's address (0.9.21).</summary>
+    public Func<string?, Task<JsonObject>>? ProfileProvider { get; set; }
     /// <summary>Handles message types this class doesn't know (e.g. INVITE). Return null to answer ERROR.</summary>
     public Func<JsonObject, JsonObject?>? ExtraMessage { get; set; }
 
@@ -150,6 +154,9 @@ public class Handoff
     public Task<JsonNode?> AskPresenceAsync(string peerIp) =>
         SendAsync(peerIp, new JsonObject { ["type"] = "PRESENCE" });
 
+    public Task<JsonNode?> AskProfileAsync(string peerIp) =>
+        SendAsync(peerIp, new JsonObject { ["type"] = "PROFILE" }, timeoutMs: 10000);
+
     public Task<JsonNode?> AskWhoIsHostAsync(string peerIp) =>
         SendAsync(peerIp, new JsonObject { ["type"] = "WHO_IS_HOST" });
 
@@ -219,6 +226,12 @@ public class Handoff
                 var p = PresenceProvider?.Invoke((string?)msg["remoteIp"]) ?? new JsonObject();
                 p["type"] = "PRESENCE_RESP";
                 return p;
+
+            case "PROFILE" when ProfileProvider is not null:
+                var build = ProfileProvider((string?)msg["remoteIp"]);
+                if (await Task.WhenAny(build, Task.Delay(6000)) != build)
+                    return new JsonObject { ["type"] = "ERROR", ["reason"] = "timeout" };
+                return await build;
 
             default:
                 if (ExtraMessage?.Invoke(msg) is { } extraReply) return extraReply;
