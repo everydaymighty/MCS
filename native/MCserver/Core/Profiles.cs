@@ -101,6 +101,9 @@ public static partial class Profiles
     public static IEnumerable<Badge> OfficialFor(string? pcName) =>
         Official.TryGetValue(Key(pcName), out var l) ? l : Array.Empty<Badge>();
 
+    /// <summary>One of MCserver's own badges (the same one as in <see cref="Official"/>), not one a friend gave.</summary>
+    public static bool IsOfficial(Badge? b) => b is not null && Official.Values.Any(l => l.Any(o => ReferenceEquals(o, b)));
+
     /// <summary>Two labels for the same badge: case, spaces and dashes don't count, and "Creator co" is "Co-creator".</summary>
     public static string Canon(string? label)
     {

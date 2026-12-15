@@ -43,6 +43,18 @@ static class ProfileTests
         Check("official: on my own name when I'm LogsPC", Profiles.MineShown(new Settings(), "LogsPC").Single().Label == "Co-creator"
             && Profiles.MineShown(new Settings(), "Bol-PC").Count == 0);
 
+        // ---------------------------------------------------------------- 0.9.24: badges that stand out
+        var gold = Profiles.ShownFor(new Settings(), "LogsPC", null, "Bol-PC").Single().badge;
+        Check("look: Co-creator is MCserver's own badge", Profiles.IsOfficial(gold)
+            && !Profiles.IsOfficial(new Badge { Label = "Co-creator", Color = "#E7B43B", From = "MCserver" }));
+        var goldVm = MCserver.UI.BadgeVm.From(gold, false);
+        Check("look: Co-creator glows gold with dark text", goldVm.Official && goldVm.GlowOpacity > 0.5
+            && goldVm.Fore is System.Windows.Media.SolidColorBrush { Color.R: < 0x40 } && goldVm.Back is System.Windows.Media.LinearGradientBrush);
+        var dark = MCserver.UI.BadgeVm.From(new Badge { Label = "Builder", Color = "#2B4C9A" }, true);
+        Check("look: dark badge gets white text, filled not faint", !dark.Official
+            && dark.Fore is System.Windows.Media.SolidColorBrush { Color: { R: 255, G: 255, B: 255 } }
+            && dark.Back is System.Windows.Media.LinearGradientBrush g && g.GradientStops.All(x => x.Color.A == 0xFF));
+
         // ---------------------------------------------------------------- my picks
         var sodium = new ProfileMod { Title = "Sodium", ProjectId = "AANobbMI", Icon = "https://cdn.modrinth.com/data/AANobbMI/icon.png", Source = "modrinth" };
         Check("pick: favorite added once", Profiles.AddPick(s.FavoriteMods, sodium) is null && Profiles.AddPick(s.FavoriteMods, new ProfileMod { Title = "sodium" }) is null

@@ -68,6 +68,33 @@
                 <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
             </Style>
 
+            <!-- 0.9.24: badges beside a name. Filled with their own color, a lighter edge and a soft glow, so they stand out;
+                 MCserver's own badges (LogsPC's Co-creator) glow gold. NameBadgeBig is the one on your own card. -->
+            <DataTemplate x:Key="NameBadge" DataType="{x:Type local:BadgeVm}">
+                <Border CornerRadius="9" Background="{Binding Back}" BorderBrush="{Binding Edge}" BorderThickness="1"
+                        Padding="7,1,8,1" Margin="6,1,0,1" ToolTip="{Binding Tip}" VerticalAlignment="Center">
+                    <Border.Effect>
+                        <DropShadowEffect ShadowDepth="0" Color="{Binding Glow}" BlurRadius="{Binding GlowSize}" Opacity="{Binding GlowOpacity}" />
+                    </Border.Effect>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding Icon}" Foreground="{Binding Fore}" FontSize="12" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Label}" Foreground="{Binding Fore}" FontSize="12" FontWeight="Bold" Margin="4,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+            </DataTemplate>
+            <DataTemplate x:Key="NameBadgeBig" DataType="{x:Type local:BadgeVm}">
+                <Border CornerRadius="11" Background="{Binding Back}" BorderBrush="{Binding Edge}" BorderThickness="1"
+                        Padding="9,2,10,2" Margin="0,2,6,2" ToolTip="{Binding Tip}" VerticalAlignment="Center">
+                    <Border.Effect>
+                        <DropShadowEffect ShadowDepth="0" Color="{Binding Glow}" BlurRadius="{Binding GlowSize}" Opacity="{Binding GlowOpacity}" />
+                    </Border.Effect>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding Icon}" Foreground="{Binding Fore}" FontSize="14" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Label}" Foreground="{Binding Fore}" FontSize="14" FontWeight="Bold" Margin="5,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+            </DataTemplate>
+
             <Style x:Key="Chip" TargetType="Border">
                 <Setter Property="CornerRadius" Value="6" />
                 <Setter Property="Padding" Value="8,2" />
