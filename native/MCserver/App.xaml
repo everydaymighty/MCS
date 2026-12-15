@@ -69,7 +69,7 @@
             </Style>
 
             <!-- 0.9.24: badges beside a name. Filled with their own color, a lighter edge and a soft glow, so they stand out;
-                 MCserver's own badges (LogsPC's Co-creator) glow gold. NameBadgeBig is the one on your own card. -->
+                 MCserver's own badges (LogsPC's Co-creator) glow brighter, in blue. NameBadgeBig is the one on your own card. -->
             <DataTemplate x:Key="NameBadge" DataType="{x:Type local:BadgeVm}">
                 <Border CornerRadius="9" Background="{Binding Back}" BorderBrush="{Binding Edge}" BorderThickness="1"
                         Padding="7,1,8,1" Margin="6,1,0,1" ToolTip="{Binding Tip}" VerticalAlignment="Center">
