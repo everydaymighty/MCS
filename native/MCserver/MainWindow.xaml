@@ -196,6 +196,36 @@
                             </StackPanel>
                         </TabItem.Header>
                         <Grid Margin="0,12,0,0">
+                            <Grid.Resources>
+                                <!-- A Modrinth modpack with Get: search results and Popular on Modrinth -->
+                                <DataTemplate x:Key="PackHitRow" DataType="{x:Type local:HitVm}">
+                                    <Border Style="{StaticResource Card}" Margin="0,0,0,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="48" Height="48" CornerRadius="{DynamicResource SmallCorner}" Background="{DynamicResource TileBrush}" Margin="0,0,12,0" ClipToBounds="True">
+                                                <Image Source="{Binding Icon, TargetNullValue={x:Null}}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="15" />
+                                                <TextBlock Text="{Binding Description}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                                                <TextBlock Text="{Binding Downloads}" Foreground="{DynamicResource FaintBrush}" FontSize="12" Margin="0,3,0,0" />
+                                            </StackPanel>
+                                            <ui:Button Grid.Column="2" Appearance="Primary" Padding="14,7" Margin="12,0,0,0" VerticalAlignment="Center"
+                                                       IsEnabled="{Binding Installing, Converter={StaticResource Not}}"
+                                                       Command="{Binding DataContext.InstallCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <ui:SymbolIcon Symbol="ArrowDownload24" FontSize="14" />
+                                                    <TextBlock Text="Get" Margin="6,0,0,0" />
+                                                </StackPanel>
+                                            </ui:Button>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </Grid.Resources>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
@@ -252,7 +282,7 @@
                                             <ui:SymbolIcon Symbol="{Binding Step2Icon}" FontSize="20" Foreground="{DynamicResource GrassBrush}" Margin="0,0,10,0" />
                                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                                 <TextBlock Text="2. Get a pack" FontWeight="SemiBold" />
-                                                <TextBlock Text="Search above, or take one a friend already has. Everyone gets the same mods." Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" />
+                                                <TextBlock Text="Search above, pick a popular one below, or take one a friend already has. Everyone gets the same mods." Foreground="{DynamicResource MutedBrush}" FontSize="12" TextWrapping="Wrap" />
                                             </StackPanel>
                                         </Grid>
                                         <Grid>
@@ -275,72 +305,11 @@
                                     <TextBlock Text="Search results" Style="{StaticResource SectionTitle}" />
                                     <ui:Button Appearance="Transparent" Padding="8,2" HorizontalAlignment="Right" Content="Clear" Command="{Binding ClearSearchCommand}" />
                                 </Grid>
-                                <ItemsControl ItemsSource="{Binding SearchResults}" Margin="0,0,0,8">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate DataType="{x:Type local:HitVm}">
-                                            <Border Style="{StaticResource Card}" Margin="0,0,0,8">
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <Border Width="48" Height="48" CornerRadius="{DynamicResource SmallCorner}" Background="{DynamicResource TileBrush}" Margin="0,0,12,0" ClipToBounds="True">
-                                                        <Image Source="{Binding Icon, TargetNullValue={x:Null}}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
-                                                    </Border>
-                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="15" />
-                                                        <TextBlock Text="{Binding Description}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
-                                                        <TextBlock Text="{Binding Downloads}" Foreground="{DynamicResource FaintBrush}" FontSize="12" Margin="0,3,0,0" />
-                                                    </StackPanel>
-                                                    <ui:Button Grid.Column="2" Appearance="Primary" Padding="14,7" Margin="12,0,0,0" VerticalAlignment="Center"
-                                                               IsEnabled="{Binding Installing, Converter={StaticResource Not}}"
-                                                               Command="{Binding DataContext.InstallCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
-                                                        <StackPanel Orientation="Horizontal">
-                                                            <ui:SymbolIcon Symbol="ArrowDownload24" FontSize="14" />
-                                                            <TextBlock Text="Get" Margin="6,0,0,0" />
-                                                        </StackPanel>
-                                                    </ui:Button>
-                                                </Grid>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                                <Border Style="{StaticResource Card}" Margin="0,0,0,12" BorderBrush="#2E5A78" Background="#17222B"
-                                        Visibility="{Binding HasOffers, Converter={StaticResource BoolVis}}">
-                                    <StackPanel>
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                            <ui:SymbolIcon Symbol="People24" FontSize="16" Foreground="#4CC2FF" Margin="0,0,8,0" />
-                                            <TextBlock Text="From your friends" FontWeight="SemiBold" />
-                                        </StackPanel>
-                                        <ItemsControl ItemsSource="{Binding Offers}">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate DataType="{x:Type local:OfferVm}">
-                                                    <Grid Margin="0,4">
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="Auto" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <StackPanel VerticalAlignment="Center">
-                                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
-                                                            <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource MutedBrush}" FontSize="12" />
-                                                        </StackPanel>
-                                                        <ui:Button Grid.Column="1" Appearance="Primary" Padding="14,6" IsEnabled="{Binding Busy, Converter={StaticResource Not}}"
-                                                                   Command="{Binding DataContext.GetOfferCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
-                                                            <StackPanel Orientation="Horizontal">
-                                                                <ui:SymbolIcon Symbol="ArrowDownload24" FontSize="14" />
-                                                                <TextBlock Text="{Binding Action}" Margin="6,0,0,0" />
-                                                            </StackPanel>
-                                                        </ui:Button>
-                                                    </Grid>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </StackPanel>
-                                </Border>
+                                <ItemsControl ItemsSource="{Binding SearchResults}" ItemTemplate="{StaticResource PackHitRow}" Margin="0,0,0,8" />
+                                <!-- 0.9.24: your own packs come first, the ones we made at the top of them -->
                                 <TextBlock Text="Your packs" Style="{StaticResource SectionTitle}" Margin="2,4,2,8"
                                            Visibility="{Binding HasPacks, Converter={StaticResource BoolVis}}" />
-                                <ItemsControl ItemsSource="{Binding Packs}">
+                                <ItemsControl ItemsSource="{Binding Packs}" Margin="0,0,0,4">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type local:PackVm}">
                                             <Border Style="{StaticResource Card}" Margin="0,0,0,8">
@@ -361,6 +330,13 @@
                                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                                         <StackPanel Orientation="Horizontal">
                                                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="15" />
+                                                            <Border Style="{StaticResource Chip}" Background="#17324A" Margin="8,0,0,0" ToolTip="Made in MCserver by you or a friend"
+                                                                    Visibility="{Binding Made, Converter={StaticResource BoolVis}}">
+                                                                <StackPanel Orientation="Horizontal">
+                                                                    <ui:SymbolIcon Symbol="Star24" FontSize="11" Foreground="#8FD0FF" Margin="0,0,4,0" />
+                                                                    <TextBlock Text="Made by us" FontSize="11" Foreground="#8FD0FF" />
+                                                                </StackPanel>
+                                                            </Border>
                                                             <Border Style="{StaticResource Chip}" Background="#244A2A" Margin="8,0,0,0"
                                                                     Visibility="{Binding IsRunning, Converter={StaticResource BoolVis}}">
                                                                 <TextBlock Text="running" FontSize="11" Foreground="{DynamicResource GrassBrush}" />
@@ -455,6 +431,53 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
+                                <Border Style="{StaticResource Card}" Margin="0,0,0,12" BorderBrush="#2E5A78" Background="#17222B"
+                                        Visibility="{Binding HasOffers, Converter={StaticResource BoolVis}}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                            <ui:SymbolIcon Symbol="People24" FontSize="16" Foreground="#4CC2FF" Margin="0,0,8,0" />
+                                            <TextBlock Text="From your friends" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                        <ItemsControl ItemsSource="{Binding Offers}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:OfferVm}">
+                                                    <Grid Margin="0,4">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                                                            <TextBlock Text="{Binding Detail}" Foreground="{DynamicResource MutedBrush}" FontSize="12" />
+                                                        </StackPanel>
+                                                        <ui:Button Grid.Column="1" Appearance="Primary" Padding="14,6" IsEnabled="{Binding Busy, Converter={StaticResource Not}}"
+                                                                   Command="{Binding DataContext.GetOfferCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <ui:SymbolIcon Symbol="ArrowDownload24" FontSize="14" />
+                                                                <TextBlock Text="{Binding Action}" Margin="6,0,0,0" />
+                                                            </StackPanel>
+                                                        </ui:Button>
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
+                                <!-- 0.9.24: popular modpacks on Modrinth, under your own -->
+                                <Grid Margin="2,12,2,8">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Popular on Modrinth" Style="{StaticResource SectionTitle}" />
+                                        <TextBlock Text="most downloaded" Foreground="{DynamicResource FaintBrush}" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <ui:Button Appearance="Transparent" Padding="8,2" HorizontalAlignment="Right" ToolTip="Load the list again" Command="{Binding LoadPopularCommand}">
+                                        <ui:SymbolIcon Symbol="ArrowClockwise24" FontSize="14" />
+                                    </ui:Button>
+                                </Grid>
+                                <ui:ProgressRing IsIndeterminate="True" Width="28" Height="28" Margin="0,6"
+                                                 Visibility="{Binding PopularLoading, Converter={StaticResource BoolVis}}" />
+                                <TextBlock Text="{Binding PopularNote}" Foreground="{DynamicResource FaintBrush}" Margin="2,0,2,10" TextWrapping="Wrap"
+                                           Visibility="{Binding PopularNote, Converter={StaticResource EmptyCollapsed}}" />
+                                <ItemsControl ItemsSource="{Binding PopularPacks}" ItemTemplate="{StaticResource PackHitRow}" Margin="0,0,0,8" />
                               </StackPanel>
                             </ScrollViewer>
                         </Grid>

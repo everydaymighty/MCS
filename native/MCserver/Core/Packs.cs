@@ -59,14 +59,42 @@ public static partial class Packs
 
     // ------------------------------------------------------------------ public
 
-    public static async Task<List<SearchHit>> SearchAsync(string query)
+    public static Task<List<SearchHit>> SearchAsync(string query) => ModrinthPacksAsync(query, "relevance", 20);
+
+    /// <summary>0.9.24: the most downloaded modpacks on Modrinth, for the bottom of the Packs page.</summary>
+    public static Task<List<SearchHit>> PopularAsync(int limit = 20) => ModrinthPacksAsync("", "downloads", limit);
+
+    static async Task<List<SearchHit>> ModrinthPacksAsync(string query, string index, int limit)
     {
-        var url = $"{ModrinthApi}/search?query={Uri.EscapeDataString(query)}"
-                + $"&facets={Uri.EscapeDataString("[[\"project_type:modpack\"]]")}&limit=20";
+        var url = $"{ModrinthApi}/search?query={Uri.EscapeDataString(query)}&index={index}"
+                + $"&facets={Uri.EscapeDataString("[[\"project_type:modpack\"]]")}&limit={limit}";
         var data = await Http.GetJsonAsync(url);
         return data["hits"]!.AsArray().Select(h => new SearchHit(
             (string)h!["project_id"]!, (string)h["slug"]!, (string?)h["title"] ?? "",
             (string?)h["description"] ?? "", (long?)h["downloads"] ?? 0, (string?)h["icon_url"])).ToList();
+    }
+
+    // ------------------------------------------------------------------ the Packs page's order (0.9.24)
+
+    /// <summary>A pack we made: New pack, or Make a pack from a launcher's modpack. A friend's made pack keeps this when we get it.</summary>
+    public static bool IsMade(InstalledPack p) => p.Meta?.Source == "created";
+
+    /// <summary>Your packs as the Packs page lists them: the ones we made first, then the rest, each part by name.</summary>
+    public static List<InstalledPack> OrderForPage(IEnumerable<InstalledPack> packs) => packs
+        .OrderBy(p => IsMade(p) ? 0 : 1)
+        .ThenBy(p => p.Title, StringComparer.OrdinalIgnoreCase)
+        .ToList();
+
+    /// <summary>Popular packs minus the ones already in Your packs (same Modrinth project, or same slug), at most <paramref name="take"/>.</summary>
+    public static List<SearchHit> PopularNotInstalled(IEnumerable<SearchHit> popular, IEnumerable<InstalledPack> installed, int take)
+    {
+        var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in installed)
+        {
+            have.Add(p.Slug);
+            if (p.Meta?.ModrinthProject is { } id) have.Add(id);
+        }
+        return popular.Where(h => !have.Contains(h.Id) && !have.Contains(h.Slug)).Take(take).ToList();
     }
 
     public static async Task<PackMeta> InstallPackAsync(string packId, Action<Progress> onProgress)

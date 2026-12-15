@@ -82,6 +82,11 @@ public static class WhatsNew
 
     public static readonly Note[] Notes =
     {
+        new("0.9.24", new[]
+        {
+            "Packs page: your own packs come first, and the ones we made (New pack, Make a pack, or a friend's) sit at the top of them with a Made by us tag.",
+            "Popular on Modrinth: the most downloaded modpacks now show under your packs, ready to Get, leaving out the ones you already have.",
+        }),
         new("0.9.23", new[]
         {
             "LogsPC is Co-creator: MCserver gives LogsPC a gold Co-creator badge that everyone sees, in the friends list, on his profile and next to his own name.",
