@@ -82,9 +82,15 @@ public static class WhatsNew
 
     public static readonly Note[] Notes =
     {
-        new("0.9.28", new[]
+        new("0.9.29", new[]
         {
             "Mods tab: press a mod in the Modrinth or CurseForge list to open it. You see its photos (big, with arrows and small pictures to pick from), its whole description, downloads, when it was updated, where it runs, which Minecraft versions and loaders it has, whether it fits your pack, and its links. Add it to the pack right there.",
+        }),
+        new("0.9.28", new[]
+        {
+            "Night look is cleaner: the window sits on a real dark floor instead of a grey one, so everything is less bright.",
+            "Thinner, quieter edges: cards, buttons, search boxes and lists have one thin faint edge, and only show it a little more when you point at them.",
+            "Easier on the eyes: text is a soft white, and the blue buttons are a calmer, deeper blue with white text. The day look stays as it was.",
         }),
         new("0.9.27", new[]
         {

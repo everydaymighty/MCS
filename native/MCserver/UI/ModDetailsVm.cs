@@ -17,7 +17,7 @@ public partial class ModPhotoVm : ObservableObject
 public record ModFactVm(string Label, string Value);
 
 /// <summary>
-/// 0.9.28: the details window for a mod found in the Mods tab (Modrinth or CurseForge): its photos, full description,
+/// 0.9.29: the details window for a mod found in the Mods tab (Modrinth or CurseForge): its photos, full description,
 /// numbers and links, with the same Add button as the list. It opens at once with what the search already knew and
 /// fills in the rest when the mod's page answers.
 /// </summary>

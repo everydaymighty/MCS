@@ -20,7 +20,7 @@ public record ModPhoto(string Url, string? Title, string? Caption);
 public record ModLink(string Label, string Url);
 
 /// <summary>
-/// 0.9.28: what the Mods tab's details window shows for a mod from Modrinth or CurseForge. It reads
+/// 0.9.29: what the Mods tab's details window shows for a mod from Modrinth or CurseForge. It reads
 /// <see cref="Browse.ProjectAsync"/>'s answer: the description as plain blocks (no images, no HTML, links as their text),
 /// the photos, the numbers and the links.
 /// </summary>
