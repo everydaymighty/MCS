@@ -1681,6 +1681,9 @@ await ImportTests.RunAsync(Check, tmp);
 // 0.9.26: the Packs page order and Popular on Modrinth
 await PacksPageTests.RunAsync(Check);
 
+// 0.9.29: a mod's details window in the Mods tab
+ModDetailsTests.Run(Check);
+
 try { Directory.Delete(tmp, true); } catch { }
 Console.WriteLine($"\n{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

@@ -1401,6 +1401,48 @@ public partial class MainViewModel : ObservableObject
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
     }
 
+    // ------------------------------------------------------------------ 0.9.26: a mod's details window
+
+    [ObservableProperty] ModDetailsVm? _openModDetails;
+    public event Action? ShowModDetailsDialog;
+    int _modDetailsSeq;
+
+    /// <summary>Press a mod in the Modrinth / CurseForge list: open its photos, description and details.</summary>
+    [RelayCommand]
+    async Task ShowModDetails(ModHitVm hit)
+    {
+        var pack = ModsPack?.Pack;
+        var details = ModDetailsVm.From(hit, hit.Tags);
+        OpenModDetails = details;
+        ShowModDetailsDialog?.Invoke();
+        var seq = ++_modDetailsSeq;
+        if (!Browse.IsProjectId(hit.Hit.ProjectId, hit.Hit.Source)) return;
+        details.Loading = true;
+        try
+        {
+            var reply = await Task.Run(() => Browse.ProjectAsync(hit.Hit.ProjectId, hit.Hit.Source, pack));
+            if (seq == _modDetailsSeq) details.Fill(reply, pack, DateTimeOffset.Now);
+        }
+        catch (Exception e) { if (seq == _modDetailsSeq) details.Error = $"Couldn't load the rest from {details.SourceName}. {e.Message}"; }
+        finally { details.Loading = false; }
+    }
+
+    [RelayCommand]
+    void PickModPhoto(ModPhotoVm photo) { if (OpenModDetails is { } d && d.Photos.Contains(photo)) d.Photo = photo; }
+
+    [RelayCommand]
+    void NextModPhoto() => OpenModDetails?.Step(1);
+
+    [RelayCommand]
+    void PrevModPhoto() => OpenModDetails?.Step(-1);
+
+    [RelayCommand]
+    void OpenModLink(ModLink link)
+    {
+        if (ModDetails.Https(link.Url) is { } url)
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+    }
+
     public async Task AddModAsync(InstalledPack pack, string projectId, string title, ModHitVm? hit = null, string source = "modrinth")
     {
         if (ModsLocked(pack)) return;

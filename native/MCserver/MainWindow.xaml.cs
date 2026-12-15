@@ -98,6 +98,17 @@ public partial class MainWindow : FluentWindow
             _vm.ShowProfileDialog += () => ProfileOverlay.Visibility = Visibility.Visible;
             _vm.ShowMyProfileDialog += () => MyProfileOverlay.Visibility = Visibility.Visible;
             MyProfileOverlay.IsVisibleChanged += (_, e) => { if (e.NewValue is false) _vm.CloseMyProfile(); };
+            // 0.9.26: a mod's photos and details, from the Mods tab's list.
+            _vm.ShowModDetailsDialog += () => ModDetailsOverlay.Visibility = Visibility.Visible;
+            PreviewKeyDown += (_, e) =>
+            {
+                if (ModDetailsOverlay.Visibility != Visibility.Visible) return;
+                if (e.Key == Key.Escape) ModDetailsOverlay.Visibility = Visibility.Collapsed;
+                else if (e.Key == Key.Left) _vm.PrevModPhotoCommand.Execute(null);
+                else if (e.Key == Key.Right) _vm.NextModPhotoCommand.Execute(null);
+                else return;
+                e.Handled = true;
+            };
             // Steam-style friend pop-ups: a snackbar when the window is up, a Windows notification when it isn't.
             _notifier = new Notifier(() => IsVisible && WindowState != WindowState.Minimized, ShowToast,
                 slug => { ShowFromTray("packs"); _vm.FocusPack(slug); }, () => QuitApp(false));
@@ -379,7 +390,7 @@ public partial class MainWindow : FluentWindow
             if (e.OriginalSource != Tabs || Tabs.SelectedItem is not TabItem { Content: FrameworkElement content }) return;
             Enter(content, 10);
         };
-        foreach (var overlay in new FrameworkElement[] { HelpOverlay, SettingsOverlay, FriendOverlay, VersionOverlay, HistoryOverlay, NewPackOverlay, ShareOverlay, ProfileOverlay, MyProfileOverlay })
+        foreach (var overlay in new FrameworkElement[] { HelpOverlay, SettingsOverlay, FriendOverlay, VersionOverlay, HistoryOverlay, NewPackOverlay, ShareOverlay, ProfileOverlay, MyProfileOverlay, ModDetailsOverlay })
             overlay.IsVisibleChanged += (s, e) =>
             {
                 if (e.NewValue is not true) return;
@@ -401,6 +412,7 @@ public partial class MainWindow : FluentWindow
     void ShareClose_Click(object sender, RoutedEventArgs e) => ShareOverlay.Visibility = Visibility.Collapsed;
     void ProfileClose_Click(object sender, RoutedEventArgs e) => ProfileOverlay.Visibility = Visibility.Collapsed;
     void MyProfileClose_Click(object sender, RoutedEventArgs e) => MyProfileOverlay.Visibility = Visibility.Collapsed;
+    void ModDetailsClose_Click(object sender, RoutedEventArgs e) => ModDetailsOverlay.Visibility = Visibility.Collapsed;
 
     void BadgeDraft_KeyDown(object sender, KeyEventArgs e)
     {
