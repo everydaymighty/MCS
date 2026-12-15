@@ -61,7 +61,7 @@ public static partial class Packs
 
     public static Task<List<SearchHit>> SearchAsync(string query) => ModrinthPacksAsync(query, "relevance", 20);
 
-    /// <summary>0.9.24: the most downloaded modpacks on Modrinth, for the bottom of the Packs page.</summary>
+    /// <summary>0.9.26: the most downloaded modpacks on Modrinth, for the bottom of the Packs page.</summary>
     public static Task<List<SearchHit>> PopularAsync(int limit = 20) => ModrinthPacksAsync("", "downloads", limit);
 
     static async Task<List<SearchHit>> ModrinthPacksAsync(string query, string index, int limit)
@@ -74,7 +74,7 @@ public static partial class Packs
             (string?)h["description"] ?? "", (long?)h["downloads"] ?? 0, (string?)h["icon_url"])).ToList();
     }
 
-    // ------------------------------------------------------------------ the Packs page's order (0.9.24)
+    // ------------------------------------------------------------------ the Packs page's order (0.9.26)
 
     /// <summary>A pack we made: New pack, or Make a pack from a launcher's modpack. A friend's made pack keeps this when we get it.</summary>
     public static bool IsMade(InstalledPack p) => p.Meta?.Source == "created";

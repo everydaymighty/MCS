@@ -1,6 +1,6 @@
 using MCserver.Core;
 
-/// <summary>0.9.24 checks: the Packs page lists the packs we made first, and Popular on Modrinth leaves out packs you have.</summary>
+/// <summary>0.9.26 checks: the Packs page lists the packs we made first, and Popular on Modrinth leaves out packs you have.</summary>
 static class PacksPageTests
 {
     public static Task RunAsync(Action<string, bool> Check)

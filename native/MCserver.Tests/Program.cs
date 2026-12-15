@@ -1658,7 +1658,7 @@ await ProfileTests.RunAsync(Check, tmp);
 // 0.9.22: importing a whole modpack
 await ImportTests.RunAsync(Check, tmp);
 
-// 0.9.24: the Packs page order and Popular on Modrinth
+// 0.9.26: the Packs page order and Popular on Modrinth
 await PacksPageTests.RunAsync(Check);
 
 try { Directory.Delete(tmp, true); } catch { }

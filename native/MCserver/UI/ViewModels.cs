@@ -36,7 +36,7 @@ public partial class PackVm : ObservableObject
     public string Mc => Pack.Meta?.McVersion is { } v ? $"Minecraft {v}" : "";
     public string Version => Pack.Meta?.VersionNumber is { } v ? $"v{v}" : Pack.Meta?.Revision is { } r && r > DateTimeOffset.MinValue ? $"Updated {r.LocalDateTime:MMM d, h:mm tt}" : "";
     public bool FromModrinth => Pack.Meta?.ModrinthProject is not null;
-    /// <summary>0.9.24: made by us (New pack, Make a pack, or a friend's made pack). These come first, with a "Made by us" tag.</summary>
+    /// <summary>0.9.26: made by us (New pack, Make a pack, or a friend's made pack). These come first, with a "Made by us" tag.</summary>
     public bool Made => MCserver.Core.Packs.IsMade(Pack);
     /// <summary>The pack's own icon (icon.png, e.g. from New pack), or null for the cube.</summary>
     public ImageSource? IconImage { get; } 
@@ -231,7 +231,7 @@ public partial class MainViewModel : ObservableObject
     public ObservableCollection<FriendVm> Friends { get; } = new();
     public ObservableCollection<PackVm> Packs { get; } = new();
     public ObservableCollection<HitVm> SearchResults { get; } = new();
-    /// <summary>0.9.24: popular modpacks on Modrinth, under your own packs (ones you already have are left out).</summary>
+    /// <summary>0.9.26: popular modpacks on Modrinth, under your own packs (ones you already have are left out).</summary>
     public ObservableCollection<HitVm> PopularPacks { get; } = new();
     List<SearchHit> _popularAll = new();
     [ObservableProperty] bool _hasPopular;
@@ -1500,7 +1500,7 @@ public partial class MainViewModel : ObservableObject
         ShowModsTab?.Invoke();
     }
 
-    // 0.9.24: the small buttons on each pack in the Packs tab open the Mods tab on that pack, with the part asked for.
+    // 0.9.26: the small buttons on each pack in the Packs tab open the Mods tab on that pack, with the part asked for.
 
     [RelayCommand]
     async Task PackModUpdates(PackVm pack)
@@ -2266,7 +2266,7 @@ public partial class MainViewModel : ObservableObject
         finally { Searching = false; }
     }
 
-    /// <summary>0.9.24: fills Popular on Modrinth at the bottom of the Packs page.</summary>
+    /// <summary>0.9.26: fills Popular on Modrinth at the bottom of the Packs page.</summary>
     [RelayCommand]
     async Task LoadPopular()
     {

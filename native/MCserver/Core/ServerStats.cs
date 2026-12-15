@@ -82,11 +82,17 @@ public static class WhatsNew
 
     public static readonly Note[] Notes =
     {
-        new("0.9.24", new[]
+        new("0.9.26", new[]
         {
             "Packs page: your own packs come first, and the ones we made (New pack, Make a pack, or a friend's) sit at the top of them with a Made by us tag.",
             "Popular on Modrinth: the most downloaded modpacks now show under your packs, ready to Get, leaving out the ones you already have.",
             "Updates, Bring mods and Ready to host? are small buttons on each pack in the Packs tab now, and on the Mods tab they share one slim row instead of two big cards.",
+        }),
+        new("0.9.25", new[]
+        {
+            "Badges stand out: every badge is filled with its own color, with a lighter edge and a soft glow, and the text is bigger and bold.",
+            "Co-creator shines: MCserver's own badges, like LogsPC's Co-creator, are gold with a brighter glow.",
+            "Bigger on your card and profiles: the badges beside your name, on a friend's profile and in Give a badge are larger too.",
         }),
         new("0.9.23", new[]
         {

@@ -45,7 +45,7 @@ public partial class MainViewModel
     {
         if (_updatesSlug != pack.Slug) { ModUpdates.Clear(); HasModUpdates = false; ModUpdateCount = 0; ModUpdatesLine = UpdatesHint; ModUpdatesOpen = false; }
         if (_updatesCheckedAt.TryGetValue(pack.Slug, out var at) && DateTime.UtcNow - at < TimeSpan.FromMinutes(30) && _updatesSlug == pack.Slug) return;
-        if (CheckingModUpdates && _updatesSlug == pack.Slug) return;   // 0.9.24: a check asked for from the Packs tab is already running
+        if (CheckingModUpdates && _updatesSlug == pack.Slug) return;   // 0.9.26: a check asked for from the Packs tab is already running
         _ = CheckModUpdatesCoreAsync(pack, quiet: true);
     }
 
