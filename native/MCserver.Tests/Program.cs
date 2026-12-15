@@ -1658,7 +1658,10 @@ await ProfileTests.RunAsync(Check, tmp);
 // 0.9.22: importing a whole modpack
 await ImportTests.RunAsync(Check, tmp);
 
-// 0.9.26: a mod's details window in the Mods tab
+// 0.9.26: the Packs page order and Popular on Modrinth
+await PacksPageTests.RunAsync(Check);
+
+// 0.9.27: a mod's details window in the Mods tab
 ModDetailsTests.Run(Check);
 
 try { Directory.Delete(tmp, true); } catch { }

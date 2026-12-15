@@ -36,6 +36,8 @@ public partial class PackVm : ObservableObject
     public string Mc => Pack.Meta?.McVersion is { } v ? $"Minecraft {v}" : "";
     public string Version => Pack.Meta?.VersionNumber is { } v ? $"v{v}" : Pack.Meta?.Revision is { } r && r > DateTimeOffset.MinValue ? $"Updated {r.LocalDateTime:MMM d, h:mm tt}" : "";
     public bool FromModrinth => Pack.Meta?.ModrinthProject is not null;
+    /// <summary>0.9.26: made by us (New pack, Make a pack, or a friend's made pack). These come first, with a "Made by us" tag.</summary>
+    public bool Made => MCserver.Core.Packs.IsMade(Pack);
     /// <summary>The pack's own icon (icon.png, e.g. from New pack), or null for the cube.</summary>
     public ImageSource? IconImage { get; } 
     public bool HasIcon => IconImage is not null;
@@ -229,6 +231,13 @@ public partial class MainViewModel : ObservableObject
     public ObservableCollection<FriendVm> Friends { get; } = new();
     public ObservableCollection<PackVm> Packs { get; } = new();
     public ObservableCollection<HitVm> SearchResults { get; } = new();
+    /// <summary>0.9.26: popular modpacks on Modrinth, under your own packs (ones you already have are left out).</summary>
+    public ObservableCollection<HitVm> PopularPacks { get; } = new();
+    List<SearchHit> _popularAll = new();
+    [ObservableProperty] bool _hasPopular;
+    [ObservableProperty] bool _popularLoading;
+    [ObservableProperty] string _popularNote = "";
+    const int PopularShown = 10;
     public ObservableCollection<LogLine> Log { get; } = new();
     public ObservableCollection<OfferVm> Offers { get; } = new();
     public ObservableCollection<LauncherVm> LaunchersList { get; } = new();
@@ -538,6 +547,7 @@ public partial class MainViewModel : ObservableObject
 
         MyName = Core.Settings.MinecraftName ?? "";
         RefreshPacks();
+        _ = LoadPopular();
         RefreshLaunchers();
         _ = LoadSkinAsync();
         _ = UpdateLoopAsync();
@@ -863,9 +873,10 @@ public partial class MainViewModel : ObservableObject
     {
         var keep = SelectedPack?.Pack.Slug ?? Core.Settings.LastPack;
         Packs.Clear();
-        foreach (var p in MCserver.Core.Packs.ListInstalled()) Packs.Add(new PackVm(p));
+        foreach (var p in MCserver.Core.Packs.OrderForPage(MCserver.Core.Packs.ListInstalled())) Packs.Add(new PackVm(p));
         SelectedPack = Packs.FirstOrDefault(p => p.Pack.Slug == keep && p.Ready) ?? Packs.FirstOrDefault(p => p.Ready);
         HasPacks = Packs.Count > 0;
+        ShowPopular();
         LauncherPack = Packs.FirstOrDefault(p => p.Pack.Slug == LauncherPack?.Pack.Slug && p.Ready) ?? SelectedPack;
         ModsPack = Packs.FirstOrDefault(p => p.Pack.Slug == _modsSlug && p.Ready) ?? Packs.FirstOrDefault(p => p.Ready);
     }
@@ -1529,6 +1540,31 @@ public partial class MainViewModel : ObservableObject
     {
         ModsPack = Packs.FirstOrDefault(p => p.Pack.Slug == pack.Pack.Slug);
         ShowModsTab?.Invoke();
+    }
+
+    // 0.9.26: the small buttons on each pack in the Packs tab open the Mods tab on that pack, with the part asked for.
+
+    [RelayCommand]
+    async Task PackModUpdates(PackVm pack)
+    {
+        OpenMods(pack);
+        if (ModsPack?.Pack is not { Meta: not null } p) return;
+        await CheckModUpdatesCoreAsync(p, quiet: false);
+        if (ModsPack?.Pack.Slug == p.Slug && HasModUpdates) ModUpdatesOpen = true;
+    }
+
+    [RelayCommand]
+    void PackBringMods(PackVm pack)
+    {
+        OpenMods(pack);
+        if (!TransferOpen) ToggleTransfer();
+    }
+
+    [RelayCommand]
+    Task PackReadyToHost(PackVm pack)
+    {
+        OpenMods(pack);
+        return CheckHosting();
     }
 
     // ------------------------------------------------------------------ history: world backups, mod snapshots, passing the host
@@ -2270,6 +2306,32 @@ public partial class MainViewModel : ObservableObject
         }
         catch (Exception e) { SearchEmpty = "Search failed: " + e.Message; }
         finally { Searching = false; }
+    }
+
+    /// <summary>0.9.26: fills Popular on Modrinth at the bottom of the Packs page.</summary>
+    [RelayCommand]
+    async Task LoadPopular()
+    {
+        if (PopularLoading) return;
+        PopularLoading = true; PopularNote = "";
+        try
+        {
+            _popularAll = await MCserver.Core.Packs.PopularAsync(PopularShown + 10);
+            ShowPopular();
+            if (_popularAll.Count == 0) PopularNote = "Modrinth didn't list any popular packs just now.";
+        }
+        catch (Exception e) { PopularNote = "Couldn't load popular packs: " + e.Message; }
+        finally { PopularLoading = false; }
+    }
+
+    void ShowPopular()
+    {
+        var shown = MCserver.Core.Packs.PopularNotInstalled(_popularAll, Packs.Select(p => p.Pack), PopularShown);
+        var busy = PopularPacks.Where(h => h.Installing).Select(h => h.Hit.Id).ToHashSet();
+        if (PopularPacks.Select(h => h.Hit.Id).SequenceEqual(shown.Select(h => h.Id))) { HasPopular = PopularPacks.Count > 0; return; }
+        PopularPacks.Clear();
+        foreach (var h in shown) PopularPacks.Add(new HitVm { Hit = h, Installing = busy.Contains(h.Id) });
+        HasPopular = PopularPacks.Count > 0;
     }
 
     [RelayCommand]

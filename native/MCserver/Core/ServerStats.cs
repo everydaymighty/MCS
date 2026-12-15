@@ -82,9 +82,15 @@ public static class WhatsNew
 
     public static readonly Note[] Notes =
     {
-        new("0.9.26", new[]
+        new("0.9.27", new[]
         {
             "Mods tab: press a mod in the Modrinth or CurseForge list to open it. You see its photos (big, with arrows and small pictures to pick from), its whole description, downloads, when it was updated, where it runs, which Minecraft versions and loaders it has, whether it fits your pack, and its links. Add it to the pack right there.",
+        }),
+        new("0.9.26", new[]
+        {
+            "Packs page: your own packs come first, and the ones we made (New pack, Make a pack, or a friend's) sit at the top of them with a Made by us tag.",
+            "Popular on Modrinth: the most downloaded modpacks now show under your packs, ready to Get, leaving out the ones you already have.",
+            "Updates, Bring mods and Ready to host? are small buttons on each pack in the Packs tab now, and on the Mods tab they share one slim row instead of two big cards.",
         }),
         new("0.9.25", new[]
         {
