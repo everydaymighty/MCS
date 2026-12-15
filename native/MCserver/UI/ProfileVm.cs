@@ -15,14 +15,32 @@ public class BadgeVm
     public string Icon => Badge.Icon;
     /// <summary>Given by me (so I can take it off).</summary>
     public bool Mine { get; init; }
-    public Brush Fore { get; init; } = Brushes.Gray;
-    public Brush Back { get; init; } = Brushes.Transparent;
+    /// <summary>One of MCserver's own badges, like LogsPC's Co-creator: drawn in gold with a glow (0.9.24).</summary>
+    public bool Official { get; init; }
+    /// <summary>The text on the badge: dark on a light badge, white on a dark one, so it always reads.</summary>
+    public Brush Fore { get; init; } = Brushes.White;
+    /// <summary>0.9.24: the badge is filled with its own color (a little lighter at the top), not a faint tint.</summary>
+    public Brush Back { get; init; } = Brushes.Gray;
+    /// <summary>A thin lighter edge round the badge.</summary>
+    public Brush Edge { get; init; } = Brushes.Transparent;
+    /// <summary>The badge's color, for the soft glow under it.</summary>
+    public Color Glow { get; init; } = Colors.Black;
+    public double GlowOpacity => Official ? 0.75 : 0.35;
+    public double GlowSize => Official ? 10 : 5;
     public string Tip => Mine ? $"You gave them {Label}. Press × to take it off." : Badge.From is { } f ? $"{Label}, from {f}" : Label;
 
     public static BadgeVm From(Badge b, bool mine)
     {
+        var official = Profiles.IsOfficial(b);
         var c = ProfileColors.Parse(b.Color);
-        return new BadgeVm { Badge = b, Mine = mine, Fore = ProfileColors.Solid(c, 0xFF), Back = ProfileColors.Solid(c, 0x33) };
+        return new BadgeVm
+        {
+            Badge = b, Mine = mine, Official = official,
+            Fore = ProfileColors.TextOn(c),
+            Back = ProfileColors.Fill(c, official),
+            Edge = ProfileColors.Solid(ProfileColors.Mix(c, Colors.White, official ? 0.55 : 0.35), 0xFF),
+            Glow = c,
+        };
     }
 }
 
@@ -32,8 +50,8 @@ public class BadgePresetVm
     public BadgePreset Preset { get; init; } = null!;
     public string Label => Preset.Label;
     public string Icon => Preset.Icon;
-    public Brush Fore => ProfileColors.Solid(ProfileColors.Parse(Preset.Color), 0xFF);
-    public Brush Back => ProfileColors.Solid(ProfileColors.Parse(Preset.Color), 0x33);
+    public Brush Fore => ProfileColors.TextOn(ProfileColors.Parse(Preset.Color));
+    public Brush Back => ProfileColors.Fill(ProfileColors.Parse(Preset.Color), false);
 }
 
 static class ProfileColors
@@ -49,6 +67,27 @@ static class ProfileColors
         var b = new SolidColorBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
         b.Freeze();
         return b;
+    }
+
+    /// <summary>a toward b by t (0 is a, 1 is b).</summary>
+    public static Color Mix(Color a, Color b, double t) => Color.FromRgb(
+        (byte)Math.Round(a.R + (b.R - a.R) * t), (byte)Math.Round(a.G + (b.G - a.G) * t), (byte)Math.Round(a.B + (b.B - a.B) * t));
+
+    /// <summary>How light a color looks, 0 to 1.</summary>
+    public static double Lightness(Color c) => (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255.0;
+
+    /// <summary>Text that reads on a badge of this color.</summary>
+    public static Brush TextOn(Color c) => Solid(Lightness(c) > 0.6 ? Color.FromRgb(0x1C, 0x16, 0x08) : Colors.White, 0xFF);
+
+    /// <summary>A badge's fill: its color, lighter at the top. MCserver's own badges get a brighter gold sheen.</summary>
+    public static Brush Fill(Color c, bool official)
+    {
+        var g = new LinearGradientBrush { StartPoint = new System.Windows.Point(0, 0), EndPoint = new System.Windows.Point(0, 1) };
+        g.GradientStops.Add(new GradientStop(Mix(c, Colors.White, official ? 0.35 : 0.18), 0));
+        g.GradientStops.Add(new GradientStop(c, 0.55));
+        g.GradientStops.Add(new GradientStop(Mix(c, Colors.Black, official ? 0.18 : 0.12), 1));
+        g.Freeze();
+        return g;
     }
 }
 

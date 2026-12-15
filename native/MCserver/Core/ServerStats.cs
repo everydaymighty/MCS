@@ -82,6 +82,12 @@ public static class WhatsNew
 
     public static readonly Note[] Notes =
     {
+        new("0.9.25", new[]
+        {
+            "Badges stand out: every badge is filled with its own color, with a lighter edge and a soft glow, and the text is bigger and bold.",
+            "Co-creator shines: MCserver's own badges, like LogsPC's Co-creator, are gold with a brighter glow.",
+            "Bigger on your card and profiles: the badges beside your name, on a friend's profile and in Give a badge are larger too.",
+        }),
         new("0.9.23", new[]
         {
             "LogsPC is Co-creator: MCserver gives LogsPC a gold Co-creator badge that everyone sees, in the friends list, on his profile and next to his own name.",
