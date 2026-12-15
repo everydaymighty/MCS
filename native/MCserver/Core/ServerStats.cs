@@ -82,6 +82,11 @@ public static class WhatsNew
 
     public static readonly Note[] Notes =
     {
+        new("0.9.27", new[]
+        {
+            "Co-creator glows blue: LogsPC's Co-creator badge is a bright blue now, with a stronger glow, wherever it shows.",
+            "Give a badge: the Co-creator choice is blue too.",
+        }),
         new("0.9.26", new[]
         {
             "Packs page: your own packs come first, and the ones we made (New pack, Make a pack, or a friend's) sit at the top of them with a Made by us tag.",

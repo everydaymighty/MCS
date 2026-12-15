@@ -82,7 +82,7 @@ public static partial class Profiles
 
     public static readonly IReadOnlyList<BadgePreset> Presets = new[]
     {
-        new BadgePreset("Co-creator", "★", "#E7B43B"),   // star, gold
+        new BadgePreset("Co-creator", "★", "#2F8CFF"),   // star, glowing blue (0.9.27)
         new BadgePreset("Modder", "⚙", "#5AA9E6"),       // gear, blue
         new BadgePreset("Builder", "▣", "#6CCB5F"),      // block, green
         new BadgePreset("Host hero", "♛", "#A78BFA"),    // crown, purple
@@ -95,7 +95,7 @@ public static partial class Profiles
     /// </summary>
     public static readonly IReadOnlyDictionary<string, Badge[]> Official = new Dictionary<string, Badge[]>
     {
-        ["logspc"] = new[] { new Badge { Label = "Co-creator", Icon = "★", Color = "#E7B43B", From = "MCserver" } },
+        ["logspc"] = new[] { new Badge { Label = "Co-creator", Icon = "★", Color = "#2F8CFF", From = "MCserver" } },
     };
 
     public static IEnumerable<Badge> OfficialFor(string? pcName) =>

@@ -11,7 +11,7 @@ static class ProfileTests
 
         // ---------------------------------------------------------------- badges I give
         Check("badge: Co-creator given to LogsPC", Profiles.Give(s, "LogsPC", "Co-creator") is null
-            && Profiles.GivenTo(s, "logspc").Single().Label == "Co-creator" && Profiles.GivenTo(s, "LOGSPC").Single().Color == "#E7B43B");
+            && Profiles.GivenTo(s, "logspc").Single().Label == "Co-creator" && Profiles.GivenTo(s, "LOGSPC").Single().Color == "#2F8CFF");
         Check("badge: preset matched whatever the case", Profiles.Give(s, "LogsPC", "creator CO") is null && Profiles.GivenTo(s, "LogsPC").Count == 1);
         Check("badge: own badge", Profiles.Give(s, "LogsPC", "  Map   maker ") is null && Profiles.GivenTo(s, "LogsPC")[1].Label == "Map maker"
             && Profiles.GivenTo(s, "LogsPC")[1].Color == Profiles.DefaultColor);
@@ -44,12 +44,13 @@ static class ProfileTests
             && Profiles.MineShown(new Settings(), "Bol-PC").Count == 0);
 
         // ---------------------------------------------------------------- 0.9.24: badges that stand out
-        var gold = Profiles.ShownFor(new Settings(), "LogsPC", null, "Bol-PC").Single().badge;
-        Check("look: Co-creator is MCserver's own badge", Profiles.IsOfficial(gold)
-            && !Profiles.IsOfficial(new Badge { Label = "Co-creator", Color = "#E7B43B", From = "MCserver" }));
-        var goldVm = MCserver.UI.BadgeVm.From(gold, false);
-        Check("look: Co-creator glows gold with dark text", goldVm.Official && goldVm.GlowOpacity > 0.5
-            && goldVm.Fore is System.Windows.Media.SolidColorBrush { Color.R: < 0x40 } && goldVm.Back is System.Windows.Media.LinearGradientBrush);
+        var cocreator = Profiles.ShownFor(new Settings(), "LogsPC", null, "Bol-PC").Single().badge;
+        Check("look: Co-creator is MCserver's own badge", Profiles.IsOfficial(cocreator)
+            && !Profiles.IsOfficial(new Badge { Label = "Co-creator", Color = "#2F8CFF", From = "MCserver" }));
+        var blueVm = MCserver.UI.BadgeVm.From(cocreator, false);
+        Check("look: Co-creator glows blue with white text", blueVm.Official && blueVm.GlowOpacity > 0.9 && blueVm.GlowSize >= 16
+            && blueVm.Glow is { R: < 0x60, B: > 0xE0 }
+            && blueVm.Fore is System.Windows.Media.SolidColorBrush { Color: { R: 255, G: 255, B: 255 } } && blueVm.Back is System.Windows.Media.LinearGradientBrush);
         var dark = MCserver.UI.BadgeVm.From(new Badge { Label = "Builder", Color = "#2B4C9A" }, true);
         Check("look: dark badge gets white text, filled not faint", !dark.Official
             && dark.Fore is System.Windows.Media.SolidColorBrush { Color: { R: 255, G: 255, B: 255 } }
