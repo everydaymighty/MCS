@@ -35,6 +35,15 @@ jobs:
           grep -E 'Self test: ' game.txt | sed 's/.*Self test: /::notice::/' || true
           grep -E 'error:|Caused by|What went wrong' game.txt | head -5 | sed 's/^/::error::/' || true
           grep -q 'Self test: passed' game.txt
+      # A Fabric game knows the code by other names: without this map in the jar, it would crash at start.
+      - name: The Fabric jar has its name map
+        working-directory: mod
+        run: |
+          ./gradlew :fabric:build --no-daemon
+          jar=$(ls fabric/build/libs/mono-fabric-1.21.1-*.jar | grep -v -e sources -e javadoc | head -1)
+          unzip -p "$jar" mono.mixins.json
+          unzip -p "$jar" mono.refmap.json | tee refmap.txt
+          grep -q 'getSkin.*method_' refmap.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
