@@ -1,0 +1,52 @@
+name: Game mod in game
+
+# Starts the real game with our mod on a made-up screen and checks that MCserver skins show
+# on players (mod/common/.../SelfTest.java, "skins"). Only when the mod changes.
+on:
+  pull_request:
+    paths: ['mod/**', '.github/workflows/mod.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  skins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Screen and graphics
+        run: sudo apt-get update -q && sudo apt-get install -yq xvfb libgl1-mesa-dri libglx-mesa0
+      - name: Skins in the game
+        working-directory: mod
+        run: |
+          mkdir -p neoforge/run
+          printf 'onboardAccessibility:false\ntutorialStep:none\nrenderDistance:4\nmaxFps:30\npauseOnLostFocus:false\n' > neoforge/run/options.txt
+          python3 selftest/link.py &
+          chmod +x gradlew
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 1200 xvfb-run -a -s '-screen 0 1280x720x24' \
+            ./gradlew :neoforge:runClient -Pselftest=skins --no-daemon 2>&1 | tee game.txt
+          # Also on the run's page, where it's read at a glance.
+          grep -E 'Self test: ' game.txt | sed 's/.*Self test: /::notice::/' || true
+          grep -E 'error:|Caused by|What went wrong' game.txt | head -5 | sed 's/^/::error::/' || true
+          grep -q 'Self test: passed' game.txt
+      # A Fabric game knows the code by other names: without this map in the jar, it would crash at start.
+      - name: The Fabric jar has its name map
+        working-directory: mod
+        run: |
+          ./gradlew :fabric:build --no-daemon
+          jar=$(ls fabric/build/libs/mono-fabric-1.21.1-*.jar | grep -v -e sources -e javadoc | head -1)
+          unzip -p "$jar" mono.mixins.json
+          unzip -p "$jar" mono.refmap.json | tee refmap.txt
+          grep -q 'getSkin.*method_' refmap.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mod-screenshots
+          path: mod/neoforge/run/screenshots/
+          if-no-files-found: ignore

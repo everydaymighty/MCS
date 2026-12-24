@@ -62,6 +62,7 @@ public final class LinkClient {
     private void pollLoop() {
         while (true) {
             poll();
+            if (reachable) SkinCache.sync();
             synchronized (wake) {
                 try { wake.wait(reachable ? 3000 : 6000); } catch (InterruptedException e) { return; }
             }
@@ -87,6 +88,12 @@ public final class LinkClient {
         return HttpRequest.newBuilder(URI.create(BASE + path))
                 .timeout(Duration.ofSeconds(10))
                 .header("X-MCserver-Link", "1");
+    }
+
+    /** GET something from MCserver; null when it doesn't have it. Blocks, so only for background threads. */
+    byte[] getBytes(String path) throws Exception {
+        HttpResponse<byte[]> r = http.send(base(path).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+        return r.statusCode() == 200 ? r.body() : null;
     }
 
     /** Result of an action: ok, or a reason to show the player. */

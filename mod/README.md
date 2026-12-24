@@ -22,6 +22,9 @@ app on the same PC over `http://127.0.0.1:25583` (see `native/MCserver/Core/Loca
 - **Invite** a friend to the server being hosted. They get a pop-up in game and in MCserver.
 - **Pass host** to a friend while you're hosting. MCserver saves the world, sends it to them,
   and their PC becomes the server. Everyone who was playing rejoins the new host automatically.
+- **Skins**: a skin made in MCserver (Edit skin) shows in the game, yours and your friends', on every
+  server and in the player list. Each player needs this mod to see them; a new skin shows within seconds of
+  MCserver getting it. Anyone without one keeps their usual skin.
 - Pop-ups when a friend opens MCserver or starts hosting.
 
 Your name comes from MCserver's Minecraft name (taken from your launcher). There is no
@@ -39,7 +42,7 @@ $env:JAVA_HOME = "$env:APPDATA\PrismLauncher\java\java-runtime-delta"
 
 Jars land in `neoforge/build/libs/` and `fabric/build/libs/` (`mono-<loader>-1.21.1-<version>.jar`); copy them to `dist/` as `mono-<loader>-1.21.1.jar` (stable names MCserver uses).
 
-Scripted in-game checks: `.\gradlew.bat :neoforge:runClient -Pselftest=lobby` (new world, start room, portal) or `-Pselftest=friends` (needs something answering on 127.0.0.1:25583). Screenshots go to `neoforge/run/screenshots/`.
+Scripted in-game checks: `.\gradlew.bat :neoforge:runClient -Pselftest=lobby` (new world, start room, portal) `-Pselftest=friends` (needs something answering on 127.0.0.1:25583), or `-Pselftest=skins` (with `python3 selftest/link.py` running). GitHub runs the skins one on every pull request that changes `mod/` (`.github/workflows/mod.yml`). Screenshots go to `neoforge/run/screenshots/`.
 The Fabric jar also runs on Quilt, and needs Fabric API.
 
 ## Adding another Minecraft version or Forge

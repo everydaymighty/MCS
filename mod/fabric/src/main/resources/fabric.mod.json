@@ -11,6 +11,7 @@
         "main": ["com.mono.fabric.MonoFabric"],
         "client": ["com.mono.fabric.MonoFabricClient"]
     },
+    "mixins": [{ "config": "${mod_id}.mixins.json", "environment": "client" }],
     "depends": {
         "fabricloader": ">=0.15.0",
         "fabric-api": "*",
