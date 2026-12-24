@@ -20,7 +20,7 @@ neoForge {
         }
         client {
             client()
-            // ./gradlew :neoforge:runClient -Pselftest=lobby (or =friends): scripted check with screenshots, then quits
+            // ./gradlew :neoforge:runClient -Pselftest=lobby (or =friends, =skins): scripted check with screenshots, then quits
             if (project.hasProperty('selftest')) systemProperty('mono.selftest', project.property('selftest'))
         }
     }

@@ -82,6 +82,10 @@ public static class WhatsNew
 
     public static readonly Note[] Notes =
     {
+        new("0.9.30", new[]
+        {
+            "Your skin in the game: the skin you make with Edit skin now shows on you in Minecraft 1.21.1 packs on NeoForge, Fabric and Quilt, and your friends' skins show on them. Everyone who wants to see them updates MCserver, then starts the pack from it.",
+        }),
         new("0.9.29", new[]
         {
             "Mods tab: press a mod in the Modrinth or CurseForge list to open it. You see its photos (big, with arrows and small pictures to pick from), its whole description, downloads, when it was updated, where it runs, which Minecraft versions and loaders it has, whether it fits your pack, and its links. Add it to the pack right there.",
